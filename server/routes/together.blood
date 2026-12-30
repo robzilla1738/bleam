@@ -45,7 +45,7 @@ priv fn gather(
     let room = hub.with({ mut s =>
         let r = vein.server.rooms.open(id, c, d.position, d.going, now)
         r.join(key, me, now)
-        let seen = r.seen_by(key, 0, 0, now)
+        let seen = r.seen_by(lens.user, key, 0, 0, now)
         s.rooms.push(r)
         seen
     })
@@ -78,7 +78,7 @@ priv fn enter(
         .Some(i) => {
             s.rooms[i].join(key, me, now)
             let rev = s.rooms[i].rev
-            Option<vein.api.Room>.Some(s.rooms[i].seen_by(key, rev, 0, now))
+            Option<vein.api.Room>.Some(s.rooms[i].seen_by(lens.user, key, rev, 0, now))
         },
         .None => Option<vein.api.Room>.None,
     } })
@@ -95,7 +95,7 @@ priv fn rooms(
         let out: Vec<vein.api.Room> = []
         for r in mut s.rooms {
             r.settle(now)
-            if r.members.len() > 0 { let rev = r.rev; out.push(r.seen_by("", rev, 0, now)) }
+            if r.members.len() > 0 { let rev = r.rev; out.push(r.seen_by(lens.user, "", rev, 0, now)) }
         }
         out
     })
@@ -120,7 +120,7 @@ priv fn follow(
             s.rooms[i].settle(now)
             if !s.rooms[i].hear(key, now) { return Heard.Stranger }
             if s.rooms[i].rev <= rev && now - began < WAIT && !s.stopping { return Heard.Nothing }
-            Heard.News(s.rooms[i].seen_by(key, rev, now - began, now))
+            Heard.News(s.rooms[i].seen_by(lens.user, key, rev, now - began, now))
         })
         match heard {
             // It may have gone on to something this person can't see.
@@ -150,7 +150,7 @@ priv fn step(
         if !s.rooms[i].hear(d.key, now) { return Heard.Stranger }
         if !s.rooms[i].act(d, next, now) { return Heard.Nothing }
         let rev = s.rooms[i].rev
-        Heard.News(s.rooms[i].seen_by(d.key, rev, 0, now))
+        Heard.News(s.rooms[i].seen_by(lens.user, d.key, rev, 0, now))
     })
     match heard {
         .News(r) => vein.server.wire.json(r),

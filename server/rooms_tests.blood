@@ -47,7 +47,7 @@ test "everyone waits for a player that ran dry, but not forever" {
     assert r.act(does("b", "waiting"), .None, 9_000)
     r.settle(9_000 + PATIENCE)
     assert r.running
-    assert r.seen_by("a", 0, 0, 9_000 + PATIENCE).people[1].state == "behind"
+    assert r.seen_by(1, "a", 0, 0, 9_000 + PATIENCE).people[1].state == "behind"
 }
 
 test "someone who comes in later holds nobody up" {
@@ -75,16 +75,16 @@ test "people hear what the others did, once, and not what they did themselves" {
     let r = evening()
     let before = r.rev
     assert r.act(does("a", "play"), .None, 2_000)
-    assert r.seen_by("b", before, 0, 2_000).news == [vein.api.News { who: "Ada", what: "play" }]
-    assert r.seen_by("a", before, 0, 2_000).news.len() == 0
-    assert r.seen_by("b", r.rev, 0, 2_000).news.len() == 0
+    assert r.seen_by(2, "b", before, 0, 2_000).news == [vein.api.News { who: "Ada", what: "play" }]
+    assert r.seen_by(1, "a", before, 0, 2_000).news.len() == 0
+    assert r.seen_by(2, "b", r.rev, 0, 2_000).news.len() == 0
     // Pressing play when it plays is nothing new.
     let now = r.rev
     assert r.act(does("b", "play"), .None, 2_500) && r.rev == now
 }
 
 test "nobody learns from a room how far someone got on their own" {
-    let c = evening().seen_by("b", 0, 0, 1_000).item
+    let c = evening().seen_by(2, "b", 0, 0, 1_000).item
     assert c.position == 0 && !c.watched
 }
 
@@ -101,4 +101,12 @@ test "a room ends with the last one who leaves, and waits for those who fell sil
     assert r.place(500_000) == kept && !r.going
     r.leave("b2", 500_000)
     assert r.over(500_000)
+}
+
+test "someone's TV is theirs, and not someone else in the room" {
+    let r = evening()
+    let at_home = r.seen_by(1, "", 0, 0, 1_000).people
+    assert at_home[0].yours && !at_home[0].you && !at_home[1].yours
+    let playing = r.seen_by(1, "a", 0, 0, 1_000).people
+    assert playing[0].you && !playing[0].yours
 }

@@ -134,5 +134,10 @@ test "leaving tells the server, and a room without others is called one's own" {
     assert a.together.len() == 0 && a.on()
     let mine = vein.api.Room { people: [watcher("Ada", "ready", true)], ..some_room(1, 0, false) }
     assert way_in(mine) == "Join your room" && way_in(some_room(1, 0, false)) == "Join Bo"
+    let tv = vein.api.Watcher { yours: true, ..watcher("Ada", "ready", false) }
+    let both = vein.api.Room {
+        people: [tv.clone(), watcher("Bo", "ready", false), watcher("Bo", "ready", false)], ..some_room(1, 0, false),
+    }
+    assert way_in(vein.api.Room { people: [tv], ..some_room(1, 0, false) }) == "Join your room" && way_in(both) == "Join Bo"
     assert listed(["Ada", "Bo", "Cy", "Di"]) == "Ada, Bo and 2 others"
 }

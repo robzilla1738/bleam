@@ -370,11 +370,17 @@ fn App.next_together(mut a: App, mut fx: Vec<Effect>, next: vein.api.Card) {
 
 // In words ----------------------------------------------------------------------------------------
 
-/// `Ada`, `Ada and Bo`, `Ada, Bo and 2 others`: who is in a room, apart from this viewer. `You` when nobody
-/// else is, as when it is open on their TV.
-pub fn company(r: vein.api.Room) -> str {
+/// The names of those in a room apart from this viewer, each once, however many screens they use.
+fn company_names(r: vein.api.Room) -> Vec<str> {
     let names: Vec<str> = []
-    for p in r.people { if !p.you { names.push(p.name.clone()) } }
+    for p in r.people { if !p.you && !p.yours && !names.contains(p.name) { names.push(p.name.clone()) } }
+    names
+}
+
+/// `Ada`, `Ada and Bo`, `Ada, Bo and 2 others`: who else is in a room. `You` when nobody is, as when it is open on
+/// one's own TV.
+pub fn company(r: vein.api.Room) -> str {
+    let names = company_names(r)
     if names.len() == 0 { "You" } else { listed(names) }
 }
 
@@ -398,7 +404,10 @@ pub fn notice(a: App) -> str { match a.toast { .Some(t) => t.text.clone(), .None
 pub fn App.awaited(a: App) -> str {
     if a.together.len() == 0 || !a.together[0].held { return "" }
     let names: Vec<str> = []
-    for p in a.together[0].room.people { if p.state == "waiting" && !p.you { names.push(p.name.clone()) } }
+    for p in a.together[0].room.people {
+        let name = if p.yours { "your other screen" } else { p.name }
+        if p.state == "waiting" && !p.you && !names.contains(name) { names.push(name.clone()) }
+    }
     if names.len() == 0 { "" } else { "Waiting for ${listed(names)}" }
 }
 

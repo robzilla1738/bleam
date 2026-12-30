@@ -1,13 +1,13 @@
 /// What watching together looks like: who is there, how others get in, and which rooms are open.
 namespace vein.app
 
-/// The faces of a room's people next to each other, without the viewer's own.
+/// The faces of a room's people next to each other, each once, without the one at this screen.
 fn faces(mut v: stage.Ui<Msg>, r: vein.api.Room, size: f32) {
-    let left: u64 = 4
+    let shown: Vec<str> = []
     v.row(stage.Style { gap: 4.0, ghost: true }) { mut v =>
         for p in r.people {
-            if !p.you && left > 0 {
-                left -= 1
+            if !p.you && shown.len() < 4 && !shown.contains(p.name) {
+                shown.push(p.name.clone())
                 face(mut v, p.name, p.hue, size)
             }
         }
@@ -37,7 +37,10 @@ fn room_menu(mut v: stage.Ui<Msg>, a: App, l: Look) {
             for who in r.people {
                 v.row(stage.Style { gap: 12.0, align: .Center }) { mut v =>
                     face(mut v, who.name, who.hue, 30.0)
-                    v.text(if who.you { "You" } else { who.name }, one_line(l.strong()), stage.Style { grow: 1.0 })
+                    v.text(
+                        if who.you { "You" } else if who.yours { "You, on another screen" } else { who.name }, one_line(l.strong()),
+                        stage.Style { grow: 1.0 },
+                    )
                     let doing = match who.state { "coming" => "on the way", "waiting" => "catching up", _ => "" }
                     if doing != "" { v.text(doing, one_line(l.small())) }
                 }
@@ -116,7 +119,7 @@ fn room_panel(mut v: stage.Ui<Msg>, a: App, l: Look, id: str) {
             if company(r) == "You" {
                 "You have it open on another screen"
             } else {
-                "${company(r)} ${if r.people.len() == 1 { "is" } else { "are" }} watching"
+                "${company(r)} ${if company_names(r).len() == 1 { "is" } else { "are" }} watching"
             },
             l.strong(), stage.Style { grow: 1.0 },
         )

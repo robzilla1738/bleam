@@ -182,12 +182,14 @@ pub fn Room.act(mut r: Room, s: vein.api.RoomStep, next: Option<vein.api.Card>, 
     true
 }
 
-/// The room as the player `key` sees it, with what others did after `since`.
-pub fn Room.seen_by(r: Room, key: str, since: i64, held: i64, now: i64) -> vein.api.Room {
+/// The room as `user` sees it on the player `key`, with what others did after `since`. The key is empty for someone
+/// who isn't in it.
+pub fn Room.seen_by(r: Room, user: i64, key: str, since: i64, held: i64, now: i64) -> vein.api.Room {
     let people: Vec<vein.api.Watcher> = []
     for m in r.members {
         let state = if m.state == "waiting" && !waited_for(m, now) { "behind" } else { m.state.clone() }
-        people.push(vein.api.Watcher { name: m.name.clone(), hue: m.hue.to_u32(), state, you: m.key == key })
+        let you = m.key == key
+        people.push(vein.api.Watcher { name: m.name.clone(), hue: m.hue.to_u32(), state, you, yours: !you && m.user == user })
     }
     let news: Vec<vein.api.News> = []
     for d in r.deeds {

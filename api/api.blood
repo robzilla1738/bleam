@@ -456,7 +456,15 @@ pub struct LinkState {
 
 /// Someone in a room. `state` is `coming`, `ready`, `waiting` while everyone waits for them, or `behind` once they no longer do.
 @derive(std.Json, Eq, Show)
-pub struct Watcher { pub name: str, pub hue: u32, pub state: str, pub you: bool = false }
+pub struct Watcher {
+    pub name: str
+    pub hue: u32
+    pub state: str
+    /// The player that asks.
+    pub you: bool = false
+    /// Another player of the same person.
+    pub yours: bool = false
+}
 
 /// What someone else in a room did: `join`, `leave`, `play`, `pause`, `seek`, `speed` or `next`. `value` is where to, or how fast.
 @derive(std.Json, Eq, Show)

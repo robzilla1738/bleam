@@ -352,6 +352,14 @@ fn State.face(s: State, v: Obj) -> Option<(Obj, stage.Node<vein.app.Msg>)> needs
 
 fn State.dim(mut s: State, v: Obj) needs { Ui, objc.BlockRuntime } { if s.face(v) is .Some(f) { grow(f.0, 1.0, 180) } }
 
+/// The corners of a line that runs `far` outside a box with corners of `radius`: square around square ones, and rounder
+/// as those get rounder. Browsers draw it this way.
+fn around(radius: f64, far: f64) -> f64 {
+    if radius >= far { return radius + far }
+    let short = radius / far - 1.0
+    radius + far * (1.0 + short * short * short)
+}
+
 /// Marks what has focus: pictures come forward, and a white line runs around it.
 fn State.light(mut s: State, v: Obj) needs { Ui, objc.BlockRuntime } {
     let .Some(f) = s.face(v) else { return }
@@ -367,10 +375,10 @@ fn State.light(mut s: State, v: Obj) needs { Ui, objc.BlockRuntime } {
     Ui.remove(s.ring)
     Ui.set_bounds(s.ring, objc.CgRect.new(0.0, 0.0, w, h))
     Ui.set_center(s.ring, objc.CgPoint.new((f.1.x + f.1.width / 2.0).to_f64(), (f.1.y + f.1.height / 2.0).to_f64()))
-    Ui.set_radius(l, r * k + gap + line)
+    Ui.set_radius(l, around(r * k, gap + line))
     Ui.set_curve(l, ns("continuous"))
     Ui.set_border(l, line)
-    Ui.set_line(l, cg(stage.hex(0xf5f7f8)))
+    Ui.set_line(l, cg(stage.hex(0xf2f2f2)))
     Ui.insert_above(p, s.ring, f.0)
     play(l, "opacity", number(0.0), number(1.0), 0.16, "in")
     if lifts { grow(f.0, k, 180) }
