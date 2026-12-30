@@ -33,7 +33,11 @@ done
 [ -n "$id" ] || { echo "No simulator for $target here." >&2; exit 1; }
 xcrun simctl boot "$id" 2>/dev/null || true
 xcrun simctl bootstatus "$id" > /dev/null
-[ "$target" = tvos-sim ] || xcrun simctl status_bar "$id" override --time 9:41 --batteryState charged --batteryLevel 100
+if [ "$target" = ios-sim ]; then
+    xcrun simctl status_bar "$id" override --time 9:41 --batteryState charged --batteryLevel 100
+    # A new simulator's keyboard starts with an introduction that covers the page.
+    xcrun simctl spawn "$id" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
+fi
 xcrun simctl install "$id" "build/apple/$target/Bleam.app"
 
 # Starts the app at a path, waits, and takes a picture: shot NAME PATH SECONDS [more arguments]

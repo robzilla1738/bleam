@@ -46,8 +46,11 @@ rm -rf "$app"
 link "$app/Bleam"
 sed -e "s/\$(PRODUCT_BUNDLE_IDENTIFIER)/app.bleam.client/" -e "s/\$(EXECUTABLE_NAME)/Bleam/" "apple/res/$plist.plist" > "$app/Info.plist"
 cp apple/res/Archivo.ttf apple/res/Archivo-license.txt "$app/"
-if [ "$res" = tv ]; then icon="--app-icon Icon --target-device tv"; else icon="--app-icon AppIcon --target-device iphone --target-device ipad"; fi
+if [ "$res" = tv ]; then icon="--app-icon Icon --target-device tv"; families=3
+else icon="--app-icon AppIcon --target-device iphone --target-device ipad"; families="1 2"; fi
 xcrun actool "apple/res/$res/Assets.xcassets" --compile "$app" --platform "$platform" --minimum-deployment-target 17.4 $icon \
     --output-partial-info-plist "$PWD/$out/icons.plist" --errors --warnings --output-format human-readable-text
-/usr/libexec/PlistBuddy -c "Merge $out/icons.plist" -c "Add :MinimumOSVersion string 17.4" -c "Add :CFBundleSupportedPlatforms array" -c "Add :CFBundleSupportedPlatforms:0 string $name" "$app/Info.plist"
+/usr/libexec/PlistBuddy -c "Merge $out/icons.plist" -c "Add :MinimumOSVersion string 17.4" -c "Add :CFBundleSupportedPlatforms array" -c "Add :CFBundleSupportedPlatforms:0 string $name" \
+    -c "Add :UIDeviceFamily array" "$app/Info.plist"
+for f in $families; do /usr/libexec/PlistBuddy -c "Add :UIDeviceFamily: integer $f" "$app/Info.plist"; done
 echo "ok: $app"

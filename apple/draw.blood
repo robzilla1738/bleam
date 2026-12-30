@@ -12,8 +12,13 @@ struct Spot { x: f64, y: f64, w: f64, h: f64 }
 
 fn Spot.box(s: Spot) -> objc.CgRect { objc.CgRect.new(s.x, s.y, s.w, s.h) }
 
-/// Letters set tight reach outside their line, so their view is a little taller than its box.
-fn tail(n: stage.Node<bleam.app.Msg>) -> f32 { if n.kind is .Text && n.text_type.leading < 1.25 { n.text_type.size * 0.2 } else { 0.0 } }
+/// Room a label gets above and below its box. A label leaves out a last line that doesn't fit to the pixel, and
+/// letters set tight reach outside their line. What a label shows stays in its middle, so the room changes nothing else.
+fn tail(n: stage.Node<bleam.app.Msg>) -> f32 {
+    if !(n.kind is .Text) { return 0.0 }
+    let t = n.text_type
+    if t.lines != 1 { t.size * t.leading * 0.5 } else if t.leading < 1.25 { t.size * 0.2 } else { 0.0 }
+}
 
 fn spot(n: stage.Node<bleam.app.Msg>, scale: f64) -> Spot {
     let more = tail(n)
