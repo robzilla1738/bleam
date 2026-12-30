@@ -22,6 +22,9 @@ struct State {
     pictures: Obj
     /// The outline around what has focus on a TV.
     ring: Obj
+    /// The node that has focus on a TV, and the one that had it before a panel opened.
+    lit: u32
+    before: u32
     /// The remote's Back button, taken only while there is somewhere to go back to.
     menu: Option<Obj>
     ticks: u64
@@ -124,7 +127,7 @@ fn State.fetch(s: State, id: u32, method: str, address: str, token: str, body: s
 }
 
 /// Shows the picture at `address`, now if it was here before.
-fn State.picture(s: State, v: Obj, address: str) needs { Ui, objc.Runtime, objc.BlockRuntime } {
+fn State.picture(s: State, v: Obj, id: u32, address: str) needs { Ui, objc.Runtime, objc.BlockRuntime } {
     let key = ns(address)
     if Ui.get(s.pictures, key) is .Some(i) {
         Ui.set_image(v, .Some(i))
@@ -132,13 +135,11 @@ fn State.picture(s: State, v: Obj, address: str) needs { Ui, objc.Runtime, objc.
     }
     let .Some(u) = url(address) else { return }
     let .Some(host) = Ui.delegate(Ui.app(Ui.app_cls())) else { return }
-    // The view may be gone when the picture comes, so this keeps it until then.
-    let _ = Ui.retain(v)
     let _ = Ui.retain(key)
     let b = Ui.on_reply({ data, response, error =>
-        let note = array([v, key])
-        if data is .Some(d) { if Ui.image(Ui.image_cls(), d) is .Some(i) { Ui.push(note, i) } }
-        Ui.release(v)
+        // Unpacked here, away from the main thread, so scrolling stays smooth.
+        let note = array([whole(id.to_i64()), key])
+        if data is .Some(d) { if Ui.image(Ui.image_cls(), d) is .Some(i) { Ui.push(note, Ui.ready(i) ?? i) } }
         Ui.release(key)
         Ui.on_main(host, sel(c"arrived:"), .Some(note), false)
     })
@@ -276,13 +277,16 @@ fn State.hear(mut s: State, name: str, arg: Option<Obj>) needs { Ui, objc.Runtim
 
 fn node_of(v: Obj) -> u32 needs { Ui } { (Ui.tag(v) & 0xffff_ffff).to_u32() }
 
-/// A picture came, or didn't: shows it unless the view has another one to show by now.
+/// A picture came, or didn't: shows it if its view is still there and still wants it.
 fn State.hang(mut s: State, note: Obj) needs { Ui } {
     if Ui.count(note) < 3 { return }
-    let v = Ui.item_at(note, 0)
+    let id = Ui.as_double(Ui.item_at(note, 0)).to_u32()
     let picture = Ui.item_at(note, 2)
-    Ui.put(s.pictures, picture, Ui.item_at(note, 1))
-    if s.views.lookup(node_of(v)) is .None { return }
+    let key = Ui.item_at(note, 1)
+    Ui.put(s.pictures, picture, key)
+    let .Some(i) = s.screen.find(id) else { return }
+    if s.screen.nodes[i].text != read(.Some(key)) { return }
+    let .Some(v) = s.views.lookup(id) else { return }
     Ui.set_image(v, .Some(picture))
     play(Ui.layer(v), "opacity", number(0.0), number(1.0), 0.4, "in")
 }
@@ -354,7 +358,10 @@ fn State.look_after(mut s: State, focus: u32) needs { Ui, objc.Runtime, objc.Cla
         let panel: u64 = match s.keyed("sheet") { .Some(v) => v.raw, .None => 0u64 }
         let held = kept("_panel")
         keep_here("_panel", panel)
-        if focus != 0 { if s.views.lookup(focus) is .Some(v) { keep_here("_focus", v.raw) } } else if held != panel || !s.known(kept("_focus")) { keep_here("_focus", 0) }
+        if held == 0 && panel != 0 { s.before = s.lit }
+        // Closing a panel gives focus back to what opened it.
+        let want = if focus != 0 { focus } else if held != 0 && panel == 0 { s.before } else { 0u32 }
+        if s.views.lookup(want) is .Some(v) { keep_here("_focus", v.raw) } else if held != panel || !s.known(kept("_focus")) { keep_here("_focus", 0) }
         if focus != 0 || held != panel { Ui.needs_focus(s.root) }
         if s.menu is .Some(g) { Ui.set_enabled(g, s.app.pages.len() > 1 || s.app.sheet != .None) }
         s.sync_theatre()

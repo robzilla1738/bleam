@@ -34,7 +34,8 @@ fn put(v: Obj, s: Spot, scrolls: bool) needs { Ui } {
 
 /// Runs a block as an animation of `ms`.
 fn ease(ms: u32, move b: objc.OnceBlock<fn() -> ()>) needs { Ui, objc.BlockRuntime } {
-    Ui.animate(Ui.view_cls(), ms.to_f64() / 1_000.0, b)
+    // What moves can still be pressed, and a new movement starts from where the last one had got to.
+    Ui.animate(Ui.view_cls(), ms.to_f64() / 1_000.0, 0.0, 6, b, .None)
     objc.once_block_release(move b)
 }
 
@@ -61,9 +62,13 @@ fn dress(outer: Obj, inner: Obj, n: Suit, animate: bool) needs { Ui } {
     Ui.set_border(l, s.border.to_f64())
     if s.border > 0.0 { Ui.set_line(l, cg(s.line)) }
     let ms = if animate { s.ease } else { 0u32 }
+    // Only a box's layer knows gradients: pictures, fields and scrolling views have the system's own.
+    let graded = n.kind is .Box && !(n.flow is .ScrollX | .ScrollY)
+    if s.fill is .None | .Flat(_) { if graded { Ui.set_colors(l, .None) } } else { Ui.set_ground(inner, .None) }
     match s.fill {
         .None => plain(inner, .None, s.blur > 0.0),
         .Flat(c) => plain(inner, .Some(c), s.blur > 0.0),
+        .Fade { from, .. } | .Blend { from, .. } | .Glow { from, .. } if !graded => plain(inner, .Some(from), false),
         .Fade { angle, from, to } => sloped(l, [from, to], [], angle, n.width, n.height, ms),
         .Blend { angle, from, mid, at, to } => sloped(l, [from, mid, to], [0.0, at, 1.0], angle, n.width, n.height, ms),
         .Glow { x, y, reach, from, to } => {
@@ -82,7 +87,6 @@ fn dress(outer: Obj, inner: Obj, n: Suit, animate: bool) needs { Ui } {
 /// A flat colour. Over a blur it goes on the blurred picture, not behind it.
 fn plain(v: Obj, c: Option<stage.Color>, blurred: bool) needs { Ui } {
     let paint: Option<Obj> = match c { .Some(x) => .Some(color(x)), .None => .None }
-    Ui.set_colors(Ui.layer(v), .None)
     if blurred {
         let all = Ui.subviews(v)
         if Ui.count(all) > 0 { Ui.set_ground(Ui.content_view(Ui.item_at(all, 0)), paint) }
@@ -317,7 +321,7 @@ fn mark(v: Obj, n: stage.Node<bleam.app.Msg>) needs { Ui } {
     if n.tap is .Some(_) {
         Ui.set_spoken(v, true)
         Ui.set_label(v, ns(n.hint))
-        Ui.set_traits(v, if n.on { 5 } else { 1 })
+        Ui.set_traits(v, if n.on { 9 } else { 1 })
     } else if n.kind is .Image && n.hint != "" {
         Ui.set_spoken(v, true)
         Ui.set_label(v, ns(n.hint))
@@ -380,7 +384,7 @@ fn State.fill(mut s: State, v: Obj, n: stage.Node<bleam.app.Msg>, fresh: bool) n
     match n.kind {
         .Text => if !fresh { Ui.set_styled(v, styled(n.text, n.text_type, s.shelf.font(n.text_type), true)) },
         .Icon => if !fresh && n.text != "airplay" { trace(v, n.text, n.text_type.size.to_f64(), n.text_type.color) },
-        .Image => s.picture(v, n.text),
+        .Image => s.picture(v, n.id, n.text),
         // Writing the same text back would move the cursor to its end.
         .Field => if read(Ui.text(v)) != n.text { Ui.set_text(v, ns(n.text)) },
         .Video => s.screen_it(v),

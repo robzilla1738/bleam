@@ -66,7 +66,6 @@ extern service Ui {
     @objc("date") fn date(c: objc.ObjcClass) -> Obj;
     @objc("timeIntervalSince1970") fn since_1970(d: Obj) -> f64;
     @objc("URLWithString:") fn url(c: objc.ObjcClass, s: Obj) -> Option<Obj>;
-    @objc("setTotalCostLimit:") fn set_cost_limit(c: Obj, n: u64);
     @objc("scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:") fn every(c: objc.ObjcClass, seconds: f64, target: Obj, s: objc.ObjcSel, info: Option<Obj>, repeats: bool) -> Obj;
     @objc("standardUserDefaults") fn defaults(c: objc.ObjcClass) -> Obj;
     @objc("stringForKey:") fn default_text(d: Obj, key: Obj) -> Option<Obj>;
@@ -92,7 +91,6 @@ extern service Ui {
     @objc("statusCode") fn status_code(r: Obj) -> i64;
     @objc_block("once") fn on_reply(f: (Option<Obj>, Option<Obj>, Option<Obj>) -> ()) -> objc.OnceBlock<fn(Option<Obj>, Option<Obj>, Option<Obj>) -> ()>;
     @objc_block("once") fn once(f: () -> ()) -> objc.OnceBlock<fn() -> ()>;
-    @objc_block("once") fn on_image(f: (Option<Obj>) -> ()) -> objc.OnceBlock<fn(Option<Obj>) -> ()>;
     @objc_block("repeatable") fn on_choice(f: (Option<Obj>) -> ()) -> objc.ObjcBlock<fn(Option<Obj>) -> ()>;
 
     // The app, its screen and its window.
@@ -112,7 +110,6 @@ extern service Ui {
     @objc("userInterfaceIdiom") fn idiom(d: Obj) -> i64;
     @objc("initWithWindowScene:") fn init_scene(o: Obj, scene: Obj) -> Obj;
     @objc("windowScene") fn scene_of(w: Obj) -> Option<Obj>;
-    @objc("window") fn window(v: Obj) -> Option<Obj>;
     @objc("makeKeyAndVisible") fn show(w: Obj);
     @objc("setRootViewController:") fn set_root(w: Obj, c: Obj);
     @objc("view") fn view(c: Obj) -> Obj;
@@ -147,7 +144,6 @@ extern service Ui {
     @objc_class("UIFontDescriptor") fn font_descriptor_cls() -> objc.ObjcClass;
     @objc_class("UITapGestureRecognizer") fn tap_cls() -> objc.ObjcClass;
     @objc("bounds") fn bounds(v: Obj) -> objc.CgRect;
-    @objc("frame") fn frame(v: Obj) -> objc.CgRect;
     @objc("setFrame:") fn set_frame(v: Obj, move r: objc.CgRect);
     @objc("setBounds:") fn set_bounds(v: Obj, move r: objc.CgRect);
     @objc("setCenter:") fn set_center(v: Obj, move p: objc.CgPoint);
@@ -166,13 +162,12 @@ extern service Ui {
     @objc("setTag:") fn set_tag(v: Obj, n: i64);
     @objc("tag") fn tag(v: Obj) -> i64;
     @objc("setAlpha:") fn set_alpha(v: Obj, a: f64);
-    @objc("setHidden:") fn set_hidden(v: Obj, on: bool);
     @objc("setUserInteractionEnabled:") fn set_touchable(v: Obj, on: bool);
     @objc("setClipsToBounds:") fn set_clips(v: Obj, on: bool);
     @objc("setBackgroundColor:") fn set_ground(v: Obj, c: Option<Obj>);
     @objc("setTintColor:") fn set_tint(v: Obj, c: Obj);
     @objc("layer") fn layer(v: Obj) -> Obj;
-    @objc("animateWithDuration:animations:") fn animate(c: objc.ObjcClass, seconds: f64, f: objc.OnceBlock<fn() -> ()>);
+    @objc("animateWithDuration:delay:options:animations:completion:") fn animate(c: objc.ObjcClass, seconds: f64, delay: f64, options: u64, f: objc.OnceBlock<fn() -> ()>, then: Option<Obj>);
     @objc("addTarget:action:forControlEvents:") fn target(v: Obj, who: Obj, s: objc.ObjcSel, events: u64);
     @objc("initWithTarget:action:") fn init_gesture(g: Obj, who: Obj, s: objc.ObjcSel) -> Obj;
     @objc("setAllowedPressTypes:") fn set_presses(g: Obj, types: Obj);
@@ -184,7 +179,6 @@ extern service Ui {
     @objc("setIsAccessibilityElement:") fn set_spoken(v: Obj, on: bool);
     @objc("setAccessibilityLabel:") fn set_label(v: Obj, s: Obj);
     @objc("setAccessibilityTraits:") fn set_traits(v: Obj, traits: u64);
-    @objc("setAccessibilityViewIsModal:") fn set_modal(v: Obj, on: bool);
     @objc_super("hitTest:withEvent:") fn super_hit(v: Obj, c: objc.ObjcClass, move p: objc.CgPoint, e: Option<Obj>) -> Option<Obj>;
 
     @objc("colorWithRed:green:blue:alpha:") fn rgba(c: objc.ObjcClass, r: f64, g: f64, b: f64, a: f64) -> Obj;
@@ -229,7 +223,7 @@ extern service Ui {
     // Pictures.
     @objc("imageWithData:") fn image(c: objc.ObjcClass, d: Obj) -> Option<Obj>;
     @objc("systemImageNamed:") fn symbol(c: objc.ObjcClass, name: Obj) -> Option<Obj>;
-    @objc("prepareForDisplayWithCompletionHandler:") fn prepare(i: Obj, f: objc.OnceBlock<fn(Option<Obj>) -> ()>);
+    @objc("imageByPreparingForDisplay") fn ready(i: Obj) -> Option<Obj>;
     @objc("setImage:") fn set_image(v: Obj, i: Option<Obj>);
     @objc("setContentMode:") fn set_mode(v: Obj, n: i64);
 
@@ -265,7 +259,6 @@ extern service Ui {
     @objc("setStartPoint:") fn set_start(l: Obj, move p: objc.CgPoint);
     @objc("setEndPoint:") fn set_end(l: Obj, move p: objc.CgPoint);
     @objc("setType:") fn set_type(l: Obj, s: Obj);
-    @objc("addSublayer:") fn add_layer(l: Obj, child: Obj);
     @objc("setSublayers:") fn set_layers(l: Obj, a: Option<Obj>);
     @objc("layer") fn new_layer(c: objc.ObjcClass) -> Obj;
     @objc("setPath:") fn set_outline(l: Obj, p: Obj);
@@ -318,7 +311,6 @@ extern service Ui {
     @objc("loadedTimeRanges") fn loaded(i: Obj) -> Obj;
     @objc("CMTimeRangeValue") fn as_range(v: Obj) -> CmTimeRange;
     @objc("setPlayer:") fn set_player(v: Obj, p: Option<Obj>);
-    @objc("setVideoGravity:") fn set_gravity(v: Obj, s: Obj);
     @objc("contentOverlayView") fn overlay(c: Obj) -> Option<Obj>;
     @objc("setTransportBarCustomMenuItems:") fn set_menus(c: Obj, a: Obj);
     @objc("setContextualActions:") fn set_actions(c: Obj, a: Obj);
@@ -341,7 +333,6 @@ extern service Ui {
     @objc("addTarget:action:") fn command_target(c: Obj, who: Obj, s: objc.ObjcSel);
     @objc("initWithPlayerLayer:") fn init_pip(p: Obj, l: Obj) -> Option<Obj>;
     @objc("setCanStartPictureInPictureAutomaticallyFromInline:") fn set_pip_auto(p: Obj, on: bool);
-    @objc("isPictureInPictureActive") fn pip_on(p: Obj) -> bool;
 
     // Bleam's own methods, called by the system.
     @c_symbol("bleam_launched") fn launched_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>, Option<Obj>) -> bool>;

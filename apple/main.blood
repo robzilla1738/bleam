@@ -20,10 +20,12 @@ fn define() needs { Ui, objc.Runtime, objc.ClassRuntime, std.Unsafe } {
             c"textViewDidChange:", c"scrollViewDidScroll:", c"playerViewControllerDidEndDismissalTransition:"] { method(mut b, name, heard, "v@:@") }
         method(mut b, c"textFieldShouldReturn:", objc.Imp.from_c_fn(Ui.asked_cb()), "B@:@")
         method(mut b, c"command:", objc.Imp.from_c_fn(Ui.command_cb()), "q@:@")
+        promise(mut b, "UIApplicationDelegate")
         let _ = objc.register_class(move b)
     }
     if begin(Ui.responder_cls(), "BleamScene") is .Some(b) {
         method(mut b, c"scene:willConnectToSession:options:", objc.Imp.from_c_fn(Ui.scene_cb()), "v@:@@@")
+        promise(mut b, "UIWindowSceneDelegate")
         let _ = objc.register_class(move b)
     }
     if begin(Ui.controller_cls(), "BleamRoot") is .Some(b) {
@@ -62,6 +64,9 @@ fn define() needs { Ui, objc.Runtime, objc.ClassRuntime, std.Unsafe } {
 fn begin(above: objc.ObjcClass, name: str) -> Option<objc.ClassBuilder> needs { objc.ClassRuntime } {
     match objc.allocate_class(above, name) { .Ok(b) => .Some(b), .Err(_) => .None }
 }
+
+/// Says a class answers to a protocol, when the system knows it by name.
+fn promise(mut b: objc.ClassBuilder, name: str) needs { objc.ClassRuntime } { if objc.protocol(name) is .Some(p) { let _ = objc.add_protocol(mut b, p) } }
 
 fn method(mut b: objc.ClassBuilder, name: std.ffi.CStr, f: Option<objc.Imp>, types: str) needs { objc.Runtime, objc.ClassRuntime, std.Unsafe } {
     if f is .Some(i) { let _ = objc.add_method(mut b, sel(name), i, types) }
@@ -110,7 +115,7 @@ fn open(scene: Obj) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRunti
         app: begun.0.clone(), screen: stage.Screen.new<bleam.app.Msg>(), views: std.Map.new<u32, Obj>(), rooms: std.Map.new<u32, Obj>(), ways: std.Map.new<u32, stage.Enter>(),
         shelf: Shelf { fonts: std.Map.new<str, Obj>(), sizes: std.Map.new<str, (f32, f32)>() }, window, root, stage: floor,
         session: Ui.retain(Ui.session(Ui.session_cls(), quick, .None, .Some(Ui.main_queue(Ui.queue_cls())))),
-        gallery: Ui.retain(Ui.session(Ui.session_cls(), slow, .None, .None)), pictures, ring, menu: .None, ticks: 0,
+        gallery: Ui.retain(Ui.session(Ui.session_cls(), slow, .None, .None)), pictures, ring, lit: 0, before: 0, menu: .None, ticks: 0,
         player: .None, theatre: .None, pip: .None, start: -1, said: "", quiet: 0, menus: "", words: "", film: "", about: "",
     }
 
@@ -244,7 +249,10 @@ pub fn focused(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, context: Obj, together:
         let to = Ui.next_focus(context)
         let _ = std.hot.try_with_box_mut<State, bool>(kept("_state"), { mut s =>
             if from is .Some(v) { s.dim(v) }
-            if to is .Some(v) { s.light(v) } else { Ui.remove(s.ring) }
+            if to is .Some(v) {
+                s.lit = node_of(v)
+                s.light(v)
+            } else { Ui.remove(s.ring) }
             true
         })
     } }
