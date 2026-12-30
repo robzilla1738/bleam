@@ -23,9 +23,14 @@ for _ in $(seq 60); do
 done
 curl -fsS -H "$auth" "$at/api/home" > "$shots/home.json"
 
-case "$target" in ios-sim) want="iPhone 16 Pro (" ;; *) want="Apple TV 4K (3rd generation) (" ;; esac
 xcrun simctl list devices available > "$shots/devices.txt"
-id=$(grep -F "$want" "$shots/devices.txt" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+case "$target" in ios-sim) want="iPhone 17 Pro (|iPhone 16 Pro (|iPhone 15 Pro (" ;; *) want="Apple TV 4K (3rd generation) (|Apple TV 4K (3rd generation) (at 1080p) (|Apple TV" ;; esac
+id=""; rest="$want"
+while [ -z "$id" ] && [ -n "$rest" ]; do
+    id=$(grep -F "${rest%%|*}" "$shots/devices.txt" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+    case "$rest" in *"|"*) rest="${rest#*|}" ;; *) rest="" ;; esac
+done
+[ -n "$id" ] || { echo "No simulator for $target here." >&2; exit 1; }
 xcrun simctl boot "$id" 2>/dev/null || true
 xcrun simctl bootstatus "$id" > /dev/null
 [ "$target" = tvos-sim ] || xcrun simctl status_bar "$id" override --time 9:41 --batteryState charged --batteryLevel 100
