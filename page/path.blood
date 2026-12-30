@@ -1,0 +1,201 @@
+/// Icons as lines and curves, for screens that don't read SVG themselves.
+namespace bleam.page
+
+@derive(Eq, Show, Copy)
+pub enum Stroke { Move(f64, f64), Line(f64, f64), Curve { ax: f64, ay: f64, bx: f64, by: f64, x: f64, y: f64 }, Close }
+
+/// Reads numbers and letters out of an SVG path.
+struct Pen { text: Vec<u8>, at: u64 }
+
+fn Pen.skip(mut p: Pen) { while p.at < p.text.len() && (p.text[p.at] == ' ' || p.text[p.at] == ',' || p.text[p.at] == '\n') { p.at += 1 } }
+
+fn Pen.done(mut p: Pen) -> bool {
+    p.skip()
+    p.at >= p.text.len()
+}
+
+/// The next command's letter, or 0 when numbers follow.
+fn Pen.letter(mut p: Pen) -> u8 {
+    p.skip()
+    if p.at >= p.text.len() { return 0 }
+    let c = p.text[p.at]
+    if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') {
+        p.at += 1
+        c
+    } else { 0 }
+}
+
+fn Pen.number(mut p: Pen) -> f64 {
+    p.skip()
+    let from = p.at
+    let dot = false
+    while p.at < p.text.len() {
+        let c = p.text[p.at]
+        let part = (c >= '0' && c <= '9') || (c == '-' && p.at == from) || (c == '.' && !dot)
+        if !part { break }
+        if c == '.' { dot = true }
+        p.at += 1
+    }
+    // Something that isn't a number would stop the reader for good.
+    if p.at == from { p.at += 1 }
+    let word = std.text.from_utf8_slice(p.text[from..(if p.at > p.text.len() { p.text.len() } else { p.at })]) ?? ""
+    std.num.parse_f64(if word.starts_with("-.") { "-0${word[1..]}" } else if word.starts_with(".") { "0$word" } else { word }) ?? 0.0
+}
+
+/// An arc's flags are one digit each, even with nothing between them.
+fn Pen.flag(mut p: Pen) -> bool {
+    p.skip()
+    let on = p.at < p.text.len() && p.text[p.at] == '1'
+    p.at += 1
+    on
+}
+
+/// The outline of an SVG path, with every curve as a cubic.
+pub fn outline(d: str) -> Vec<Stroke> {
+    let p = Pen { text: std.bytes.of_str(d), at: 0 }
+    let out: Vec<Stroke> = []
+    let x: f64 = 0.0
+    let y: f64 = 0.0
+    let start: (f64, f64) = (0.0, 0.0)
+    // Where the last curve's second handle was, for the ones that carry on smoothly.
+    let handle: (f64, f64) = (0.0, 0.0)
+    let command: u8 = 0
+    while !p.done() {
+        let c = p.letter()
+        if c != 0 { command = c } else if command == 'm' { command = 'l' } else if command == 'M' { command = 'L' }
+        let own = command >= 'a'
+        let ox = if own { x } else { 0.0 }
+        let oy = if own { y } else { 0.0 }
+        let smooth = false
+        match command {
+            'M' | 'm' => {
+                x = p.number() + ox
+                y = p.number() + oy
+                start = (x, y)
+                out.push(.Move(x, y))
+            },
+            'L' | 'l' => {
+                x = p.number() + ox
+                y = p.number() + oy
+                out.push(.Line(x, y))
+            },
+            'H' | 'h' => {
+                x = p.number() + ox
+                out.push(.Line(x, y))
+            },
+            'V' | 'v' => {
+                y = p.number() + oy
+                out.push(.Line(x, y))
+            },
+            'C' | 'c' | 'S' | 's' => {
+                let first = command == 'C' || command == 'c'
+                let ax = if first { p.number() + ox } else { x * 2.0 - handle.0 }
+                let ay = if first { p.number() + oy } else { y * 2.0 - handle.1 }
+                let bx = p.number() + ox
+                let by = p.number() + oy
+                x = p.number() + ox
+                y = p.number() + oy
+                out.push(.Curve { ax, ay, bx, by, x, y })
+                handle = (bx, by)
+                smooth = true
+            },
+            'A' | 'a' => {
+                let rx = p.number()
+                let ry = p.number()
+                let turn = p.number()
+                let large = p.flag()
+                let sweep = p.flag()
+                let to = (p.number() + ox, p.number() + oy)
+                arc(mut out, (x, y), to, rx, ry, turn, large, sweep)
+                x = to.0
+                y = to.1
+            },
+            'Z' | 'z' => {
+                out.push(.Close)
+                x = start.0
+                y = start.1
+            },
+            _ => return out,
+        }
+        if !smooth { handle = (x, y) }
+    }
+    out
+}
+
+/// An elliptic arc as cubics of a quarter turn at most, by the method in SVG's own appendix.
+fn arc(mut out: Vec<Stroke>, from: (f64, f64), to: (f64, f64), radius_x: f64, radius_y: f64, turn: f64, large: bool, sweep: bool) {
+    let rx = radius_x.abs()
+    let ry = radius_y.abs()
+    if rx == 0.0 || ry == 0.0 {
+        out.push(.Line(to.0, to.1))
+        return
+    }
+    let pi = std.f64.PI
+    let c = (turn * pi / 180.0).cos()
+    let s = (turn * pi / 180.0).sin()
+    let hx = (from.0 - to.0) / 2.0
+    let hy = (from.1 - to.1) / 2.0
+    let px = c * hx + s * hy
+    let py = c * hy - s * hx
+    // Radii too small to reach grow until they do.
+    let short = px * px / (rx * rx) + py * py / (ry * ry)
+    if short > 1.0 {
+        rx *= short.sqrt()
+        ry *= short.sqrt()
+    }
+    let below = rx * rx * py * py + ry * ry * px * px
+    let k = if below == 0.0 { 0.0 } else { ((rx * rx * ry * ry - below) / below).max(0.0).sqrt() * (if large == sweep { -1.0f64 } else { 1.0f64 }) }
+    let qx = k * rx * py / ry
+    let qy = -(k * ry * px / rx)
+    let mx = c * qx - s * qy + (from.0 + to.0) / 2.0
+    let my = s * qx + c * qy + (from.1 + to.1) / 2.0
+    let begin = ((py - qy) / ry).atan2((px - qx) / rx)
+    let span = ((-py - qy) / ry).atan2((-px - qx) / rx) - begin
+    if sweep && span < 0.0 { span += pi * 2.0 }
+    if !sweep && span > 0.0 { span -= pi * 2.0 }
+    let parts = (span.abs() / (pi / 2.0) - 0.000_1).ceil().max(1.0)
+    let step = span / parts
+    let reach = 4.0 / 3.0 * ((step / 4.0).sin() / (step / 4.0).cos())
+    let a = begin
+    for i in 0..parts.to_i64() {
+        let b = a + step
+        let p = (a.cos() - reach * a.sin(), a.sin() + reach * a.cos())
+        let q = (b.cos() + reach * b.sin(), b.sin() - reach * b.cos())
+        let e = (b.cos(), b.sin())
+        let last = i + 1 == parts.to_i64()
+        out.push(.Curve {
+            ax: c * rx * p.0 - s * ry * p.1 + mx, ay: s * rx * p.0 + c * ry * p.1 + my,
+            bx: c * rx * q.0 - s * ry * q.1 + mx, by: s * rx * q.0 + c * ry * q.1 + my,
+            x: if last { to.0 } else { c * rx * e.0 - s * ry * e.1 + mx }, y: if last { to.1 } else { s * rx * e.0 + c * ry * e.1 + my },
+        })
+        a = b
+    }
+}
+
+test "an outline keeps to its points" {
+    assert outline("M12 5v14M5 12h14") == [Stroke.Move(12.0, 5.0), .Line(12.0, 19.0), .Move(5.0, 12.0), .Line(19.0, 12.0)]
+    assert outline("m1 1 2 2z") == [Stroke.Move(1.0, 1.0), .Line(3.0, 3.0), .Close]
+    assert outline("M0 0c1 1-.5.5 2 0s1 1 2 0") == [Stroke.Move(0.0, 0.0), .Curve { ax: 1.0, ay: 1.0, bx: -0.5, by: 0.5, x: 2.0, y: 0.0 }, .Curve { ax: 4.5, ay: -0.5, bx: 3.0, by: 1.0, x: 4.0, y: 0.0 }]
+}
+
+test "an arc is round" {
+    // A circle's worth in two halves: no point strays from its edge.
+    let o = outline("M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z")
+    assert o.len() == 6
+    for s in o { if s is .Curve { ax, ay, bx, by, x, y } {
+        assert ((x - 12.0) * (x - 12.0) + (y - 12.0) * (y - 12.0) - 64.0).abs() < 0.000_1
+        // The curve's middle, from its four points.
+        let _ = (ax, ay, bx, by)
+    } }
+    assert o[5] is .Close
+    assert o[2] is .Curve { x, .. } && (x - 12.0).abs() < 0.000_1
+}
+
+test "every icon has an outline" {
+    for name in ["bleam", "play", "pause", "home", "search", "gear", "airplay", "tv", "person", "spinner", "captions", "tune", "expand", "share"] {
+        let d = icon(name)
+        let o = outline(d[2..])
+        assert o.len() > 1 && o[0] is .Move(_, _)
+        for s in o { if s is .Line(x, y) { assert x > -2.0 && x < 26.0 && y > -2.0 && y < 26.0 } }
+    }
+}

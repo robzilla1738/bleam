@@ -32,5 +32,6 @@ xcrun -sdk "$sdk" clang -target "$triple" -o "$app/Bleam" "$out/libbleam.a" -Wl,
     -framework UIKit -framework Foundation -framework QuartzCore -framework CoreGraphics -framework AVFoundation -framework AVKit \
     -framework CoreMedia -framework CoreText -framework Security -framework MediaPlayer -lobjc
 sed -e "s/\$(PRODUCT_BUNDLE_IDENTIFIER)/app.bleam.client/" -e "s/\$(EXECUTABLE_NAME)/Bleam/" "apple/res/$device.plist" > "$app/Info.plist"
+cp apple/res/Archivo.ttf apple/res/Archivo-license.txt "$app/"
 /usr/libexec/PlistBuddy -c "Add :MinimumOSVersion string 17.4" -c "Add :CFBundleSupportedPlatforms array" -c "Add :CFBundleSupportedPlatforms:0 string $(case $platform in iphoneos) echo iPhoneOS ;; iphonesimulator) echo iPhoneSimulator ;; appletvos) echo AppleTVOS ;; *) echo AppleTVSimulator ;; esac)" "$app/Info.plist"
 echo "ok: $app"

@@ -1,7 +1,9 @@
 /// The player: the picture, and the controls that come up over it.
 namespace bleam.app
 
-pub fn player(mut v: stage.Ui<Msg>, a: App, l: Look) {
+pub fn player(mut v: stage.Ui<Msg>, a: App, page: Look) {
+    // The picture may run under a phone's camera; the controls don't.
+    let l = Look { gutter: if a.env.side > 0.0 && a.env.side + 6.0 > page.gutter { a.env.side + 6.0 } else { page.gutter }, ..page }
     v.stack(stage.Style { w: .Full, h: .Full, fill: .Flat(stage.hex(0)) }) { mut v =>
         if !a.on() {
             v.row(stage.Style { pin: stage.cover(), align: .Center, justify: .Center }) { mut v => spinner(mut v, 34.0 * l.k, l.soft) }
@@ -10,12 +12,13 @@ pub fn player(mut v: stage.Ui<Msg>, a: App, l: Look) {
         let p = a.playing[0]
         v.keyed("video")
         v.video("video", stage.Style { pin: stage.cover() })
-        if a.env.native_player { return }
+        // The system's player lies over this page, until something goes wrong with the film.
+        if a.env.native_player && !(p.phase is .Broken) { return }
         let shown = showing(p, a.env.now)
 
         // Touching or clicking the picture itself.
         v.keyed("glass")
-        v.tap(stage.Tap { send: if a.env.touch { if shown { .Pull(.None) } else { .Moved } } else { .Toggle }, label: if p.phase is .Playing { "Pause" } else { "Play" }, focus: true }, stage.Style { pin: stage.cover() }) { mut v => }
+        if !a.env.native_player { v.tap(stage.Tap { send: if a.env.touch { if shown { .Pull(.None) } else { .Moved } } else { .Toggle }, label: if p.phase is .Playing { "Pause" } else { "Play" }, focus: true }, stage.Style { pin: stage.cover() }) { mut v => } }
         captions(mut v, l, p, shown)
 
         if p.phase is .Broken {
@@ -90,6 +93,8 @@ priv fn controls(mut v: stage.Ui<Msg>, a: App, l: Look, p: Playing) {
                 let at = if p.drag >= 0 { p.drag } else { p.position }
                 v.text("${clock(at)} / ${clock(p.info.duration)}", stage.Type { size: 14.0, weight: 550, tabular: true, leading: 1.3, color: l.ink.fade(0.86), lines: 1 })
                 v.space()
+                // The system draws this one, and knows which screens are near.
+                if a.env.device is .Phone { v.row(stage.Style { w: .Px(44.0), h: .Px(44.0), align: .Center, justify: .Center }) { mut v => v.icon("airplay", 30.0, l.ink) } }
                 if p.info.next is .Some(_) { tool(mut v, l, "next", "Next episode", .Next, false) }
                 if p.info.subtitles.len() > 0 { tool(mut v, l, "captions", "Captions", .Pull(.Captions), false, p.captions >= 0 || p.menu is .Captions) }
                 if p.info.audio_tracks.len() > 1 { tool(mut v, l, "audio", "Sound", .Pull(.Audio), false, p.menu is .Audio) }

@@ -1,0 +1,242 @@
+/// Playing films with AVPlayer.
+///
+/// On an iPhone or iPad the picture is one view among Bleam's own, under the controls the shared app
+/// draws. On an Apple TV it is the system's player, which knows the remote, with Bleam's choices added
+/// to its bar and Bleam's captions laid over it.
+namespace bleam.apple
+
+fn ms(t: CmTime) -> i64 { if (t.flags & 1) == 0 || t.timescale == 0 { 0 } else { t.value * 1_000 / t.timescale.to_i64() } }
+fn moment(at: i64) -> CmTime { CmTime { value: at, timescale: 1_000, flags: 1, epoch: 0 } }
+
+fn State.load(mut s: State, address: str, start: i64, title: str, detail: str, art: str, volume: i64) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
+    let .Some(u) = url(address) else { return }
+    let p = match s.player {
+        .Some(p) => p,
+        .None => {
+            let session = Ui.shared(Ui.audio_cls())
+            // A film plays even with the ring switch off.
+            let _ = Ui.set_category(session, ns("AVAudioSessionCategoryPlayback"), .None)
+            let _ = Ui.set_active(session, true, .None)
+            Ui.retain(make(Ui.player_cls()))
+        },
+    }
+    s.player = .Some(p)
+    s.start = start
+    s.said = ""
+    s.quiet = s.ticks + 2
+    s.film = title.clone()
+    s.about = detail.clone()
+    let item = Ui.item(Ui.item_cls(), u)
+    let tv = s.app.env.device is .Tv
+    if tv { Ui.set_metadata(item, array([note("comn/title", ns(title)), note("itsk/%A9st3", ns(detail))])) }
+    Ui.set_item(p, .Some(item))
+    Ui.set_volume(p, volume.to_f32() / 100.0)
+    if tv && s.theatre is .None {
+        let c = Ui.retain(make(Ui.theatre_cls()))
+        Ui.set_player(c, .Some(p))
+        if Ui.delegate(Ui.app(Ui.app_cls())) is .Some(h) { Ui.set_delegate(c, .Some(h)) }
+        s.theatre = .Some(c)
+        s.menus = ""
+        s.words = ""
+        Ui.present(s.root, c, true, .None)
+    }
+}
+
+/// One line about a film, for the system's player to show.
+fn note(name: str, value: Obj) -> Obj needs { Ui } {
+    let m = Ui.metadata(Ui.metadata_cls())
+    Ui.set_identifier(m, ns(name))
+    Ui.set_value(m, value)
+    Ui.set_language(m, ns("und"))
+    m
+}
+
+/// Puts the film in the view the page keeps for it, and lets it float over other apps.
+fn State.screen_it(mut s: State, v: Obj) needs { Ui, objc.Runtime } {
+    let .Some(p) = s.player else { return }
+    let l = Ui.layer(v)
+    Ui.set_player(l, .Some(p))
+    if s.pip is .Some(old) { Ui.release(old) }
+    s.pip = .None
+    if class_named(c"AVPictureInPictureController") is .Some(c) { if Ui.init_pip(Ui.alloc(c), l) is .Some(pip) {
+        Ui.set_pip_auto(pip, true)
+        s.pip = .Some(pip)
+    } }
+}
+
+fn State.seek(mut s: State, at: i64) needs { Ui } {
+    let .Some(p) = s.player else { return }
+    if s.start >= 0 {
+        s.start = at
+        return
+    }
+    // Until it gets there the player still says where it was.
+    s.quiet = s.ticks + 2
+    Ui.seek(p, moment(at), moment(0), moment(0))
+}
+
+fn State.unload(mut s: State) needs { Ui } {
+    if s.player is .Some(p) {
+        Ui.pause(p)
+        Ui.set_item(p, .None)
+    }
+    if s.pip is .Some(o) { Ui.release(o) }
+    s.pip = .None
+    s.said = ""
+    s.close_theatre()
+    if !(s.app.env.device is .Tv) { Ui.set_now_playing(Ui.center(Ui.now_playing_cls()), .None) }
+}
+
+fn State.close_theatre(mut s: State) needs { Ui } {
+    let .Some(c) = s.theatre else { return }
+    s.theatre = .None
+    Ui.set_delegate(c, .None)
+    Ui.dismiss(s.root, true, .None)
+    let _ = Ui.autorelease(c)
+}
+
+/// Someone left the system's player with the remote.
+fn State.closed(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
+    let .Some(c) = s.theatre else { return }
+    s.theatre = .None
+    let _ = Ui.autorelease(c)
+    if s.app.on() { s.step(.Video(.Closed)) }
+}
+
+/// Looks at how the film is doing, four times a second, and tells the app.
+fn State.watch(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
+    let .Some(p) = s.player else { return }
+    let .Some(item) = Ui.current_item(p) else { return }
+    match Ui.item_status(item) {
+        2 => {
+            if s.said == "failed" { return }
+            s.said = "failed"
+            let why = match Ui.error(item) { .Some(e) => trouble(e), .None => (false, "This title can't be played here.") }
+            s.step(.Video(if why.0 { .Lost("The connection to the server was lost.") } else { .Failed(why.1.clone()) }))
+            return
+        },
+        1 => if s.start >= 0 {
+            if s.start > 0 { Ui.seek(p, moment(s.start), moment(0), moment(0)) }
+            s.start = -1
+            s.quiet = s.ticks + 2
+            Ui.play(p)
+        },
+        _ => return,
+    }
+    if s.ticks >= s.quiet {
+        let at = ms(Ui.time(p))
+        let ready = at
+        let spans = Ui.loaded(item)
+        for i in 0..Ui.count(spans) {
+            let r = Ui.as_range(Ui.item_at(spans, i))
+            if ms(r.start) <= at + 500 && ms(r.start) + ms(r.duration) > ready { ready = ms(r.start) + ms(r.duration) }
+        }
+        s.send(.Video(.At { position: at, buffered: ready }))
+    }
+    let now = match Ui.going(p) { 2 => "playing", 1 => "waiting", _ => "paused" }
+    if now != s.said {
+        s.said = now.clone()
+        s.send(.Video(match now { "playing" => .Playing, "waiting" => .Waiting, _ => .Paused }))
+        s.announce(now == "playing")
+    }
+    if s.app.dirty { s.draw() } else { s.sync_theatre() }
+}
+
+/// Whether a failure is the network's and may pass, and what the system says about it.
+fn trouble(e: Obj) -> (bool, str) needs { Ui } {
+    let under: Option<Obj> = match Ui.info(e) { .Some(d) => Ui.get(d, ns("NSUnderlyingError")), .None => .None }
+    let of = read(.Some(Ui.domain(e)))
+    let deep = match under { .Some(u) => read(.Some(Ui.domain(u))), .None => "" }
+    let passing = of == "NSURLErrorDomain" || deep == "NSURLErrorDomain" || of == "CoreMediaErrorDomain" || deep == "CoreMediaErrorDomain"
+    (passing, read(.Some(Ui.description(e))))
+}
+
+/// Tells the lock screen and headphones what is on.
+fn State.announce(s: State, going: bool) needs { Ui } {
+    if s.app.env.device is .Tv || !s.app.on() { return }
+    let p = s.app.playing[0]
+    Ui.set_now_playing(Ui.center(Ui.now_playing_cls()), .Some(dict([
+        ("title", ns(s.film)), ("artist", ns(s.about)), ("playbackDuration", number(p.info.duration.to_f64() / 1_000.0)),
+        ("MPNowPlayingInfoPropertyElapsedPlaybackTime", number(p.position.to_f64() / 1_000.0)), ("MPNowPlayingInfoPropertyPlaybackRate", number(if going { 1.0 } else { 0.0 })),
+    ])))
+}
+
+// The TV's player ---------------------------------------------------------------------------------
+
+priv const CAPTIONS: i64 = 1
+priv const AUDIO: i64 = 2
+priv const QUALITY: i64 = 3
+priv const SKIP: i64 = 4
+priv const NEXT: i64 = 5
+
+/// Keeps the system's player showing the app's choices, offers and captions.
+fn State.sync_theatre(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
+    let .Some(c) = s.theatre else { return }
+    if !s.app.on() { return }
+    let p = s.app.playing[0].clone()
+    if p.phase is .Broken {
+        // The page behind says what went wrong.
+        s.close_theatre()
+        return
+    }
+    let words = if p.captions >= 0 { bleam.app.caption(p) } else { "" }
+    if words != s.words {
+        s.words = words.clone()
+        if Ui.overlay(c) is .Some(v) { s.caption(v, words) }
+    }
+    let skip = bleam.app.skippable(p)
+    let next = bleam.app.next_due(p)
+    let menus = "${p.info.session}/${p.captions}/${p.info.audio}/${p.info.quality}/${match skip { .Some(x) => x.0.clone(), .None => "" }}/$next"
+    if menus == s.menus { return }
+    s.menus = menus
+    let all: Vec<Obj> = []
+    if p.info.subtitles.len() > 0 {
+        let some: Vec<Obj> = [choice("Off", p.captions < 0, CAPTIONS, -1)]
+        for t in p.info.subtitles { some.push(choice(t.label, t.index == p.captions, CAPTIONS, t.index)) }
+        all.push(menu("Captions", "captions.bubble", some))
+    }
+    if p.info.audio_tracks.len() > 1 {
+        let some: Vec<Obj> = []
+        for t in p.info.audio_tracks { some.push(choice(t.label, t.index == p.info.audio, AUDIO, t.index)) }
+        all.push(menu("Sound", "waveform", some))
+    }
+    let some: Vec<Obj> = []
+    for q in p.info.qualities { some.push(choice(bleam.app.quality_name(q), q == p.info.quality, QUALITY, q)) }
+    all.push(menu("Quality", "slider.horizontal.3", some))
+    Ui.set_menus(c, array(all))
+    let offers: Vec<Obj> = []
+    if skip is .Some(x) { offers.push(choice(x.0, false, SKIP, x.1)) } else if next { offers.push(choice("Next episode", false, NEXT, 0)) }
+    Ui.set_actions(c, array(offers))
+}
+
+fn menu(title: str, icon: str, items: Vec<Obj>) -> Obj needs { Ui } { Ui.menu(Ui.menu_cls(), ns(title), Ui.symbol(Ui.image_cls(), ns(icon)), .None, 0, array(items)) }
+
+fn choice(title: str, on: bool, what: i64, n: i64) -> Obj needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
+    let b = Ui.on_choice({ _ => with(match what { CAPTIONS => .Captions(n), AUDIO => .Audio(n), QUALITY => .Quality(n), SKIP => .Seek(n), _ => .Next }) })
+    let a = Ui.action(Ui.action_cls(), ns(title), .None, .None, b)
+    objc.block_release(move b)
+    Ui.set_state(a, if on { 1 } else { 0 })
+    a
+}
+
+/// Bleam's captions, set the same way as everywhere else.
+fn State.caption(mut s: State, over: Obj, words: str) needs { Ui } {
+    let all = Ui.subviews(over)
+    for i in 0..Ui.count(all) { Ui.remove(Ui.item_at(all, i)) }
+    if words == "" { return }
+    let t = stage.Type { size: 42.0, weight: 550, leading: 1.34, align: .Center, color: stage.hex(0xf5f7f8) }
+    let size = s.shelf.size(words, t, 1_440.0)
+    let w = size.0.to_f64() + 44.0
+    let h = size.1.to_f64() + 18.0
+    let b = Ui.bounds(over)
+    let ground = make(Ui.view_cls())
+    Ui.set_frame(ground, objc.CgRect.new(((b.size.width - w) / 2.0).round(), (b.size.height * 0.93 - h).round(), w, h))
+    Ui.set_ground(ground, .Some(color(stage.hex(0x07080a).fade(0.66))))
+    Ui.set_radius(Ui.layer(ground), 10.0)
+    let label = make(Ui.label_cls())
+    Ui.set_frame(label, objc.CgRect.new(22.0, 9.0, size.0.to_f64(), size.1.to_f64()))
+    Ui.set_lines(label, 0)
+    Ui.set_styled(label, styled(words, t, s.shelf.font(t), true))
+    Ui.add(ground, label)
+    Ui.add(over, ground)
+}

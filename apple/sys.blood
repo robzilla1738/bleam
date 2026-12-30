@@ -1,49 +1,410 @@
-/// The parts of UIKit and Foundation that Bleam uses, by selector.
+/// The parts of UIKit, Foundation and AVKit that Bleam uses, by selector.
 ///
-/// An [[Obj]] is a plain pointer. Everything made here is autoreleased at once and kept by whoever
-/// holds it: a superview, a dictionary, or a field of [[Host]].
+/// An [[Obj]] is a plain pointer. Whatever is made here is autoreleased at once and lives on because
+/// something holds it: a superview, a dictionary, or [[hold]].
 namespace bleam.apple
 
 @derive(Copy)
 @repr(transparent) pub struct Obj { priv raw: u64 }
 
+@derive(Copy)
+@repr(C) pub struct CmTime { pub value: i64, pub timescale: i32, pub flags: u32, pub epoch: i64 }
+@derive(Copy)
+@repr(C) pub struct CmTimeRange { pub start: CmTime, pub duration: CmTime }
+@derive(Copy)
+@repr(C) pub struct Insets { pub top: f64, pub left: f64, pub bottom: f64, pub right: f64 }
+
 extern service Ui {
     fn app_main(argc: i32, argv: Option<std.ffi.Ptr<u8>>, principal: Option<Obj>, delegate: Option<Obj>) -> i32 = "UIApplicationMain";
+    fn name_of(s: objc.ObjcSel) -> Option<str> = "sel_getName";
+    fn keep_secret(d: Obj, out: Option<Obj>) -> i32 = "SecItemAdd";
+    fn find_secret(d: Obj, mut out: u64) -> i32 = "SecItemCopyMatching";
+    fn drop_secret(d: Obj) -> i32 = "SecItemDelete";
 
+    // Foundation.
     @objc_class("NSString") fn string_cls() -> objc.ObjcClass;
-    @objc_class("UIColor") fn color_cls() -> objc.ObjcClass;
-    @objc_class("UILabel") fn label_cls() -> objc.ObjcClass;
-    @objc_class("UIResponder") fn responder_cls() -> objc.ObjcClass;
-    @objc_class("UIViewController") fn controller_cls() -> objc.ObjcClass;
-    @objc_class("UIWindow") fn window_cls() -> objc.ObjcClass;
+    @objc_class("NSNumber") fn number_cls() -> objc.ObjcClass;
+    @objc_class("NSMutableArray") fn array_cls() -> objc.ObjcClass;
+    @objc_class("NSMutableDictionary") fn dict_cls() -> objc.ObjcClass;
+    @objc_class("NSData") fn data_cls() -> objc.ObjcClass;
+    @objc_class("NSDate") fn date_cls() -> objc.ObjcClass;
+    @objc_class("NSURL") fn url_cls() -> objc.ObjcClass;
+    @objc_class("NSCache") fn cache_cls() -> objc.ObjcClass;
+    @objc_class("NSTimer") fn timer_cls() -> objc.ObjcClass;
+    @objc_class("NSUserDefaults") fn defaults_cls() -> objc.ObjcClass;
+    @objc_class("NSNotificationCenter") fn news_cls() -> objc.ObjcClass;
+    @objc_class("NSMutableURLRequest") fn request_cls() -> objc.ObjcClass;
+    @objc_class("NSURLSession") fn session_cls() -> objc.ObjcClass;
+    @objc_class("NSURLSessionConfiguration") fn config_cls() -> objc.ObjcClass;
+    @objc_class("NSURLCache") fn url_cache_cls() -> objc.ObjcClass;
+    @objc_class("NSOperationQueue") fn queue_cls() -> objc.ObjcClass;
+    @objc_class("NSAttributedString") fn styled_cls() -> objc.ObjcClass;
+    @objc_class("NSMutableParagraphStyle") fn paragraph_cls() -> objc.ObjcClass;
 
-    @objc("stringWithUTF8String:") fn string(cls: objc.ObjcClass, s: std.ffi.CStr) -> Obj;
-    @objc("colorWithRed:green:blue:alpha:") fn rgba(cls: objc.ObjcClass, r: f64, g: f64, b: f64, a: f64) -> Obj;
-    @objc("alloc") fn alloc(cls: objc.ObjcClass) -> Obj;
+    @objc("alloc") fn alloc(c: objc.ObjcClass) -> Obj;
     @objc("init") fn init(o: Obj) -> Obj;
     @objc("autorelease") fn autorelease(o: Obj) -> Obj;
     @objc("retain") fn retain(o: Obj) -> Obj;
+    @objc("release") fn release(o: Obj);
+    @objc("performSelector:withObject:afterDelay:") fn later(o: Obj, s: objc.ObjcSel, with: Option<Obj>, seconds: f64);
+    @objc("performSelectorOnMainThread:withObject:waitUntilDone:") fn on_main(o: Obj, s: objc.ObjcSel, with: Option<Obj>, wait: bool);
+    @objc("setValue:forKeyPath:") fn set_path(o: Obj, value: Obj, path: Obj);
+
+    @objc("stringWithUTF8String:") fn string(c: objc.ObjcClass, s: std.ffi.CStr) -> Option<Obj>;
+    @objc("UTF8String") fn utf8(s: Obj) -> Option<str>;
+    @objc("initWithData:encoding:") fn init_text(s: Obj, data: Obj, encoding: u64) -> Option<Obj>;
+    @objc("numberWithDouble:") fn number(c: objc.ObjcClass, n: f64) -> Obj;
+    @objc("numberWithInteger:") fn whole(c: objc.ObjcClass, n: i64) -> Obj;
+    @objc("array") fn array(c: objc.ObjcClass) -> Obj;
+    @objc("addObject:") fn push(a: Obj, o: Obj);
+    @objc("count") fn count(a: Obj) -> u64;
+    @objc("objectAtIndex:") fn item_at(a: Obj, i: u64) -> Obj;
+    @objc("dictionary") fn dict(c: objc.ObjcClass) -> Obj;
+    @objc("setObject:forKey:") fn put(d: Obj, o: Obj, key: Obj);
+    @objc("objectForKey:") fn get(d: Obj, key: Obj) -> Option<Obj>;
+    @objc("dataWithBytes:length:") fn data(c: objc.ObjcClass, bytes: [u8]) -> Obj;
+    @objc("date") fn date(c: objc.ObjcClass) -> Obj;
+    @objc("timeIntervalSince1970") fn since_1970(d: Obj) -> f64;
+    @objc("URLWithString:") fn url(c: objc.ObjcClass, s: Obj) -> Option<Obj>;
+    @objc("setTotalCostLimit:") fn set_cost_limit(c: Obj, n: u64);
+    @objc("scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:") fn every(c: objc.ObjcClass, seconds: f64, target: Obj, s: objc.ObjcSel, info: Option<Obj>, repeats: bool) -> Obj;
+    @objc("standardUserDefaults") fn defaults(c: objc.ObjcClass) -> Obj;
+    @objc("stringForKey:") fn default_text(d: Obj, key: Obj) -> Option<Obj>;
+    @objc("defaultCenter") fn center(c: objc.ObjcClass) -> Obj;
+    @objc("addObserver:selector:name:object:") fn observe(n: Obj, who: Obj, s: objc.ObjcSel, name: Obj, of: Option<Obj>);
+    @objc("userInfo") fn info(n: Obj) -> Option<Obj>;
+    @objc("CGRectValue") fn as_rect(v: Obj) -> objc.CgRect;
+    @objc("doubleValue") fn as_double(v: Obj) -> f64;
+
+    // The network.
+    @objc("requestWithURL:") fn request(c: objc.ObjcClass, url: Obj) -> Obj;
+    @objc("setHTTPMethod:") fn set_method(r: Obj, m: Obj);
+    @objc("setValue:forHTTPHeaderField:") fn set_header(r: Obj, value: Obj, name: Obj);
+    @objc("setHTTPBody:") fn set_body(r: Obj, data: Obj);
+    @objc("mainQueue") fn main_queue(c: objc.ObjcClass) -> Obj;
+    @objc("defaultSessionConfiguration") fn config(c: objc.ObjcClass) -> Obj;
+    @objc("setTimeoutIntervalForRequest:") fn set_timeout(c: Obj, seconds: f64);
+    @objc("setURLCache:") fn set_url_cache(c: Obj, cache: Obj);
+    @objc("initWithMemoryCapacity:diskCapacity:directoryURL:") fn init_url_cache(c: Obj, memory: u64, disk: u64, dir: Option<Obj>) -> Obj;
+    @objc("sessionWithConfiguration:delegate:delegateQueue:") fn session(c: objc.ObjcClass, config: Obj, delegate: Option<Obj>, queue: Option<Obj>) -> Obj;
+    @objc("dataTaskWithRequest:completionHandler:") fn task(s: Obj, r: Obj, f: objc.OnceBlock<fn(Option<Obj>, Option<Obj>, Option<Obj>) -> ()>) -> Obj;
+    @objc("resume") fn resume(t: Obj);
+    @objc("statusCode") fn status_code(r: Obj) -> i64;
+    @objc_block("once") fn on_reply(f: (Option<Obj>, Option<Obj>, Option<Obj>) -> ()) -> objc.OnceBlock<fn(Option<Obj>, Option<Obj>, Option<Obj>) -> ()>;
+    @objc_block("once") fn once(f: () -> ()) -> objc.OnceBlock<fn() -> ()>;
+    @objc_block("once") fn on_image(f: (Option<Obj>) -> ()) -> objc.OnceBlock<fn(Option<Obj>) -> ()>;
+    @objc_block("repeatable") fn on_choice(f: (Option<Obj>) -> ()) -> objc.ObjcBlock<fn(Option<Obj>) -> ()>;
+
+    // The app, its screen and its window.
+    @objc_class("UIApplication") fn app_cls() -> objc.ObjcClass;
+    @objc_class("UIScreen") fn screen_cls() -> objc.ObjcClass;
+    @objc_class("UIDevice") fn device_cls() -> objc.ObjcClass;
+    @objc_class("UIResponder") fn responder_cls() -> objc.ObjcClass;
+    @objc_class("UIViewController") fn controller_cls() -> objc.ObjcClass;
+    @objc_class("UIWindow") fn window_cls() -> objc.ObjcClass;
+    @objc("sharedApplication") fn app(c: objc.ObjcClass) -> Obj;
+    @objc("delegate") fn delegate(a: Obj) -> Option<Obj>;
+    @objc("openURL:options:completionHandler:") fn open_url(a: Obj, url: Obj, options: Obj, then: Option<Obj>);
+    @objc("mainScreen") fn main_screen(c: objc.ObjcClass) -> Obj;
+    @objc("scale") fn scale(s: Obj) -> f64;
+    @objc("currentDevice") fn device(c: objc.ObjcClass) -> Obj;
+    @objc("name") fn name(o: Obj) -> Obj;
+    @objc("userInterfaceIdiom") fn idiom(d: Obj) -> i64;
     @objc("initWithWindowScene:") fn init_scene(o: Obj, scene: Obj) -> Obj;
+    @objc("windowScene") fn scene_of(w: Obj) -> Option<Obj>;
+    @objc("window") fn window(v: Obj) -> Option<Obj>;
     @objc("makeKeyAndVisible") fn show(w: Obj);
     @objc("setRootViewController:") fn set_root(w: Obj, c: Obj);
     @objc("view") fn view(c: Obj) -> Obj;
-    @objc("bounds") fn bounds(v: Obj) -> objc.CgRect;
-    @objc("setFrame:") fn set_frame(v: Obj, move r: objc.CgRect);
-    @objc("setText:") fn set_text(v: Obj, s: Obj);
-    @objc("setTextColor:") fn set_text_color(v: Obj, c: Obj);
-    @objc("setBackgroundColor:") fn set_ground(v: Obj, c: Obj);
-    @objc("addSubview:") fn add(v: Obj, child: Obj);
+    @objc("presentViewController:animated:completion:") fn present(c: Obj, other: Obj, animated: bool, then: Option<Obj>);
+    @objc("dismissViewControllerAnimated:completion:") fn dismiss(c: Obj, animated: bool, then: Option<Obj>);
+    @objc("setNeedsFocusUpdate") fn needs_focus(c: Obj);
+    @objc("setNeedsStatusBarAppearanceUpdate") fn needs_status(c: Obj);
+    @objc("setNeedsUpdateOfHomeIndicatorAutoHidden") fn needs_indicator(c: Obj);
+    @objc("setNeedsUpdateOfSupportedInterfaceOrientations") fn needs_turning(c: Obj);
+    @objc("initWithInterfaceOrientations:") fn init_turn(p: Obj, mask: u64) -> Obj;
+    @objc("requestGeometryUpdateWithPreferences:errorHandler:") fn turn(scene: Obj, to: Obj, then: Option<Obj>);
+    @objc("generalPasteboard") fn pasteboard(c: objc.ObjcClass) -> Obj;
+    @objc("setString:") fn set_string(p: Obj, s: Obj);
+    @objc("initWithActivityItems:applicationActivities:") fn init_share(c: Obj, items: Obj, more: Option<Obj>) -> Obj;
+    @objc("popoverPresentationController") fn popover(c: Obj) -> Option<Obj>;
+    @objc("setSourceView:") fn set_source(p: Obj, v: Obj);
+    @objc("setSourceRect:") fn set_source_rect(p: Obj, move r: objc.CgRect);
 
+    // Views.
+    @objc_class("UIView") fn view_cls() -> objc.ObjcClass;
+    @objc_class("UIControl") fn control_cls() -> objc.ObjcClass;
+    @objc_class("UILabel") fn label_cls() -> objc.ObjcClass;
+    @objc_class("UIImageView") fn image_view_cls() -> objc.ObjcClass;
+    @objc_class("UITextField") fn field_cls() -> objc.ObjcClass;
+    @objc_class("UITextView") fn long_cls() -> objc.ObjcClass;
+    @objc_class("UIScrollView") fn scroll_cls() -> objc.ObjcClass;
+    @objc_class("UIVisualEffectView") fn effect_view_cls() -> objc.ObjcClass;
+    @objc_class("UIBlurEffect") fn blur_cls() -> objc.ObjcClass;
+    @objc_class("UIColor") fn color_cls() -> objc.ObjcClass;
+    @objc_class("UIImage") fn image_cls() -> objc.ObjcClass;
+    @objc_class("UIFont") fn font_cls() -> objc.ObjcClass;
+    @objc_class("UIFontDescriptor") fn font_descriptor_cls() -> objc.ObjcClass;
+    @objc_class("UITapGestureRecognizer") fn tap_cls() -> objc.ObjcClass;
+    @objc("bounds") fn bounds(v: Obj) -> objc.CgRect;
+    @objc("frame") fn frame(v: Obj) -> objc.CgRect;
+    @objc("setFrame:") fn set_frame(v: Obj, move r: objc.CgRect);
+    @objc("setBounds:") fn set_bounds(v: Obj, move r: objc.CgRect);
+    @objc("setCenter:") fn set_center(v: Obj, move p: objc.CgPoint);
+    @objc("safeAreaInsets") fn safe_area(v: Obj) -> Insets;
+    @objc("convertRect:toView:") fn convert(v: Obj, move r: objc.CgRect, to: Option<Obj>) -> objc.CgRect;
+    @objc("setAutoresizingMask:") fn set_autoresizing(v: Obj, mask: u64);
+    @objc("addSubview:") fn add(v: Obj, child: Obj);
+    @objc("insertSubview:atIndex:") fn insert(v: Obj, child: Obj, at: i64);
+    @objc("insertSubview:aboveSubview:") fn insert_above(v: Obj, child: Obj, other: Obj);
+    @objc("bringSubviewToFront:") fn to_front(v: Obj, child: Obj);
+    @objc("removeFromSuperview") fn remove(v: Obj);
+    @objc("superview") fn superview(v: Obj) -> Option<Obj>;
+    @objc("subviews") fn subviews(v: Obj) -> Obj;
+    @objc("isDescendantOfView:") fn inside(v: Obj, other: Obj) -> bool;
+    @objc("isKindOfClass:") fn is_kind(o: Obj, c: objc.ObjcClass) -> bool;
+    @objc("setTag:") fn set_tag(v: Obj, n: i64);
+    @objc("tag") fn tag(v: Obj) -> i64;
+    @objc("setAlpha:") fn set_alpha(v: Obj, a: f64);
+    @objc("setHidden:") fn set_hidden(v: Obj, on: bool);
+    @objc("setUserInteractionEnabled:") fn set_touchable(v: Obj, on: bool);
+    @objc("setClipsToBounds:") fn set_clips(v: Obj, on: bool);
+    @objc("setBackgroundColor:") fn set_ground(v: Obj, c: Option<Obj>);
+    @objc("setTintColor:") fn set_tint(v: Obj, c: Obj);
+    @objc("layer") fn layer(v: Obj) -> Obj;
+    @objc("animateWithDuration:animations:") fn animate(c: objc.ObjcClass, seconds: f64, f: objc.OnceBlock<fn() -> ()>);
+    @objc("addTarget:action:forControlEvents:") fn target(v: Obj, who: Obj, s: objc.ObjcSel, events: u64);
+    @objc("initWithTarget:action:") fn init_gesture(g: Obj, who: Obj, s: objc.ObjcSel) -> Obj;
+    @objc("setAllowedPressTypes:") fn set_presses(g: Obj, types: Obj);
+    @objc("setEdges:") fn set_edges(g: Obj, edges: u64);
+    @objc("state") fn gesture_state(g: Obj) -> i64;
+    @objc("locationInView:") fn place_in(g: Obj, v: Option<Obj>) -> objc.CgPoint;
+    @objc("setEnabled:") fn set_enabled(g: Obj, on: bool);
+    @objc("addGestureRecognizer:") fn add_gesture(v: Obj, g: Obj);
+    @objc("setIsAccessibilityElement:") fn set_spoken(v: Obj, on: bool);
+    @objc("setAccessibilityLabel:") fn set_label(v: Obj, s: Obj);
+    @objc("setAccessibilityTraits:") fn set_traits(v: Obj, traits: u64);
+    @objc("setAccessibilityViewIsModal:") fn set_modal(v: Obj, on: bool);
+    @objc_super("hitTest:withEvent:") fn super_hit(v: Obj, c: objc.ObjcClass, move p: objc.CgPoint, e: Option<Obj>) -> Option<Obj>;
+
+    @objc("colorWithRed:green:blue:alpha:") fn rgba(c: objc.ObjcClass, r: f64, g: f64, b: f64, a: f64) -> Obj;
+    @objc("CGColor") fn cg_color(c: Obj) -> Obj;
+    @objc("effectWithStyle:") fn blur(c: objc.ObjcClass, style: i64) -> Obj;
+    @objc("initWithEffect:") fn init_effect(v: Obj, e: Obj) -> Obj;
+    @objc("contentView") fn content_view(v: Obj) -> Obj;
+
+    // Text.
+    @objc("fontDescriptorWithFontAttributes:") fn font_descriptor(c: objc.ObjcClass, d: Obj) -> Obj;
+    @objc("fontWithDescriptor:size:") fn font(c: objc.ObjcClass, d: Obj, size: f64) -> Obj;
+    @objc("lineHeight") fn line_height(f: Obj) -> f64;
+    @objc("initWithString:attributes:") fn init_styled(o: Obj, s: Obj, attributes: Obj) -> Obj;
+    @objc("boundingRectWithSize:options:context:") fn measure(s: Obj, move size: objc.CgSize, options: i64, context: Option<Obj>) -> objc.CgRect;
+    @objc("setMinimumLineHeight:") fn set_min_line(p: Obj, n: f64);
+    @objc("setMaximumLineHeight:") fn set_max_line(p: Obj, n: f64);
+    @objc("setAlignment:") fn set_alignment(p: Obj, n: i64);
+    @objc("setTextAlignment:") fn set_text_alignment(p: Obj, n: i64);
+    @objc("setLineBreakMode:") fn set_break(p: Obj, n: i64);
+    @objc("setAttributedText:") fn set_styled(v: Obj, s: Obj);
+    @objc("setNumberOfLines:") fn set_lines(v: Obj, n: i64);
+    @objc("setText:") fn set_text(v: Obj, s: Obj);
+    @objc("text") fn text(v: Obj) -> Option<Obj>;
+    @objc("setTextColor:") fn set_text_color(v: Obj, c: Obj);
+    @objc("setFont:") fn set_font(v: Obj, f: Obj);
+    @objc("setAttributedPlaceholder:") fn set_placeholder(v: Obj, s: Obj);
+    @objc("setSecureTextEntry:") fn set_secret(v: Obj, on: bool);
+    @objc("setKeyboardType:") fn set_keyboard(v: Obj, n: i64);
+    @objc("setAutocapitalizationType:") fn set_capitals(v: Obj, n: i64);
+    @objc("setAutocorrectionType:") fn set_correction(v: Obj, n: i64);
+    @objc("setReturnKeyType:") fn set_return_key(v: Obj, n: i64);
+    @objc("setTextContentType:") fn set_content_type(v: Obj, s: Obj);
+    @objc("setLeftView:") fn set_left(v: Obj, w: Obj);
+    @objc("setLeftViewMode:") fn set_left_mode(v: Obj, n: i64);
+    @objc("setRightView:") fn set_right(v: Obj, w: Obj);
+    @objc("setRightViewMode:") fn set_right_mode(v: Obj, n: i64);
+    @objc("setTextContainerInset:") fn set_inset(v: Obj, move i: Insets);
+    @objc("becomeFirstResponder") fn take_keys(v: Obj) -> bool;
+    @objc("resignFirstResponder") fn drop_keys(v: Obj) -> bool;
+    @objc("isFirstResponder") fn has_keys(v: Obj) -> bool;
+
+    // Pictures.
+    @objc("imageWithData:") fn image(c: objc.ObjcClass, d: Obj) -> Option<Obj>;
+    @objc("systemImageNamed:") fn symbol(c: objc.ObjcClass, name: Obj) -> Option<Obj>;
+    @objc("prepareForDisplayWithCompletionHandler:") fn prepare(i: Obj, f: objc.OnceBlock<fn(Option<Obj>) -> ()>);
+    @objc("setImage:") fn set_image(v: Obj, i: Option<Obj>);
+    @objc("setContentMode:") fn set_mode(v: Obj, n: i64);
+
+    // Scrolling.
+    @objc("setContentSize:") fn set_content(v: Obj, move s: objc.CgSize);
+    @objc("contentOffset") fn offset(v: Obj) -> objc.CgPoint;
+    @objc("setContentOffset:animated:") fn scroll_to(v: Obj, move p: objc.CgPoint, animated: bool);
+    @objc("setShowsHorizontalScrollIndicator:") fn set_bar_x(v: Obj, on: bool);
+    @objc("setShowsVerticalScrollIndicator:") fn set_bar_y(v: Obj, on: bool);
+    @objc("setAlwaysBounceVertical:") fn set_bounce(v: Obj, on: bool);
+    @objc("setContentInsetAdjustmentBehavior:") fn set_adjust(v: Obj, n: i64);
+    @objc("setKeyboardDismissMode:") fn set_dismiss(v: Obj, n: i64);
+    @objc("setScrollsToTop:") fn set_to_top(v: Obj, on: bool);
+    @objc("setDelegate:") fn set_delegate(v: Obj, who: Option<Obj>);
+
+    // Layers.
+    @objc_class("CAGradientLayer") fn gradient_cls() -> objc.ObjcClass;
+    @objc_class("CAShapeLayer") fn shape_cls() -> objc.ObjcClass;
+    @objc_class("CABasicAnimation") fn animation_cls() -> objc.ObjcClass;
+    @objc_class("CAMediaTimingFunction") fn timing_cls() -> objc.ObjcClass;
+    @objc_class("UIBezierPath") fn path_cls() -> objc.ObjcClass;
+    @objc("setCornerRadius:") fn set_radius(l: Obj, n: f64);
+    @objc("setCornerCurve:") fn set_curve(l: Obj, name: Obj);
+    @objc("setBorderWidth:") fn set_border(l: Obj, n: f64);
+    @objc("setBorderColor:") fn set_line(l: Obj, c: Obj);
+    @objc("setShadowOpacity:") fn set_shadow(l: Obj, n: f32);
+    @objc("setShadowRadius:") fn set_shadow_radius(l: Obj, n: f64);
+    @objc("setShadowOffset:") fn set_shadow_offset(l: Obj, move s: objc.CgSize);
+    @objc("setShadowPath:") fn set_shadow_path(l: Obj, p: Option<Obj>);
+    @objc("setColors:") fn set_colors(l: Obj, a: Option<Obj>);
+    @objc("colors") fn colors(l: Obj) -> Option<Obj>;
+    @objc("setLocations:") fn set_stops(l: Obj, a: Option<Obj>);
+    @objc("setStartPoint:") fn set_start(l: Obj, move p: objc.CgPoint);
+    @objc("setEndPoint:") fn set_end(l: Obj, move p: objc.CgPoint);
+    @objc("setType:") fn set_type(l: Obj, s: Obj);
+    @objc("addSublayer:") fn add_layer(l: Obj, child: Obj);
+    @objc("setSublayers:") fn set_layers(l: Obj, a: Option<Obj>);
+    @objc("layer") fn new_layer(c: objc.ObjcClass) -> Obj;
+    @objc("setPath:") fn set_outline(l: Obj, p: Obj);
+    @objc("setFillColor:") fn set_fill(l: Obj, c: Option<Obj>);
+    @objc("setStrokeColor:") fn set_stroke(l: Obj, c: Option<Obj>);
+    @objc("setLineWidth:") fn set_width(l: Obj, n: f64);
+    @objc("setLineCap:") fn set_cap(l: Obj, s: Obj);
+    @objc("setLineJoin:") fn set_join(l: Obj, s: Obj);
+    @objc("addAnimation:forKey:") fn add_animation(l: Obj, a: Obj, key: Obj);
+    @objc("animationWithKeyPath:") fn animation(c: objc.ObjcClass, path: Obj) -> Obj;
+    @objc("setFromValue:") fn set_from(a: Obj, v: Obj);
+    @objc("setToValue:") fn set_to(a: Obj, v: Obj);
+    @objc("setDuration:") fn set_duration(a: Obj, n: f64);
+    @objc("setRepeatCount:") fn set_repeats(a: Obj, n: f32);
+    @objc("setRemovedOnCompletion:") fn set_removed(a: Obj, on: bool);
+    @objc("setTimingFunction:") fn set_timing(a: Obj, f: Obj);
+    @objc("functionWithControlPoints::::") fn timing(c: objc.ObjcClass, a: f32, b: f32, x: f32, y: f32) -> Obj;
+    @objc("bezierPath") fn path(c: objc.ObjcClass) -> Obj;
+    @objc("bezierPathWithRoundedRect:cornerRadius:") fn round_path(c: objc.ObjcClass, move r: objc.CgRect, radius: f64) -> Obj;
+    @objc("moveToPoint:") fn move_to(p: Obj, move a: objc.CgPoint);
+    @objc("addLineToPoint:") fn line_to(p: Obj, move a: objc.CgPoint);
+    @objc("addCurveToPoint:controlPoint1:controlPoint2:") fn curve_to(p: Obj, move a: objc.CgPoint, move b: objc.CgPoint, move c: objc.CgPoint);
+    @objc("closePath") fn close(p: Obj);
+    @objc("CGPath") fn cg_path(p: Obj) -> Obj;
+
+    // Films.
+    @objc_class("AVPlayer") fn player_cls() -> objc.ObjcClass;
+    @objc_class("AVPlayerItem") fn item_cls() -> objc.ObjcClass;
+    @objc_class("AVPlayerLayer") fn player_layer_cls() -> objc.ObjcClass;
+    @objc_class("AVPlayerViewController") fn theatre_cls() -> objc.ObjcClass;
+    @objc_class("AVMutableMetadataItem") fn metadata_cls() -> objc.ObjcClass;
+    @objc_class("AVAudioSession") fn audio_cls() -> objc.ObjcClass;
+    @objc_class("UIAction") fn action_cls() -> objc.ObjcClass;
+    @objc_class("UIMenu") fn menu_cls() -> objc.ObjcClass;
+    @objc_class("MPNowPlayingInfoCenter") fn now_playing_cls() -> objc.ObjcClass;
+    @objc_class("MPRemoteCommandCenter") fn commands_cls() -> objc.ObjcClass;
+    @objc("playerItemWithURL:") fn item(c: objc.ObjcClass, url: Obj) -> Obj;
+    @objc("replaceCurrentItemWithPlayerItem:") fn set_item(p: Obj, i: Option<Obj>);
+    @objc("currentItem") fn current_item(p: Obj) -> Option<Obj>;
+    @objc("play") fn play(p: Obj);
+    @objc("pause") fn pause(p: Obj);
+    @objc("setVolume:") fn set_volume(p: Obj, n: f32);
+    @objc("currentTime") fn time(p: Obj) -> CmTime;
+    @objc("timeControlStatus") fn going(p: Obj) -> i64;
+    @objc("seekToTime:toleranceBefore:toleranceAfter:") fn seek(p: Obj, move t: CmTime, move a: CmTime, move b: CmTime);
+    @objc("status") fn item_status(i: Obj) -> i64;
+    @objc("error") fn error(i: Obj) -> Option<Obj>;
+    @objc("domain") fn domain(e: Obj) -> Obj;
+    @objc("localizedDescription") fn description(e: Obj) -> Obj;
+    @objc("loadedTimeRanges") fn loaded(i: Obj) -> Obj;
+    @objc("CMTimeRangeValue") fn as_range(v: Obj) -> CmTimeRange;
+    @objc("setPlayer:") fn set_player(v: Obj, p: Option<Obj>);
+    @objc("setVideoGravity:") fn set_gravity(v: Obj, s: Obj);
+    @objc("contentOverlayView") fn overlay(c: Obj) -> Option<Obj>;
+    @objc("setTransportBarCustomMenuItems:") fn set_menus(c: Obj, a: Obj);
+    @objc("setContextualActions:") fn set_actions(c: Obj, a: Obj);
+    @objc("setExternalMetadata:") fn set_metadata(i: Obj, a: Obj);
+    @objc("metadataItem") fn metadata(c: objc.ObjcClass) -> Obj;
+    @objc("setIdentifier:") fn set_identifier(m: Obj, s: Obj);
+    @objc("setExtendedLanguageTag:") fn set_language(m: Obj, s: Obj);
+    @objc("setValue:") fn set_value(m: Obj, v: Obj);
+    @objc("actionWithTitle:image:identifier:handler:") fn action(c: objc.ObjcClass, title: Obj, image: Option<Obj>, id: Option<Obj>, f: objc.ObjcBlock<fn(Option<Obj>) -> ()>) -> Obj;
+    @objc("setState:") fn set_state(a: Obj, n: i64);
+    @objc("menuWithTitle:image:identifier:options:children:") fn menu(c: objc.ObjcClass, title: Obj, image: Option<Obj>, id: Option<Obj>, options: u64, children: Obj) -> Obj;
+    @objc("sharedInstance") fn shared(c: objc.ObjcClass) -> Obj;
+    @objc("setCategory:error:") fn set_category(a: Obj, name: Obj, error: Option<Obj>) -> bool;
+    @objc("setActive:error:") fn set_active(a: Obj, on: bool, error: Option<Obj>) -> bool;
+    @objc("setNowPlayingInfo:") fn set_now_playing(c: Obj, d: Option<Obj>);
+    @objc("sharedCommandCenter") fn commands(c: objc.ObjcClass) -> Obj;
+    @objc("playCommand") fn play_command(c: Obj) -> Obj;
+    @objc("pauseCommand") fn pause_command(c: Obj) -> Obj;
+    @objc("togglePlayPauseCommand") fn toggle_command(c: Obj) -> Obj;
+    @objc("addTarget:action:") fn command_target(c: Obj, who: Obj, s: objc.ObjcSel);
+    @objc("initWithPlayerLayer:") fn init_pip(p: Obj, l: Obj) -> Option<Obj>;
+    @objc("setCanStartPictureInPictureAutomaticallyFromInline:") fn set_pip_auto(p: Obj, on: bool);
+    @objc("isPictureInPictureActive") fn pip_on(p: Obj) -> bool;
+
+    // Bleam's own methods, called by the system.
     @c_symbol("bleam_launched") fn launched_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>, Option<Obj>) -> bool>;
     @c_symbol("bleam_scene") fn scene_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Obj, Option<Obj>, Option<Obj>) -> ()>;
+    @c_symbol("bleam_heard") fn heard_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>) -> ()>;
+    @c_symbol("bleam_asked") fn asked_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>) -> bool>;
+    @c_symbol("bleam_command") fn command_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>) -> i64>;
+    @c_symbol("bleam_plain") fn plain_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> ()>;
+    @c_symbol("bleam_dark") fn dark_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> bool>;
+    @c_symbol("bleam_turns") fn turns_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> u64>;
+    @c_symbol("bleam_first") fn first_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> Obj>;
+    @c_symbol("bleam_focused") fn focused_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Obj, Option<Obj>) -> ()>;
+    @c_symbol("bleam_can_focus") fn can_focus_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> bool>;
+    @c_symbol("bleam_hit") fn hit_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, objc.CgPoint, Option<Obj>) -> Option<Obj>>;
+    @c_symbol("bleam_cancels") fn cancels_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>) -> bool>;
+    @c_symbol("bleam_gradient") fn gradient_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> objc.ObjcClass>;
+    @c_symbol("bleam_film") fn film_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> objc.ObjcClass>;
+    @objc("nextFocusedView") fn next_focus(c: Obj) -> Option<Obj>;
+    @objc("previouslyFocusedView") fn last_focus(c: Obj) -> Option<Obj>;
 }
 
-/// An `NSString`. Text with a NUL inside is cut there.
-fn text(s: str) -> Obj needs { Ui } {
+/// An `NSString`. Text with a NUL inside comes out empty.
+fn ns(s: str) -> Obj needs { Ui } {
     provide { std.mem.Arena } {
-        let c = std.ffi.CStr.from_str(s) catch { _ => std.ffi.cstr_static("") }
-        Ui.string(Ui.string_cls(), c)
+        let c = try { std.ffi.CStr.from_str(s)? } catch { _ => std.ffi.cstr_static("") }
+        match Ui.string(Ui.string_cls(), c) { .Some(o) => o, .None => make(Ui.string_cls()) }
     }
 }
 
-fn make(cls: objc.ObjcClass) -> Obj needs { Ui } { Ui.autorelease(Ui.init(Ui.alloc(cls))) }
+fn read(s: Option<Obj>) -> str needs { Ui } {
+    match s { .Some(o) => Ui.utf8(o) ?? "", .None => "" }
+}
+
+fn make(c: objc.ObjcClass) -> Obj needs { Ui } { Ui.autorelease(Ui.init(Ui.alloc(c))) }
+fn number(n: f64) -> Obj needs { Ui } { Ui.number(Ui.number_cls(), n) }
+fn whole(n: i64) -> Obj needs { Ui } { Ui.whole(Ui.number_cls(), n) }
+
+fn array(items: Vec<Obj>) -> Obj needs { Ui } {
+    let a = Ui.array(Ui.array_cls())
+    for o in items { Ui.push(a, o) }
+    a
+}
+
+fn dict(pairs: Vec<(str, Obj)>) -> Obj needs { Ui } {
+    let d = Ui.dict(Ui.dict_cls())
+    for p in pairs { Ui.put(d, p.1, ns(p.0)) }
+    d
+}
+
+fn color(c: stage.Color) -> Obj needs { Ui } {
+    Ui.rgba(Ui.color_cls(), c.red().to_f64() / 255.0, c.green().to_f64() / 255.0, c.blue().to_f64() / 255.0, c.alpha().to_f64())
+}
+
+fn cg(c: stage.Color) -> Obj needs { Ui } { Ui.cg_color(color(c)) }
+
+fn url(s: str) -> Option<Obj> needs { Ui } { Ui.url(Ui.url_cls(), ns(s)) }
+
+fn sel(name: std.ffi.CStr) -> objc.ObjcSel needs { objc.Runtime } { objc.Runtime.sel_register(name) }
+
+/// A class that one of the two systems doesn't have.
+fn class_named(name: std.ffi.CStr) -> Option<objc.ObjcClass> needs { objc.Runtime } { objc.Runtime.get_class(name) }
+
+/// Milliseconds since 1970.
+fn now() -> i64 needs { Ui } { (Ui.since_1970(Ui.date(Ui.date_cls())) * 1_000.0).to_i64() }
+
+fn on_tv() -> bool needs { Ui } { Ui.idiom(Ui.device(Ui.device_cls())) == 2 }

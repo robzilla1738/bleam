@@ -19,6 +19,8 @@ pub struct Env {
     /// Space kept clear for a notch and a home bar.
     pub top: f32 = 0.0
     pub bottom: f32 = 0.0
+    /// The same at the sides of a phone lying down. Only the player uses it; other pages are narrower then.
+    pub side: f32 = 0.0
     /// Pixels per point.
     pub scale: f32 = 1.0
     /// Fingers rather than a pointer.

@@ -1,0 +1,385 @@
+/// Bleam on an iPhone, an iPad or an Apple TV.
+///
+/// UIKit calls in through [[bleam.apple.Host]]'s methods, each event goes to the shared app, and what
+/// comes back is carried out here: requests, playback, saved values, and changes to the screen.
+namespace bleam.apple
+
+struct State {
+    app: bleam.app.App
+    screen: stage.Screen<bleam.app.Msg>
+    /// Each node's view, the view its children go in when that's another one, and how it leaves.
+    views: std.Map<u32, Obj>
+    rooms: std.Map<u32, Obj>
+    ways: std.Map<u32, stage.Enter>
+    shelf: Shelf
+    window: Obj
+    root: Obj
+    /// The view everything is in.
+    stage: Obj
+    /// For the app's requests, and for pictures.
+    session: Obj
+    gallery: Obj
+    pictures: Obj
+    /// The outline around what has focus on a TV.
+    ring: Obj
+    /// The remote's Back button, taken only while there is somewhere to go back to.
+    menu: Option<Obj>
+    ticks: u64
+
+    player: Option<Obj>
+    /// The system's own player on a TV, while it is open.
+    theatre: Option<Obj>
+    pip: Option<Obj>
+    /// Where to start once the film is ready, or -1.
+    start: i64
+    /// What the app was last told about playback.
+    said: str
+    /// What the TV player's menus and captions show, to tell when they change.
+    menus: str
+    words: str
+    /// Until this tick the player still says where it was before a jump.
+    quiet: u64
+    film: str
+    about: str
+}
+
+// What is kept between calls ----------------------------------------------------------------------
+
+/// A number kept on the app's delegate, by name.
+fn kept(name: str) -> u64 needs { Ui, objc.ClassRuntime, std.Unsafe } {
+    match Ui.delegate(Ui.app(Ui.app_cls())) { .Some(h) => slot(h, name), .None => 0u64 }
+}
+
+fn slot(o: Obj, name: str) -> u64 needs { Ui, objc.ClassRuntime, std.Unsafe } {
+    objc.with_receiver<u64>(std.ffi.Ptr.from_raw<u8>(o.raw), { id => match objc.class_ivar(objc.object_class<objc.AnyObj>(id) ?? Ui.responder_cls(), name) {
+        .Some(iv) => objc.ivar_get<u64, objc.AnyObj>(id, iv),
+        .None => 0u64,
+    } })
+}
+
+fn keep(o: Obj, name: str, value: u64) needs { Ui, objc.ClassRuntime, std.Unsafe } {
+    objc.with_receiver<()>(std.ffi.Ptr.from_raw<u8>(o.raw), { id => match objc.class_ivar(objc.object_class<objc.AnyObj>(id) ?? Ui.responder_cls(), name) {
+        .Some(iv) => objc.ivar_set<u64, objc.AnyObj>(id, iv, value),
+        .None => {},
+    } })
+}
+
+fn keep_here(name: str, value: u64) needs { Ui, objc.ClassRuntime, std.Unsafe } {
+    if Ui.delegate(Ui.app(Ui.app_cls())) is .Some(h) { keep(h, name, value) }
+}
+
+// Saved values ------------------------------------------------------------------------------------
+
+fn saved(name: str) -> str needs { Ui } { read(Ui.default_text(Ui.defaults(Ui.defaults_cls()), ns(name))) }
+
+fn save(name: str, value: str) needs { Ui } { Ui.put(Ui.defaults(Ui.defaults_cls()), ns(value), ns(name)) }
+
+/// The keychain's one entry: who is signed in.
+fn locker() -> Obj needs { Ui } { dict([("class", ns("genp")), ("svce", ns("app.bleam.client")), ("acct", ns("token"))]) }
+
+fn save_token(token: str) needs { Ui } {
+    let _ = Ui.drop_secret(locker())
+    if token == "" { return }
+    let d = locker()
+    Ui.put(d, Ui.data(Ui.data_cls(), std.bytes.of_str(token)), ns("v_Data"))
+    // Readable once the device has been unlocked, on this device only.
+    Ui.put(d, ns("cku"), ns("pdmn"))
+    let _ = Ui.keep_secret(d, .None)
+}
+
+fn saved_token() -> str needs { Ui } {
+    let d = locker()
+    Ui.put(d, whole(1), ns("r_Data"))
+    let found: u64 = 0
+    if Ui.find_secret(d, mut found) != 0 || found == 0 { return "" }
+    words_of(Ui.autorelease(Obj { raw: found }))
+}
+
+fn words_of(data: Obj) -> str needs { Ui } {
+    match Ui.init_text(Ui.alloc(Ui.string_cls()), data, 4) { .Some(t) => read(.Some(Ui.autorelease(t))), .None => "" }
+}
+
+// Requests ----------------------------------------------------------------------------------------
+
+fn State.fetch(s: State, id: u32, method: str, address: str, token: str, body: str) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
+    let .Some(u) = url(address) else {
+        // An address that can't be one gets the same answer as one where nobody is home, a moment later.
+        if Ui.delegate(Ui.app(Ui.app_cls())) is .Some(h) { Ui.later(h, sel(c"nowhere:"), .Some(whole(id.to_i64())), 0.05) }
+        return
+    }
+    let r = Ui.request(Ui.request_cls(), u)
+    Ui.set_method(r, ns(method))
+    if token != "" { Ui.set_header(r, ns("Bearer $token"), ns("Authorization")) }
+    if body != "" {
+        Ui.set_header(r, ns("application/json"), ns("Content-Type"))
+        Ui.set_body(r, Ui.data(Ui.data_cls(), std.bytes.of_str(body)))
+    }
+    let b = Ui.on_reply({ data, response, error =>
+        let status: i64 = match response { .Some(x) => if error is .None { Ui.status_code(x) } else { 0i64 }, .None => 0i64 }
+        let text = match data { .Some(d) => words_of(d), .None => "" }
+        with(.Reply { id, status, body: text })
+    })
+    Ui.resume(Ui.task(s.session, r, b))
+    objc.once_block_release(move b)
+}
+
+/// Shows the picture at `address`, now if it was here before.
+fn State.picture(s: State, v: Obj, address: str) needs { Ui, objc.Runtime, objc.BlockRuntime } {
+    let key = ns(address)
+    if Ui.get(s.pictures, key) is .Some(i) {
+        Ui.set_image(v, .Some(i))
+        return
+    }
+    let .Some(u) = url(address) else { return }
+    let .Some(host) = Ui.delegate(Ui.app(Ui.app_cls())) else { return }
+    // The view may be gone when the picture comes, so this keeps it until then.
+    let _ = Ui.retain(v)
+    let _ = Ui.retain(key)
+    let b = Ui.on_reply({ data, response, error =>
+        let note = array([v, key])
+        if data is .Some(d) { if Ui.image(Ui.image_cls(), d) is .Some(i) { Ui.push(note, i) } }
+        Ui.release(v)
+        Ui.release(key)
+        Ui.on_main(host, sel(c"arrived:"), .Some(note), false)
+    })
+    Ui.resume(Ui.task(s.gallery, Ui.request(Ui.request_cls(), u), b))
+    objc.once_block_release(move b)
+}
+
+// Effects -----------------------------------------------------------------------------------------
+
+fn State.act(mut s: State, fx: Vec<bleam.app.Effect>) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
+    for f in fx {
+        match f {
+            .Send { id, method, url, token, body } => s.fetch(id, method, url, token, body),
+            .Save { key, value } => if key == "token" { save_token(value) } else { save(key, value) },
+            .Path { .. } => {},
+            .Load { url, start, title, detail, art, volume, .. } => s.load(url, start, title, detail, art, volume),
+            .Run => if s.player is .Some(p) { Ui.play(p) },
+            .Hold => if s.player is .Some(p) { Ui.pause(p) },
+            .SeekTo(at) => s.seek(at),
+            .Volume(n) => if s.player is .Some(p) { Ui.set_volume(p, n.to_f32() / 100.0) },
+            .Unload => s.unload(),
+            .FullScreen(on) => s.turn(on),
+            .Copy(t) => if class_named(c"UIPasteboard") is .Some(c) { Ui.set_string(Ui.pasteboard(c), ns(t)) },
+            .Share { title, url } => s.share(title, url),
+            .Download(address) => if url(address) is .Some(u) { Ui.open_url(Ui.app(Ui.app_cls()), u, Ui.dict(Ui.dict_cls()), .None) },
+            .Top(path) => if s.keyed(path) is .Some(v) { Ui.scroll_to(v, objc.CgPoint.new(0.0, 0.0), true) },
+            .Nudge { key, by } => if s.keyed(key) is .Some(v) {
+                let at = Ui.offset(v)
+                Ui.scroll_to(v, objc.CgPoint.new((at.x + Ui.bounds(v).size.width * 0.8 * by.to_f64()).max(0.0), at.y), true)
+            },
+        }
+    }
+}
+
+fn State.keyed(s: State, key: str) -> Option<Obj> {
+    match s.screen.nodes.find_index({ n => n.key == key }) { .Some(i) => s.views.lookup(s.screen.nodes[i].id), .None => .None }
+}
+
+/// The system's panel for sending something on.
+fn State.share(s: State, title: str, address: str) needs { Ui, objc.Runtime } {
+    let .Some(c) = class_named(c"UIActivityViewController") else { return }
+    let .Some(u) = url(address) else { return }
+    let panel = Ui.autorelease(Ui.init_share(Ui.alloc(c), array([ns(title), u]), .None))
+    if Ui.popover(panel) is .Some(p) {
+        // An iPad hangs it from somewhere: the middle of the screen's foot.
+        let b = Ui.bounds(s.stage)
+        Ui.set_source(p, s.stage)
+        Ui.set_source_rect(p, objc.CgRect.new(b.size.width / 2.0 - 1.0, b.size.height - 80.0, 2.0, 2.0))
+    }
+    Ui.present(s.root, panel, true, .None)
+}
+
+/// Turns an iPhone on its side for a film, or back.
+fn State.turn(mut s: State, on: bool) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
+    s.send(.Video(.Full(on)))
+    keep_here("_turns", if on { 24 } else if s.app.page() is .Player { 26 } else { 2 })
+    s.turned()
+    if Ui.idiom(Ui.device(Ui.device_cls())) != 0 { return }
+    if class_named(c"UIWindowSceneGeometryPreferencesIOS") is .Some(c) { if Ui.scene_of(s.window) is .Some(scene) {
+        Ui.turn(scene, Ui.autorelease(Ui.init_turn(Ui.alloc(c), if on { 24 } else { 2 })), .None)
+    } }
+}
+
+fn State.turned(s: State) needs { Ui } { if !(s.app.env.device is .Tv) { Ui.needs_turning(s.root) } }
+
+// Events ------------------------------------------------------------------------------------------
+
+/// Gives the app a message and does what it asks, without drawing yet.
+fn State.send(mut s: State, m: bleam.app.Msg) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
+    let fx = s.app.step(m)
+    s.act(fx)
+}
+
+/// Gives the app a message and shows what changed.
+fn State.step(mut s: State, m: bleam.app.Msg) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
+    s.send(m)
+    if s.app.dirty { s.draw() }
+}
+
+/// The same from outside. Anything that comes up while the app is busy with something else is dropped:
+/// only the system's own echoes of what is being done arrive then.
+fn with(m: bleam.app.Msg) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
+    let _ = std.hot.try_with_box_mut<State, bool>(kept("_state"), { mut s =>
+        s.step(m)
+        true
+    })
+}
+
+/// A selector a control or a notification sends to the app's delegate.
+@c_fn("bleam_heard")
+pub fn heard(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, arg: Option<Obj>) {
+    provide { std.Unsafe } { provide { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockSys, objc.DarwinBlockRuntime } {
+        let name = Ui.name_of(cmd) ?? ""
+        let _ = std.hot.try_with_box_mut<State, bool>(kept("_state"), { mut s =>
+            s.hear(name, arg)
+            true
+        })
+    } }
+}
+
+fn State.hear(mut s: State, name: str, arg: Option<Obj>) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
+    let id = match arg { .Some(v) => if name == "chosen:" || name == "slid:" { node_of(Ui.view(v)) } else if name.ends_with("ed:") && Ui.is_kind(v, Ui.view_cls()) { node_of(v) } else { 0u32 }, .None => 0u32 }
+    match name {
+        "tick:" => s.tick(),
+        "tapped:" | "chosen:" => if s.screen.tapped(id) is .Some(m) { s.step(m) },
+        "pressed:" => s.press(id, true),
+        "lifted:" => s.press(id, false),
+        "slid:" => if arg is .Some(g) {
+            let v = Ui.view(g)
+            let phase = Ui.gesture_state(g)
+            let wide = Ui.bounds(v).size.width
+            let at = (Ui.place_in(g, .Some(v)).x / (if wide > 0.0 { wide } else { 1.0 })).clamp(0.0, 1.0)
+            if phase == 1 || phase == 2 || phase == 3 { if s.screen.slid(id, at.to_f32(), phase == 3) is .Some(m) { s.step(m) } }
+        },
+        "typed:" | "textViewDidChange:" => if arg is .Some(v) { if s.screen.typed(node_of(v), read(Ui.text(v))) is .Some(m) { s.step(m) } },
+        "scrollViewDidScroll:" => if arg is .Some(v) {
+            let at = Ui.offset(v)
+            if s.screen.scrolled(node_of(v), at.x.to_f32(), at.y.to_f32()) is .Some(m) { s.send(m) }
+            if s.app.dirty || s.app.scrolled != (s.screen.offset(s.app.scroller()).1 > 24.0) { s.draw() }
+        },
+        "back:" => if arg is .Some(g) { if Ui.gesture_state(g) == (if s.app.env.device is .Tv { 3i64 } else { 1i64 }) { s.step(if s.app.sheet != .None { .Close } else { .Back }) } },
+        "keys:" => if arg is .Some(n) { s.keys(n) },
+        "arrived:" => if arg is .Some(a) { s.hang(a) },
+        "nowhere:" => if arg is .Some(n) { s.step(.Reply { id: Ui.as_double(n).to_u32(), status: 0, body: "" }) },
+        "ended:" => s.step(.Video(.Ended)),
+        "awake:" => {
+            s.say_time()
+            s.fit()
+        },
+        "refit:" => s.fit(),
+        "playerViewControllerDidEndDismissalTransition:" => s.closed(),
+        _ => {},
+    }
+}
+
+fn node_of(v: Obj) -> u32 needs { Ui } { (Ui.tag(v) & 0xffff_ffff).to_u32() }
+
+/// A picture came, or didn't: shows it unless the view has another one to show by now.
+fn State.hang(mut s: State, note: Obj) needs { Ui } {
+    if Ui.count(note) < 3 { return }
+    let v = Ui.item_at(note, 0)
+    let picture = Ui.item_at(note, 2)
+    Ui.put(s.pictures, picture, Ui.item_at(note, 1))
+    if s.views.lookup(node_of(v)) is .None { return }
+    Ui.set_image(v, .Some(picture))
+    play(Ui.layer(v), "opacity", number(0.0), number(1.0), 0.4, "in")
+}
+
+/// A finger went down on something, or came off it.
+fn State.press(mut s: State, id: u32, down: bool) needs { Ui, objc.BlockRuntime } {
+    let .Some(i) = s.screen.find(id) else { return }
+    let n = s.screen.nodes[i]
+    let .Some(v) = s.views.lookup(id) else { return }
+    if n.tap is .None { return }
+    match n.style.hover {
+        .Fill(c) => {
+            let inner = s.room(id) ?? v
+            let look = suit(n)
+            if down { Ui.set_ground(inner, .Some(color(c))) } else { ease(220, Ui.once({ => dress(v, inner, look, false) })) }
+        },
+        .None => ease(if down { 60 } else { 220 }, Ui.once({ => Ui.set_alpha(v, if down { 0.6 } else { 1.0 }) })),
+        _ => grow(v, if down { 0.965 } else { 1.0 }, if down { 90 } else { 260 }),
+    }
+}
+
+/// Moves everything up when the keyboard would cover what is being typed.
+fn State.keys(mut s: State, news: Obj) needs { Ui, objc.BlockRuntime } {
+    let .Some(d) = Ui.info(news) else { return }
+    let .Some(box) = Ui.get(d, ns("UIKeyboardFrameEndUserInfoKey")) else { return }
+    let top = Ui.as_rect(box).origin.y
+    let up = 0.0
+    for n in s.screen.nodes { if n.kind is .Field { if s.views.lookup(n.id) is .Some(v) { if Ui.has_keys(v) {
+        let at = Ui.convert(v, Ui.bounds(v), .Some(s.stage))
+        // Room for a button under the field too.
+        let foot = at.origin.y + at.size.height + 76.0
+        if foot > top { up = foot - top }
+        if at.origin.y - up < 60.0 { up = (at.origin.y - 60.0).max(0.0) }
+    } } } }
+    let v = s.stage
+    ease(280, Ui.once({ => Ui.set_path(Ui.layer(v), number(-up), ns("transform.translation.y")) }))
+}
+
+/// Tells the app how large the screen is and how much of it is clear.
+fn State.fit(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
+    let b = Ui.bounds(Ui.view(s.root))
+    let safe = Ui.safe_area(Ui.view(s.root))
+    let tv = s.app.env.device is .Tv
+    // On its side a phone's camera takes a strip. Films run under it; pages keep clear of it.
+    let side = if tv || s.app.page() is .Player { 0.0 } else { safe.left.max(safe.right) }
+    Ui.set_bounds(s.stage, objc.CgRect.new(0.0, 0.0, b.size.width - side * 2.0, b.size.height))
+    Ui.set_center(s.stage, objc.CgPoint.new(b.size.width / 2.0, b.size.height / 2.0))
+    let w = (b.size.width - side * 2.0).to_f32()
+    let h = b.size.height.to_f32()
+    let top = if tv { 0.0 } else { safe.top.to_f32() }
+    let bottom = if tv { 0.0 } else { safe.bottom.to_f32() }
+    s.app.env.side = if tv { 0.0 } else { safe.left.max(safe.right).to_f32() }
+    let e = s.app.env
+    if w > 0.0 && (e.width != w || e.height != h || e.top != top || e.bottom != bottom) { s.step(.Resize { width: w, height: h, top, bottom }) }
+}
+
+fn State.say_time(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } { s.step(.Tick(now())) }
+
+fn State.tick(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
+    s.ticks += 1
+    if s.ticks % 2 == 0 { s.say_time() }
+    if s.app.on() { s.watch() }
+}
+
+/// After drawing: what has focus, which way back there is, and how the system's bars look.
+fn State.look_after(mut s: State, focus: u32) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
+    let playing = s.app.page() is .Player
+    if s.app.env.device is .Tv {
+        let panel: u64 = match s.keyed("sheet") { .Some(v) => v.raw, .None => 0u64 }
+        let held = kept("_panel")
+        keep_here("_panel", panel)
+        if focus != 0 { if s.views.lookup(focus) is .Some(v) { keep_here("_focus", v.raw) } } else if held != panel || !s.known(kept("_focus")) { keep_here("_focus", 0) }
+        if focus != 0 || held != panel { Ui.needs_focus(s.root) }
+        if s.menu is .Some(g) { Ui.set_enabled(g, s.app.pages.len() > 1 || s.app.sheet != .None) }
+        s.sync_theatre()
+        return
+    }
+    if focus != 0 { if s.screen.find(focus) is .Some(i) { if s.screen.nodes[i].kind is .Field { if s.views.lookup(focus) is .Some(v) { let _ = Ui.take_keys(v) } } } }
+    let shown = playing && !(s.app.on() && bleam.app.showing(s.app.playing[0], s.app.env.now))
+    let was = kept("_dark")
+    let is_now: u64 = if shown { 1 } else { 0 }
+    if was != is_now {
+        keep_here("_dark", is_now)
+        Ui.needs_status(s.root)
+        Ui.needs_indicator(s.root)
+    }
+    let turns: u64 = if Ui.idiom(Ui.device(Ui.device_cls())) != 0 { 30 } else if !playing { 2 } else if s.app.on() && s.app.playing[0].full { 24 } else { 26 }
+    if turns != kept("_turns") {
+        keep_here("_turns", turns)
+        Ui.needs_turning(s.root)
+        s.refit_soon()
+    }
+}
+
+fn State.known(s: State, raw: u64) -> bool {
+    for v in s.views.values_view() { if v.raw == raw { return true } }
+    false
+}
+
+fn State.refit_soon(s: State) needs { Ui, objc.Runtime } { if Ui.delegate(Ui.app(Ui.app_cls())) is .Some(h) { Ui.later(h, sel(c"refit:"), .None, 0.02) } }

@@ -184,11 +184,15 @@ fn App.enter(mut a: App, mut fx: Vec<Effect>) {
     let to = page_of(a.env.path)
     if to is .Join(_) | .Shared(_) { to = .Home }
     if !a.owner() && to is .Server(_) { to = .Home }
+    // A link can also start a title: `/play/12`.
+    let film = if a.env.path.starts_with("/play/") { std.num.parse_i64(a.env.path[6..]) ?? 0 } else { 0i64 }
+    if film > 0 { to = .Title(film) }
     a.pages = [to.clone()]
     a.env.path = "/"
     fx.push(.Path { path: path_of(to), push: false })
     a.visit(mut fx, to)
     if to != .Home { a.visit(mut fx, .Home) }
+    if film > 0 { a.request_play(mut fx, film, -1, "") }
 }
 
 // Libraries ---------------------------------------------------------------------------------------
@@ -277,7 +281,7 @@ fn App.begin(mut a: App, mut fx: Vec<Effect>, info: bleam.api.PlayInfo, shared: 
         detail: if c.show_title != "" { "${place(c)} · ${c.title}" } else if c.year > 0 { "${c.year}" } else { "" }, art, chapters: info.chapters.clone(), volume: if muted { 0 } else { a.saved.volume },
     })
     a.playing = [Playing { info: info.clone(), position: start, buffered: start, captions, muted, full, shared: shared.clone(), shown_until: a.env.now + LINGER, reported: a.env.now, lost }]
-    if captions >= 0 && !a.env.native_player { a.fetch_cues(mut fx, captions) }
+    if captions >= 0 { a.fetch_cues(mut fx, captions) }
     if !(a.page() is .Player) { a.pages.push(.Player) }
 }
 

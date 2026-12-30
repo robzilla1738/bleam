@@ -1,0 +1,498 @@
+/// Nodes as UIKit views: one view each, placed by numbers the app worked out.
+namespace bleam.apple
+
+/// What a view's tag says besides its node: the node's number is in the lower half.
+priv const LIVE: i64 = 1 << 32
+priv const GHOST: i64 = 1 << 33
+priv const LIFTS: i64 = 1 << 34
+
+/// Where a view goes, on whole pixels.
+@derive(Copy)
+struct Spot { x: f64, y: f64, w: f64, h: f64 }
+
+fn Spot.box(s: Spot) -> objc.CgRect { objc.CgRect.new(s.x, s.y, s.w, s.h) }
+
+/// Letters set tight reach outside their line, so their view is a little taller than its box.
+fn tail(n: stage.Node<bleam.app.Msg>) -> f32 { if n.kind is .Text && n.text_type.leading < 1.25 { n.text_type.size * 0.2 } else { 0.0 } }
+
+fn spot(n: stage.Node<bleam.app.Msg>, scale: f64) -> Spot {
+    let more = tail(n)
+    let x = (n.x.to_f64() * scale).round() / scale
+    let y = ((n.y - more).to_f64() * scale).round() / scale
+    let right = ((n.x + n.width).to_f64() * scale).round() / scale
+    let foot = ((n.y + n.height + more).to_f64() * scale).round() / scale
+    Spot { x, y, w: right - x, h: foot - y }
+}
+
+/// Moves a view. Its frame can't be set while it is scaled, so its middle is.
+fn put(v: Obj, s: Spot, scrolls: bool) needs { Ui } {
+    if scrolls { Ui.set_frame(v, s.box()) } else {
+        Ui.set_bounds(v, objc.CgRect.new(0.0, 0.0, s.w, s.h))
+        Ui.set_center(v, objc.CgPoint.new(s.x + s.w / 2.0, s.y + s.h / 2.0))
+    }
+}
+
+/// Runs a block as an animation of `ms`.
+fn ease(ms: u32, move b: objc.OnceBlock<fn() -> ()>) needs { Ui, objc.BlockRuntime } {
+    Ui.animate(Ui.view_cls(), ms.to_f64() / 1_000.0, b)
+    objc.once_block_release(move b)
+}
+
+// Looks -------------------------------------------------------------------------------------------
+
+/// A shadow falls outside its box and a clipped box shows nothing outside, so those two take two views.
+fn split(s: stage.Style) -> bool { s.shadow != .None && (s.clip || s.fill is .Fade { .. } | .Blend { .. } | .Glow { .. }) }
+
+/// What a box looks like, as plain values that can wait for an animation.
+@derive(Copy)
+struct Suit { style: stage.Style, kind: stage.Kind, flow: stage.Flow, width: f32, height: f32 }
+
+fn suit(n: stage.Node<bleam.app.Msg>) -> Suit { Suit { style: n.style, kind: n.kind, flow: n.flow, width: n.width, height: n.height } }
+
+/// Everything about a box but its place. `outer` is the node's view and `inner` holds its children.
+fn dress(outer: Obj, inner: Obj, n: Suit, animate: bool) needs { Ui } {
+    let s = n.style
+    let l = Ui.layer(inner)
+    let most = (if n.width < n.height { n.width } else { n.height }).to_f64() / 2.0
+    let r = if s.radius.to_f64() > most && most > 0.0 { most } else { s.radius.to_f64() }
+    Ui.set_radius(l, r)
+    // Corners like the system's own, except where they meet in a circle.
+    if r > 0.0 { Ui.set_curve(l, ns(if r + 0.5 < most { "continuous" } else { "circular" })) }
+    Ui.set_border(l, s.border.to_f64())
+    if s.border > 0.0 { Ui.set_line(l, cg(s.line)) }
+    let ms = if animate { s.ease } else { 0u32 }
+    match s.fill {
+        .None => plain(inner, .None, s.blur > 0.0),
+        .Flat(c) => plain(inner, .Some(c), s.blur > 0.0),
+        .Fade { angle, from, to } => sloped(l, [from, to], [], angle, n.width, n.height, ms),
+        .Blend { angle, from, mid, at, to } => sloped(l, [from, mid, to], [0.0, at, 1.0], angle, n.width, n.height, ms),
+        .Glow { x, y, reach, from, to } => {
+            Ui.set_type(l, ns("radial"))
+            Ui.set_start(l, objc.CgPoint.new(x.to_f64(), y.to_f64()))
+            Ui.set_end(l, objc.CgPoint.new((x + reach).to_f64(), (y + reach * n.width / n.height.max(1.0)).to_f64()))
+            shine(l, [from, to], [], ms)
+        },
+    }
+    let slope = s.fill is .Fade { .. } | .Blend { .. } | .Glow { .. }
+    if !(n.flow is .ScrollX | .ScrollY) { Ui.set_clips(inner, s.clip || n.kind is .Image || (r > 0.0 && (slope || s.blur > 0.0))) }
+    Ui.set_alpha(outer, s.opacity.to_f64())
+    shade(outer, s, n.width.to_f64(), n.height.to_f64(), r)
+}
+
+/// A flat colour. Over a blur it goes on the blurred picture, not behind it.
+fn plain(v: Obj, c: Option<stage.Color>, blurred: bool) needs { Ui } {
+    let paint: Option<Obj> = match c { .Some(x) => .Some(color(x)), .None => .None }
+    Ui.set_colors(Ui.layer(v), .None)
+    if blurred {
+        let all = Ui.subviews(v)
+        if Ui.count(all) > 0 { Ui.set_ground(Ui.content_view(Ui.item_at(all, 0)), paint) }
+    } else { Ui.set_ground(v, paint) }
+}
+
+fn sloped(l: Obj, colors: Vec<stage.Color>, stops: Vec<f32>, angle: f32, w: f32, h: f32, ms: u32) needs { Ui } {
+    // As in CSS: 0 degrees points up, and the ends are where the corners are just reached.
+    let a = angle.to_f64() * std.f64.PI / 180.0
+    let dx = a.sin()
+    let dy = -a.cos()
+    let half = (w.to_f64() * dx.abs() + h.to_f64() * dy.abs()) / 2.0
+    let x = dx * half / (if w > 0.0 { w.to_f64() } else { 1.0 })
+    let y = dy * half / (if h > 0.0 { h.to_f64() } else { 1.0 })
+    Ui.set_type(l, ns("axial"))
+    Ui.set_start(l, objc.CgPoint.new(0.5 - x, 0.5 - y))
+    Ui.set_end(l, objc.CgPoint.new(0.5 + x, 0.5 + y))
+    shine(l, colors, stops, ms)
+}
+
+/// Sets a gradient's colours, going there from the old ones over `ms`.
+fn shine(l: Obj, colors: Vec<stage.Color>, stops: Vec<f32>, ms: u32) needs { Ui } {
+    let to: Vec<Obj> = []
+    for c in colors { to.push(cg(c)) }
+    let next = array(to)
+    if ms > 0 { if Ui.colors(l) is .Some(old) { play(l, "colors", old, next, ms.to_f64() / 1_000.0, "colors") } }
+    let at: Vec<Obj> = []
+    for s in stops { at.push(number(s.to_f64())) }
+    Ui.set_stops(l, if at.len() > 0 { Option<Obj>.Some(array(at)) } else { Option<Obj>.None })
+    Ui.set_colors(l, .Some(next))
+}
+
+/// A shadow under a box: soft for pictures, deep for panels.
+fn shade(v: Obj, s: stage.Style, w: f64, h: f64, r: f64) needs { Ui } {
+    let l = Ui.layer(v)
+    if s.shadow is .None {
+        Ui.set_shadow(l, 0.0)
+        return
+    }
+    let deep = s.shadow is .Deep
+    let inset = if deep { 14.0 } else { 10.0 }
+    Ui.set_shadow(l, if deep { 0.8 } else { 0.62 })
+    Ui.set_shadow_radius(l, if deep { 34.0 } else { 11.0 })
+    Ui.set_shadow_offset(l, objc.CgSize.new(0.0, if deep { 22.0 } else { 11.0 }))
+    // Told its outline, the system doesn't have to find it again for every frame.
+    if w > inset * 2.0 && h > inset * 2.0 { Ui.set_shadow_path(l, .Some(Ui.cg_path(Ui.round_path(Ui.path_cls(), objc.CgRect.new(inset, inset, w - inset * 2.0, h - inset * 2.0), r)))) } else { Ui.set_shadow_path(l, .None) }
+}
+
+// Motion ------------------------------------------------------------------------------------------
+
+/// Plays one value of a layer from `from` to `to`, and leaves the layer as it was.
+fn play(l: Obj, what: str, from: Obj, to: Obj, seconds: f64, key: str) needs { Ui } {
+    let a = Ui.animation(Ui.animation_cls(), ns(what))
+    Ui.set_from(a, from)
+    Ui.set_to(a, to)
+    Ui.set_duration(a, seconds)
+    Ui.set_timing(a, Ui.timing(Ui.timing_cls(), 0.2, 0.8, 0.2, 1.0))
+    Ui.add_animation(l, a, ns(key))
+}
+
+fn arrive(v: Obj, s: stage.Style, h: f64) needs { Ui } {
+    let l = Ui.layer(v)
+    let shown = number(s.opacity.to_f64())
+    match s.enter {
+        .None => {},
+        .Fade => play(l, "opacity", number(0.0), shown, 0.32, "in"),
+        .Rise => {
+            play(l, "opacity", number(0.0), shown, 0.5, "in")
+            play(l, "transform.translation.y", number(14.0), number(0.0), 0.5, "rise")
+        },
+        .Slide => play(l, "transform.translation.y", number(h), number(0.0), 0.42, "rise"),
+        .Grow => {
+            play(l, "opacity", number(0.0), shown, 0.28, "in")
+            play(l, "transform.scale", number(0.95), number(1.0), 0.28, "grow")
+        },
+    }
+}
+
+/// Takes a view away the way it came.
+fn depart(v: Obj, how: stage.Enter, h: f64) needs { Ui, objc.Runtime, objc.BlockRuntime } {
+    Ui.set_touchable(v, false)
+    if how is .None {
+        Ui.remove(v)
+        return
+    }
+    let slides = how is .Slide
+    ease(if slides { 240 } else { 200 }, Ui.once({ => if slides { Ui.set_path(Ui.layer(v), number(h), ns("transform.translation.y")) } else { Ui.set_alpha(v, 0.0) } }))
+    Ui.later(v, sel(c"removeFromSuperview"), .None, if slides { 0.25 } else { 0.21 })
+}
+
+/// Scales a view about its middle.
+fn grow(v: Obj, k: f64, ms: u32) needs { Ui, objc.BlockRuntime } { ease(ms, Ui.once({ => Ui.set_path(Ui.layer(v), number(k), ns("transform.scale")) })) }
+
+// Icons -------------------------------------------------------------------------------------------
+
+/// Draws an icon into a view from its outline.
+fn trace(v: Obj, name: str, size: f64, c: stage.Color) needs { Ui } {
+    let l = Ui.layer(v)
+    let d = bleam.page.icon(name)
+    let k = size / 24.0
+    let p = Ui.path(Ui.path_cls())
+    for s in bleam.page.outline(d[2..]) {
+        match s {
+            .Move(x, y) => Ui.move_to(p, objc.CgPoint.new(x * k, y * k)),
+            .Line(x, y) => Ui.line_to(p, objc.CgPoint.new(x * k, y * k)),
+            .Curve { ax, ay, bx, by, x, y } => Ui.curve_to(p, objc.CgPoint.new(x * k, y * k), objc.CgPoint.new(ax * k, ay * k), objc.CgPoint.new(bx * k, by * k)),
+            .Close => Ui.close(p),
+        }
+    }
+    let shape = Ui.new_layer(Ui.shape_cls())
+    Ui.set_outline(shape, Ui.cg_path(p))
+    if d.starts_with("f") { Ui.set_fill(shape, .Some(cg(c))) } else {
+        Ui.set_fill(shape, .None)
+        Ui.set_stroke(shape, .Some(cg(c)))
+        Ui.set_width(shape, 1.9 * k)
+        Ui.set_cap(shape, ns("round"))
+        Ui.set_join(shape, ns("round"))
+    }
+    Ui.set_layers(l, .Some(array([shape])))
+    if name == "spinner" { spin(l) }
+}
+
+/// Turns for as long as the view is there.
+fn spin(l: Obj) needs { Ui } {
+    let a = Ui.animation(Ui.animation_cls(), ns("transform.rotation.z"))
+    Ui.set_from(a, number(0.0))
+    Ui.set_to(a, number(std.f64.PI * 2.0))
+    Ui.set_duration(a, 0.9)
+    Ui.set_repeats(a, 1_000_000.0)
+    Ui.set_removed(a, false)
+    Ui.add_animation(l, a, ns("spin"))
+}
+
+// Making views ------------------------------------------------------------------------------------
+
+/// The view for a new node, and the one its children go in.
+fn State.build(mut s: State, n: stage.Node<bleam.app.Msg>, host: Obj) -> (Obj, Obj) needs { Ui, objc.Runtime } {
+    let tv = s.app.env.device is .Tv
+    match n.kind {
+        .Box => {
+            if n.flow is .ScrollX | .ScrollY {
+                let v = make(class_named(c"BleamScroll") ?? Ui.scroll_cls())
+                let down = n.flow is .ScrollY
+                Ui.set_bar_x(v, false)
+                Ui.set_bar_y(v, false)
+                Ui.set_adjust(v, 2)
+                Ui.set_delegate(v, .Some(host))
+                Ui.set_clips(v, down)
+                if !tv {
+                    Ui.set_bounce(v, down)
+                    Ui.set_dismiss(v, 1)
+                    Ui.set_to_top(v, down)
+                }
+                return (v, v)
+            }
+            let c = class_named(c"BleamBox") ?? Ui.control_cls()
+            let v = make(c)
+            let inner = v
+            if split(n.style) {
+                inner = make(c)
+                Ui.set_bounds(v, objc.CgRect.new(0.0, 0.0, 100.0, 100.0))
+                Ui.set_frame(inner, objc.CgRect.new(0.0, 0.0, 100.0, 100.0))
+                Ui.set_autoresizing(inner, 18)
+                Ui.add(v, inner)
+            }
+            if n.style.blur > 0.0 {
+                let glass = Ui.autorelease(Ui.init_effect(Ui.alloc(Ui.effect_view_cls()), Ui.blur(Ui.blur_cls(), 2)))
+                Ui.set_touchable(glass, false)
+                Ui.set_bounds(inner, objc.CgRect.new(0.0, 0.0, 100.0, 100.0))
+                Ui.set_frame(glass, objc.CgRect.new(0.0, 0.0, 100.0, 100.0))
+                Ui.set_autoresizing(glass, 18)
+                Ui.insert(inner, glass, 0)
+            }
+            if n.slide is .Some(_) {
+                let g = Ui.autorelease(Ui.init_gesture(Ui.alloc(class_named(c"UILongPressGestureRecognizer") ?? Ui.tap_cls()), host, sel(c"slid:")))
+                Ui.set_path(g, number(0.0), ns("minimumPressDuration"))
+                Ui.add_gesture(v, g)
+            } else if tv {
+                // On a TV the remote's button reaches whatever has focus as a press.
+                let g = Ui.autorelease(Ui.init_gesture(Ui.alloc(Ui.tap_cls()), host, sel(c"chosen:")))
+                Ui.set_presses(g, array([whole(4)]))
+                Ui.add_gesture(v, g)
+            } else {
+                Ui.target(v, host, sel(c"tapped:"), 64)
+                Ui.target(v, host, sel(c"pressed:"), 17)
+                Ui.target(v, host, sel(c"lifted:"), 480)
+            }
+            (v, inner)
+        },
+        .Text => {
+            let v = make(Ui.label_cls())
+            (v, v)
+        },
+        .Image => {
+            let v = make(Ui.image_view_cls())
+            Ui.set_mode(v, 2)
+            Ui.set_clips(v, true)
+            (v, v)
+        },
+        .Icon => {
+            // The system's own button for playing on another screen; there is none on a TV.
+            if n.text == "airplay" { if class_named(c"AVRoutePickerView") is .Some(c) {
+                let v = make(c)
+                Ui.set_path(v, color(n.text_type.color), ns("tintColor"))
+                Ui.set_path(v, color(bleam.app.look(s.app).tint), ns("activeTintColor"))
+                return (v, v)
+            } }
+            let v = make(Ui.view_cls())
+            Ui.set_touchable(v, false)
+            (v, v)
+        },
+        .Field => {
+            let v = make(if n.entry is .Long { Ui.long_cls() } else { class_named(c"BleamField") ?? Ui.field_cls() })
+            Ui.set_delegate(v, .Some(host))
+            if !(n.entry is .Long) { Ui.target(v, host, sel(c"typed:"), 1 << 17) }
+            (v, v)
+        },
+        .Video => {
+            let v = make(class_named(c"BleamFilm") ?? Ui.view_cls())
+            Ui.set_touchable(v, false)
+            Ui.set_ground(v, .Some(color(stage.hex(0))))
+            (v, v)
+        },
+    }
+}
+
+/// Says what a view is: whose it is, whether it can be pressed, and what assistive technology calls it.
+fn mark(v: Obj, n: stage.Node<bleam.app.Msg>) needs { Ui } {
+    let live = n.tap is .Some(_) || n.slide is .Some(_) || n.kind is .Field || n.flow is .ScrollX | .ScrollY
+    let bits: i64 = (if live { LIVE } else { 0i64 }) | (if n.style.ghost && !live { GHOST } else { 0i64 }) | (if n.style.hover is .Lift { LIFTS } else { 0i64 })
+    Ui.set_tag(v, n.id.to_i64() | bits)
+    if n.tap is .Some(_) {
+        Ui.set_spoken(v, true)
+        Ui.set_label(v, ns(n.hint))
+        Ui.set_traits(v, if n.on { 5 } else { 1 })
+    } else if n.kind is .Image && n.hint != "" {
+        Ui.set_spoken(v, true)
+        Ui.set_label(v, ns(n.hint))
+    }
+}
+
+/// Gives a view its colours, letters and behaviour.
+fn State.paint(mut s: State, v: Obj, inner: Obj, n: stage.Node<bleam.app.Msg>) needs { Ui } {
+    mark(v, n)
+    match n.kind {
+        .Box | .Image | .Video => dress(v, inner, suit(n), false),
+        .Text => {
+            let f = s.shelf.font(n.text_type)
+            Ui.set_lines(v, n.text_type.lines.to_i64())
+            Ui.set_styled(v, styled(n.text, n.text_type, f, true))
+            Ui.set_alpha(v, n.style.opacity.to_f64())
+        },
+        .Icon => if n.text != "airplay" { trace(v, n.text, n.text_type.size.to_f64(), n.text_type.color) },
+        .Field => {
+            dress(v, inner, suit(n), false)
+            s.field(v, n)
+        },
+    }
+}
+
+fn State.field(mut s: State, v: Obj, n: stage.Node<bleam.app.Msg>) needs { Ui } {
+    let t = n.text_type
+    let f = s.shelf.font(t)
+    Ui.set_font(v, f)
+    Ui.set_text_color(v, color(t.color))
+    Ui.set_tint(v, color(t.color))
+    Ui.set_label(v, ns(n.name))
+    Ui.set_capitals(v, if n.entry is .Text | .Long { 2 } else { 0 })
+    if n.entry is .Long {
+        Ui.set_inset(v, Insets { top: 13.0, left: n.style.pad.left.to_f64() - 5.0, bottom: 13.0, right: n.style.pad.right.to_f64() - 5.0 })
+        return
+    }
+    Ui.set_text_alignment(v, match t.align { .Center => 1, .End => 2, _ => 0 })
+    Ui.set_placeholder(v, Ui.autorelease(Ui.init_styled(Ui.alloc(Ui.styled_cls()), ns(n.hint), dict([("NSFont", f), ("NSColor", color(t.color.fade(0.42)))]))))
+    for left in [true, false] {
+        let room = make(Ui.view_cls())
+        Ui.set_frame(room, objc.CgRect.new(0.0, 0.0, (if left { n.style.pad.left } else { n.style.pad.right }).to_f64(), 10.0))
+        if left {
+            Ui.set_left(v, room)
+            Ui.set_left_mode(v, 3)
+        } else {
+            Ui.set_right(v, room)
+            Ui.set_right_mode(v, 3)
+        }
+    }
+    Ui.set_secret(v, n.entry is .Secret)
+    if n.entry is .Secret { Ui.set_content_type(v, ns("password")) }
+    Ui.set_keyboard(v, match n.entry { .Address => 3, .Number => 2, _ => 0 })
+    if n.entry is .Address | .Search | .Number | .Secret { Ui.set_correction(v, 1) }
+    Ui.set_return_key(v, if n.entry is .Search { 6 } else if n.submit is .Some(_) { 1 } else { 9 })
+}
+
+/// A node's text, picture or value.
+fn State.fill(mut s: State, v: Obj, n: stage.Node<bleam.app.Msg>, fresh: bool) needs { Ui, objc.Runtime, objc.BlockRuntime } {
+    match n.kind {
+        .Text => if !fresh { Ui.set_styled(v, styled(n.text, n.text_type, s.shelf.font(n.text_type), true)) },
+        .Icon => if !fresh && n.text != "airplay" { trace(v, n.text, n.text_type.size.to_f64(), n.text_type.color) },
+        .Image => s.picture(v, n.text),
+        // Writing the same text back would move the cursor to its end.
+        .Field => if read(Ui.text(v)) != n.text { Ui.set_text(v, ns(n.text)) },
+        .Video => s.screen_it(v),
+        .Box => if n.tap is .Some(_) { Ui.set_label(v, ns(n.hint)) },
+    }
+}
+
+// Drawing -----------------------------------------------------------------------------------------
+
+/// Text measured with the fonts this host draws with.
+layer Letters: stage.Measure needs { Ui, objc.ClassRuntime, std.Unsafe } {
+    fn text(text: str, t: stage.Type, limit: f32) -> (f32, f32) {
+        std.hot.try_with_box_mut<Shelf, (f32, f32)>(kept("_letters"), { mut s => s.size(text, t, limit) }) ?? (0.0, 0.0)
+    }
+}
+
+/// Puts what the app looks like now on screen.
+fn State.draw(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
+    let .Some(host) = Ui.delegate(Ui.app(Ui.app_cls())) else { return }
+    s.app.scrolled = s.screen.offset(s.app.scroller()).1 > 24.0
+    let changes = provide { Letters } { s.screen.show(s.app.view(), s.app.env.width, s.app.env.height) }
+    s.app.dirty = false
+    let scale = s.app.env.scale.to_f64()
+    let restore: Vec<u32> = []
+    let focus: u32 = 0
+    let gone = false
+    for c in changes {
+        match c {
+            .Add { id, parent, at } => {
+                let n = s.screen.nodes[at.to_u64()]
+                let made = s.build(n, host)
+                let v = made.0
+                let place = spot(n, scale)
+                put(v, place, n.flow is .ScrollX | .ScrollY)
+                s.views.insert(id, v)
+                if made.1.raw != v.raw { s.rooms.insert(id, made.1) }
+                s.paint(v, made.1, n)
+                s.fill(v, n, true)
+                if parent == 0 { Ui.add(s.stage, v) } else if s.room(parent) is .Some(p) { Ui.add(p, v) }
+                if n.flow is .ScrollX | .ScrollY {
+                    Ui.set_content(v, objc.CgSize.new(n.content_w.to_f64(), n.content_h.to_f64()))
+                    restore.push(id)
+                }
+                arrive(v, n.style, place.h)
+                if n.focus { focus = id }
+            },
+            .Frame { id, at } => {
+                let n = s.screen.nodes[at.to_u64()]
+                let .Some(v) = s.views.lookup(id) else { continue }
+                let place = spot(n, scale)
+                let scrolls = n.flow is .ScrollX | .ScrollY
+                if n.style.ease > 0 { ease(n.style.ease, Ui.once({ => put(v, place, scrolls) })) } else { put(v, place, scrolls) }
+                // Corners, shadows and slanted light all depend on the size.
+                if n.kind is .Box { if n.style.fill is .Glow { .. } | .Fade { .. } | .Blend { .. } || n.style.shadow != .None || n.style.radius > 0.0 { dress(v, s.room(id) ?? v, suit(n), false) } }
+            },
+            .Paint { id, at } => {
+                let n = s.screen.nodes[at.to_u64()]
+                let .Some(v) = s.views.lookup(id) else { continue }
+                let inner = s.room(id) ?? v
+                if n.style.ease > 0 && (n.kind is .Box | .Image) {
+                    mark(v, n)
+                    let look = suit(n)
+                    ease(n.style.ease, Ui.once({ => dress(v, inner, look, true) }))
+                } else { s.paint(v, inner, n) }
+            },
+            .Content { id, at } => {
+                let n = s.screen.nodes[at.to_u64()]
+                if s.views.lookup(id) is .Some(v) { s.fill(v, n, false) }
+            },
+            .Extent { id, at } => {
+                let n = s.screen.nodes[at.to_u64()]
+                if s.views.lookup(id) is .Some(v) { Ui.set_content(v, objc.CgSize.new(n.content_w.to_f64(), n.content_h.to_f64())) }
+            },
+            .Order { id, at } => {
+                let .Some(p) = s.room(id) else { continue }
+                let k = s.screen.nodes[at.to_u64()].first
+                while k != stage.NONE {
+                    if s.views.lookup(s.screen.nodes[k.to_u64()].id) is .Some(v) { Ui.to_front(p, v) }
+                    k = s.screen.nodes[k.to_u64()].next
+                }
+            },
+            .Remove { id } => {
+                gone = true
+                if s.views.lookup(id) is .Some(v) {
+                    let how = s.ways.lookup(id) ?? stage.Enter.None
+                    depart(v, how, Ui.bounds(v).size.height)
+                }
+            },
+        }
+    }
+    for id in restore { if s.screen.find(id) is .Some(i) {
+        let at = s.screen.offset(s.screen.nodes[i].key)
+        if at.0 != 0.0 || at.1 != 0.0 { if s.views.lookup(id) is .Some(v) { Ui.scroll_to(v, objc.CgPoint.new(at.0.to_f64(), at.1.to_f64()), false) } }
+    } }
+    if gone || s.ways.len() != s.screen.nodes.len() { s.settle() }
+    s.look_after(focus)
+}
+
+/// The view a node's children go in.
+fn State.room(s: State, id: u32) -> Option<Obj> { match s.rooms.lookup(id) { .Some(v) => .Some(v), .None => s.views.lookup(id) } }
+
+/// Forgets views whose nodes are gone, and notes how each one that is here would leave.
+fn State.settle(mut s: State) {
+    let views = std.Map.with_capacity<u32, Obj>(s.screen.nodes.len())
+    let rooms = std.Map.new<u32, Obj>()
+    let ways = std.Map.with_capacity<u32, stage.Enter>(s.screen.nodes.len())
+    for n in s.screen.nodes {
+        if s.views.lookup(n.id) is .Some(v) { views.insert(n.id, v) }
+        if s.rooms.lookup(n.id) is .Some(v) { rooms.insert(n.id, v) }
+        ways.insert(n.id, n.style.enter)
+    }
+    s.views = views
+    s.rooms = rooms
+    s.ways = ways
+}
