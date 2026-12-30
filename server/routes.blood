@@ -186,7 +186,7 @@ priv fn server_name() -> str needs { sql.Db } fails { sql.Error } {
 
 priv fn info(site: Site) -> bleam.api.ServerInfo needs { sql.Db } fails { sql.Error } {
     let users = sql"SELECT count(*) AS n FROM users".query_one<Count>()?
-    bleam.api.ServerInfo { name: server_name()?, version: bleam.api.VERSION, needs_setup: users.n == 0, ffmpeg: site.tools.ffmpeg }
+    bleam.api.ServerInfo { name: server_name()?, version: bleam.api.VERSION, needs_setup: users.n == 0, ffmpeg: site.tools.ffmpeg, address: bleam.server.schema.setting("public_url")? }
 }
 
 @derive(sql.Row)

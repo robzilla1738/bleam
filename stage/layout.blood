@@ -56,7 +56,7 @@ priv fn fit<M>(mut t: Vec<Node<M>>, i: u32, offer_w: f32, offer_h: f32, set_w: f
         },
         .Box => match t[n].flow {
             .Stack => pile(mut t, i, room_w, room_h, w >= 0.0, h >= 0.0),
-            .Row => line(mut t, i, room_w, room_h, w >= 0.0, h >= 0.0, true),
+            .Row => if s.wrap { rows(mut t, i, room_w) } else { line(mut t, i, room_w, room_h, w >= 0.0, h >= 0.0, true) },
             .Col => line(mut t, i, room_w, room_h, w >= 0.0, h >= 0.0, false),
             .ScrollX => line(mut t, i, ENDLESS, room_h, false, h >= 0.0, true),
             .ScrollY => line(mut t, i, room_w, ENDLESS, w >= 0.0, false, false),
@@ -144,6 +144,45 @@ priv fn line<M>(mut t: Vec<Node<M>>, i: u32, room_w: f32, room_h: f32, has_w: bo
 }
 
 priv fn own(s: Size, stretch: bool, cross: f32) -> f32 { if stretch && s is .Auto && cross < ENDLESS { cross } else { -1.0 } }
+
+/// Children one after another, in as many rows as they need.
+priv fn rows<M>(mut t: Vec<Node<M>>, i: u32, room_w: f32) -> (f32, f32) needs { Measure } {
+    let s = t[i.to_u64()].style
+    let left = s.pad.left + s.border
+    let x: f32 = 0.0
+    let y: f32 = s.pad.top + s.border
+    let tall: f32 = 0.0
+    let widest: f32 = 0.0
+    let row: Vec<u64> = []
+    let k = t[i.to_u64()].first
+    while k != NONE {
+        let c = k.to_u64()
+        let next = t[c].next
+        if t[c].style.pin is .None {
+            fit(mut t, k, room_w, ENDLESS, -1.0, -1.0)
+            if x > 0.0 && x + t[c].width > room_w {
+                settle(mut t, row, tall)
+                row = []
+                y += tall + s.gap
+                x = 0.0
+                tall = 0.0
+            }
+            t[c].x = left + x
+            t[c].y = y
+            x += t[c].width
+            widest = widest.max(x)
+            x += s.gap
+            tall = tall.max(t[c].height)
+            row.push(c)
+        }
+        k = next
+    }
+    settle(mut t, row, tall)
+    (widest, y + tall - s.pad.top - s.border)
+}
+
+/// Lines up the middles of one row.
+priv fn settle<M>(mut t: Vec<Node<M>>, row: Vec<u64>, tall: f32) { for c in row { t[c].y += (tall - t[c].height) / 2.0 } }
 
 /// Children on top of each other.
 priv fn pile<M>(mut t: Vec<Node<M>>, i: u32, room_w: f32, room_h: f32, has_w: bool, has_h: bool) -> (f32, f32) needs { Measure } {

@@ -1,4 +1,8 @@
 Package {
     name: "bleam.app"
     caps: []
+    deps: [
+        Dep { name: "bleam.api" },
+        Dep { name: "stage" },
+    ]
 }

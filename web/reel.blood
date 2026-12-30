@@ -1,0 +1,109 @@
+/// Plays a converted title: reads its playlist, and decides which piece to fetch next.
+///
+/// The browser is only handed bytes. What to fetch and when is decided here, from where the picture is
+/// and what has already arrived.
+namespace bleam.web
+
+/// How far ahead of the picture to fetch, in milliseconds, and how much to keep behind it.
+priv const AHEAD: i64 = 40_000
+priv const BEHIND: i64 = 60_000
+
+/// The clock inside the server's pieces starts this many seconds in, so sound that begins a hair early isn't lost.
+pub const EARLY: i64 = 10
+
+@derive(Eq, Show)
+pub struct Reel {
+    /// Where the playlist came from, up to its last slash.
+    pub base: str
+    pub first: str = ""
+    pub names: Vec<str> = []
+    /// Where each piece starts, followed by where the last one ends.
+    pub starts: Vec<i64> = [0]
+    pub position: i64 = 0
+    /// What has arrived, as pairs of start and end.
+    pub held: Vec<(i64, i64)> = []
+    /// The piece on its way, or -1.
+    pub busy: i64 = -1
+    pub tries: i64 = 0
+}
+
+/// The `CODECS` a main playlist names.
+pub fn codecs(main: str) -> str {
+    let i = main.find("CODECS=\"") ?? return ""
+    let rest = main[i + 8..].clone()
+    rest[0..rest.find("\"") ?? rest.len()].clone()
+}
+
+/// Reads the playlist of pieces.
+pub fn reel(url: str, list: str, position: i64) -> Reel {
+    let r = Reel { base: url[0..(url.rfind("/") ?? 0) + 1].clone(), position }
+    let at: f64 = 0.0
+    let long: f64 = -1.0
+    for line in list.split("\n") {
+        if line.starts_with("#EXT-X-MAP:URI=\"") {
+            let rest = line[16..].clone()
+            r.first = rest[0..rest.find("\"") ?? rest.len()].clone()
+        } else if line.starts_with("#EXTINF:") {
+            let rest = line[8..].clone()
+            long = std.num.parse_f64(rest[0..rest.find(",") ?? rest.len()]) ?? 0.0
+        } else if long >= 0.0 && line != "" && !line.starts_with("#") {
+            r.names.push(line.clone())
+            at += long
+            r.starts.push((at * 1_000.0 + 0.5).to_i64())
+            long = -1.0
+        }
+    }
+    r
+}
+
+/// How far playback can go on from where it is.
+pub fn Reel.ready(r: Reel) -> i64 {
+    for h in r.held { if r.position >= h.0 - 250 && r.position < h.1 { return h.1 } }
+    r.position
+}
+
+/// The piece to fetch now, or `None` when there is enough.
+pub fn Reel.next(r: Reel) -> Option<u64> {
+    if r.names.len() == 0 { return .None }
+    let ready = r.ready()
+    if ready - r.position > AHEAD { return .None }
+    // Pieces end a frame or so away from where the playlist says; look just past the edge.
+    let at = ready + 150
+    for i in 0..r.names.len() { if at < r.starts[i + 1] && (at >= r.starts[i] || i == 0) { return .Some(i) } }
+    .None
+}
+
+/// The time before which nothing needs keeping, when there is something to let go of.
+pub fn Reel.spent(r: Reel) -> Option<i64> {
+    let to = r.position - BEHIND / 2
+    for h in r.held { if h.0 < r.position - BEHIND && to > h.0 { return .Some(to) } }
+    .None
+}
+
+test "a playlist becomes pieces, and the right one is fetched" {
+    let list = "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:4.000,\n0.m4s\n#EXTINF:4.500,\n1.m4s\n#EXTINF:3.250,\n2.m4s\n#EXT-X-ENDLIST\n"
+    let r = reel("http://tv/play/x/video.m3u8", list, 0)
+    assert r.base == "http://tv/play/x/" && r.first == "init.mp4" && r.starts == [0i64, 4_000, 8_500, 11_750]
+    assert r.next() == .Some(0u64)
+    r.held = [(0i64, 3_990i64)]
+    assert r.next() == .Some(1u64)
+    // Jumping past what has arrived fetches where the viewer went.
+    r.position = 9_000
+    assert r.next() == .Some(2u64)
+    r.held = [(0i64, 3_990i64), (8_500i64, 11_740i64)]
+    assert r.next() == .None
+    assert codecs("#EXT-X-STREAM-INF:BANDWIDTH=1,CODECS=\"avc1.640028,mp4a.40.2\"\nvideo.m3u8") == "avc1.640028,mp4a.40.2"
+}
+
+test "enough ahead is enough, and what is long past goes" {
+    let names: Vec<str> = []
+    let starts: Vec<i64> = [0]
+    for i in 0..100i64 {
+        names.push("$i.m4s")
+        starts.push((i + 1) * 4_000)
+    }
+    let r = Reel { base: "", names, starts, position: 100_000, held: [(20_000i64, 145_000i64)] }
+    assert r.next() == .None && r.spent() == .Some(70_000)
+    r.position = 110_000
+    assert r.next() == .Some(36u64)
+}

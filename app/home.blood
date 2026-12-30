@@ -1,0 +1,259 @@
+/// Home, libraries, search and the watch list.
+namespace bleam.app
+
+/// Space the navigation takes at the top and bottom of a page.
+pub fn Look.head(l: Look) -> f32 { match l.form { .Phone => l.top + 56.0, .Wide => l.top + 76.0, .Tv => 128.0 } }
+pub fn Look.foot(l: Look) -> f32 { match l.form { .Phone => l.bottom + 96.0, .Wide => 72.0, .Tv => 88.0 } }
+
+/// The title in the home page's banner, if it has one.
+pub fn App.featured(a: App) -> Option<bleam.api.Card> {
+    match a.home {
+        .Ready(h) => if h.shelves.len() > 0 && h.shelves[0].id == "hero" && a.hero < h.shelves[0].items.len() { .Some(h.shelves[0].items[a.hero].clone()) } else { Option<bleam.api.Card>.None },
+        _ => Option<bleam.api.Card>.None,
+    }
+}
+
+pub fn home(mut v: stage.Ui<Msg>, a: App, l: Look) {
+    v.scroll("/", stage.Style { w: .Full, h: .Full }, .None) { mut v =>
+        match a.home {
+            .Waiting => pending(mut v, l),
+            .Failed(why) => {
+                v.gap(l.head())
+                blank(mut v, l, "warning", "The server didn't answer", why, .Some(("Try again", Msg.Retry)))
+            },
+            .Ready(h) => if h.shelves.len() == 0 { welcome_home(mut v, a, l) } else {
+                let shown: u64 = 0
+                v.col(stage.Style { gap: (if l.form is .Phone { 30.0f32 } else { 38.0f32 }) * l.k, pad: stage.edges(0.0, 0.0, l.foot(), 0.0) }) { mut v =>
+                    for s in h.shelves {
+                        if s.id == "hero" { hero(mut v, a, l, s.items) } else {
+                            let library = if s.id.starts_with("library-") { std.num.parse_i64(s.id[8..]) ?? 0 } else { 0 }
+                            shelf(mut v, a, l, s, if library > 0 { Option<Msg>.Some(Msg.Go(.Library(library))) } else { Option<Msg>.None })
+                        }
+                    }
+                }
+            },
+        }
+    }
+}
+
+/// A server with nothing on it yet.
+priv fn welcome_home(mut v: stage.Ui<Msg>, a: App, l: Look) {
+    v.gap(l.head())
+    let scanning = false
+    for x in a.libraries { if x.scanning { scanning = true } }
+    if scanning {
+        blank(mut v, l, "spinner", "Going through your files", "Titles appear here as they're found. The first look through a large library can take a while.", .None)
+    } else if a.owner() {
+        blank(mut v, l, "library", "Add your first library", "Point Bleam at a folder of films, shows or home videos. Your files stay where they are.", .Some(("Add a library", Msg.Open(.Library(0)))))
+    } else {
+        blank(mut v, l, "library", "Nothing shared with you yet", "Ask the owner of this server to give you access to a library.", .None)
+    }
+}
+
+/// The banner: one title's picture lighting the top of the page.
+priv fn hero(mut v: stage.Ui<Msg>, a: App, l: Look, items: Vec<bleam.api.Card>) {
+    if a.hero >= items.len() { return }
+    let c = items[a.hero]
+    let tall: f32 = match l.form { .Phone => (l.w * 1.24).min(l.h * 0.72), .Tv => 760.0, .Wide => (l.w * 0.46).min(l.h * 0.80).max(460.0) }
+    v.keyed("hero")
+    v.stack(stage.Style { h: .Px(tall), clip: true }) { mut v =>
+        backdrop(mut v, a, l, c, tall)
+        v.col(stage.Style { pin: .Some(stage.Pin { left: .Some(l.gutter), right: .Some(l.gutter), bottom: .Some(match l.form { .Phone => 4.0, .Tv => 60.0, .Wide => 36.0 }) }), gap: 14.0 * l.k, align: .Start }) { mut v =>
+            v.keyed("words-${c.id}")
+            v.col(stage.Style { gap: 12.0 * l.k, align: .Start, enter: .Rise, max_w: 720.0 * l.k }) { mut v =>
+                let size: f32 = match l.form { .Phone => 38.0, .Tv => 58.0, .Wide => (l.w * 0.050).clamp(44.0, 80.0) }
+                v.text(c.title, stage.Type { lines: 3, ..l.display(size) })
+                facts(mut v, l, c, .None)
+                if l.form != .Phone { v.text(c.overview, stage.Type { lines: 2, ..tinted(l.body(), l.ink.fade(0.82)) }, stage.Style { max_w: 560.0 * l.k }) }
+            }
+            v.row(stage.Style { gap: 10.0 * l.k, align: .Center }) { mut v =>
+                button(mut v, l, .Bright, "play", if c.position > 0 { "Resume" } else { "Play" }, .Play(c.id), l.form is .Tv)
+                button(mut v, l, .Quiet, "", "Details", .Go(.Title(c.id)))
+            }
+        }
+        // The reel: what else the banner shows, and where it is.
+        if items.len() > 1 {
+            if l.form is .Phone {
+                v.row(stage.Style { pin: .Some(stage.Pin { right: .Some(l.gutter), bottom: .Some(22.0) }), gap: 6.0, align: .Center }) { mut v =>
+                    for i in 0..items.len() { v.stack(stage.Style { w: .Px(if i == a.hero { 16.0 } else { 6.0 }), h: .Px(6.0), radius: 3.0, fill: .Flat(if i == a.hero { l.tint } else { l.ink.fade(0.34) }), ease: 300 }) { mut v => } }
+                }
+            } else if l.w > 980.0 && l.form is .Wide {
+                v.row(stage.Style { pin: .Some(stage.Pin { right: .Some(l.gutter), bottom: .Some(38.0) }), gap: 8.0, align: .End }) { mut v =>
+                    for i in 0..items.len() {
+                        let on = i == a.hero
+                        v.tap(stage.Tap { send: .Hero(i), label: "Show ${items[i].title}", on }, stage.Style {
+                            w: .Px(if on { 92.0 } else { 58.0 }), h: .Px(52.0), radius: 7.0, clip: true, opacity: if on { 1.0 } else { 0.55 }, ease: 320, border: if on { 2.0 } else { 0.0 }, line: l.tint, hover: .Glow, fill: .Flat(stage.hex(items[i].glow)),
+                        }) { mut v => if items[i].wide != "" { v.image(a.picture(items[i].wide, 160.0), stage.Style { pin: stage.cover() }) } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A title's picture, melting into the page at its foot and on its reading side.
+pub fn backdrop(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Card, tall: f32) {
+    if c.wide != "" { v.image(a.picture(c.wide, l.w), stage.Style { pin: stage.cover(), enter: .Fade }) } else {
+        v.stack(stage.Style { pin: stage.cover(), fill: .Glow { x: 0.7, y: 0.2, reach: 0.8, from: l.glow, to: l.paper } }) { mut v => }
+    }
+    let p = l.paper
+    // The beam: this title's own light, falling across its page.
+    v.stack(stage.Style { pin: stage.cover(), ease: 700, fill: .Glow { x: 0.06, y: 0.9, reach: 0.62, from: l.glow.fade(0.50), to: l.glow.fade(0.0) } }) { mut v => }
+    if l.form is .Phone {
+        v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), bottom: .Some(0.0) }), h: .Px(tall * 0.62), ease: 700, fill: .Fade { angle: 180.0, from: p.fade(0.0), to: p.fade(0.92) } }) { mut v => }
+    } else {
+        v.stack(stage.Style { pin: stage.cover(), ease: 700, fill: .Blend { angle: 90.0, from: p.fade(0.76), mid: p.fade(0.24), at: 0.42, to: p.fade(0.0) } }) { mut v => }
+    }
+    v.stack(stage.Style { pin: stage.cover(), ease: 700, fill: .Fade { angle: 180.0, from: p.fade(if l.form is .Phone { 0.24 } else { 0.30 }), to: p.fade(0.0) } }) { mut v => }
+    // The foot becomes the page itself, so no edge shows where the picture ends.
+    v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), bottom: .Some(-1.0) }), h: .Px(tall * 0.52), ease: 700, fill: .Blend { angle: 180.0, from: p.fade(0.0), mid: p.fade(0.50), at: 0.52, to: p } }) { mut v => }
+}
+
+/// Year, length and the like, on one line.
+pub fn facts(mut v: stage.Ui<Msg>, l: Look, c: bleam.api.Card, d: Option<bleam.api.Detail>) {
+    v.row(stage.Style { gap: 12.0 * l.k, align: .Center }) { mut v =>
+        let t = stage.Type { weight: 550, tabular: true, ..tinted(one_line(l.body()), l.ink.fade(0.86)) }
+        if c.year > 0 { v.text("${c.year}", t) }
+        if c.duration > 0 && c.kind != "show" { v.text(length(c.duration), t) }
+        if c.kind == "show" && c.unwatched > 0 { v.text(count(c.unwatched, "episode to watch", "episodes to watch"), t) }
+        if d is .Some(x) {
+            if x.score > 0.0 {
+                v.row(stage.Style { gap: 5.0 * l.k, align: .Center }) { mut v =>
+                    v.icon("star", 14.0 * l.k, l.tint)
+                    v.text(one(x.score), t)
+                }
+            }
+            if x.rating != "" { fact(mut v, l, x.rating) }
+            if x.files.len() > 0 {
+                let f = x.files[0]
+                let p = picture(f.height, f.width)
+                if p != "" { fact(mut v, l, p) }
+                if f.hdr { fact(mut v, l, "HDR") }
+                for tr in f.tracks { if tr.kind == "audio" { if tr.channels > 2 { fact(mut v, l, if tr.channels > 6 { "7.1" } else { "5.1" }) }; break } }
+            }
+        }
+    }
+}
+
+// Libraries ---------------------------------------------------------------------------------------
+
+/// How many tiles fit across, and how wide each is.
+priv fn columns(l: Look, wide: bool) -> (u64, f32) {
+    let want: f32 = match l.form { .Phone => if wide { 160.0 } else { 104.0 }, .Tv => if wide { 390.0 } else { 220.0 }, .Wide => if wide { 280.0 } else { 164.0 } }
+    let room = l.w - l.gutter * 2.0
+    let n = ((room + l.gap) / (want + l.gap)).floor().max(if wide { 2.0 } else { 3.0 })
+    (n.to_u64(), ((room - l.gap * (n - 1.0)) / n).floor())
+}
+
+/// Tiles in rows.
+pub fn tiles(mut v: stage.Ui<Msg>, a: App, l: Look, items: Vec<bleam.api.Card>, wide: bool, focus: bool = false) {
+    let c = columns(l, wide)
+    v.col(stage.Style { pad: stage.sides(l.gutter, 0.0), gap: (if l.form is .Phone { 18.0f32 } else { 26.0f32 }) * l.k }) { mut v =>
+        let at: u64 = 0
+        while at < items.len() {
+            v.keyed("row$at")
+            v.row(stage.Style { gap: l.gap, align: .Start }) { mut v =>
+                for i in at..at + c.0 {
+                    if i < items.len() { if wide { wide_tile(mut v, a, l, items[i], c.1, false, focus && i == 0) } else { poster_tile(mut v, a, l, items[i], c.1, focus && i == 0) } }
+                }
+            }
+            at += c.0
+        }
+    }
+}
+
+pub fn sort_name(sort: str) -> str { match sort { "added" => "Newest here", "year" => "Year", "score" => "Best rated", "length" => "Shortest", _ => "A to Z" } }
+
+/// The heading of a page without a banner.
+pub fn page_title(mut v: stage.Ui<Msg>, l: Look, title: str, under: str) {
+    v.col(stage.Style { pad: stage.edges(l.head() + (if l.form is .Phone { 4.0f32 } else { 22.0f32 }), l.gutter, 20.0 * l.k, l.gutter), gap: 6.0 * l.k }) { mut v =>
+        v.text(title, stage.Type { lines: 2, ..l.display(if l.form is .Phone { 32.0 } else { 44.0 }) })
+        if under != "" { v.text(under, l.body()) }
+    }
+}
+
+pub fn library(mut v: stage.Ui<Msg>, a: App, l: Look, id: i64) {
+    let name = "Library"
+    let kind = "movies"
+    for x in a.libraries { if x.id == id { name = x.name.clone(); kind = x.kind.clone() } }
+    let g = match a.grid(id) { .Some(i) => a.grids[i].clone(), .None => Grid { library: id } }
+    v.scroll("/library/$id", stage.Style { w: .Full, h: .Full }, .Some(Msg.More(id))) { mut v =>
+        let many = if g.total < 0 { "" } else { match kind { "movies" => count(g.total, "film", "films"), "shows" => count(g.total, "show", "shows"), _ => count(g.total, "video", "videos") } }
+        page_title(mut v, l, name, many)
+        v.shelf("filters-$id", stage.Style { pad: stage.edges(0.0, l.gutter, 0.0, l.gutter), gap: 8.0 * l.k, align: .Center }) { mut v =>
+            for s in ["title", "added", "year", "score"] { choice(mut v, l, sort_name(s), g.sort == s, .SetSort(id, s.clone())) }
+            v.stack(stage.Style { w: .Px(1.0), h: .Px(22.0 * l.k), fill: .Flat(l.hair) }) { mut v => }
+            choice(mut v, l, "Not watched", g.unwatched, .SetUnwatched(id, !g.unwatched))
+            for x in g.genres { choice(mut v, l, x, g.genre == x, .SetGenre(id, if g.genre == x { "" } else { x.clone() })) }
+        }
+        v.gap(22.0 * l.k)
+        if g.error != "" { blank(mut v, l, "warning", "This library didn't open", g.error, .Some(("Try again", Msg.Retry))) }
+        else if g.items.len() == 0 && g.busy { pending(mut v, l) }
+        else if g.items.len() == 0 {
+            if g.genre != "" || g.unwatched { blank(mut v, l, "check", "Nothing matches", "No title here fits those choices.", .Some(("Show everything", if g.genre != "" { Msg.SetGenre(id, "") } else { Msg.SetUnwatched(id, false) }))) }
+            else { blank(mut v, l, "library", "No titles yet", "Bleam looks through this library's folders every fifteen minutes.", if a.owner() { Option<(str, Msg)>.Some(("Look now", Msg.Scan(id))) } else { Option<(str, Msg)>.None }) }
+        } else { tiles(mut v, a, l, g.items, kind == "videos", true) }
+        v.gap(l.foot())
+    }
+}
+
+/// All libraries on one page, for screens without room to list them in the navigation.
+pub fn browse(mut v: stage.Ui<Msg>, a: App, l: Look) {
+    v.col(stage.Style { gap: 10.0 }) { mut v =>
+        for x in a.libraries {
+            let art = ""
+            if a.home is .Ready(h) { for s in h.shelves { if s.id == "library-${x.id}" && s.items.len() > 0 { art = s.items[0].wide.clone() } } }
+            v.tap(stage.Tap { send: .Go(.Library(x.id)), label: x.name.clone() }, stage.Style { h: .Px(92.0), radius: 14.0, clip: true, fill: .Flat(l.panel), align: .Center, hover: .Glow }) { mut v =>
+                v.stack(stage.Style { pin: stage.cover() }) { mut v =>
+                    if art != "" { v.image(a.picture(art, l.w), stage.Style { pin: stage.cover() }) }
+                    v.stack(stage.Style { pin: stage.cover(), fill: .Fade { angle: 90.0, from: DARK.fade(0.86), to: DARK.fade(0.18) } }) { mut v => }
+                }
+                v.col(stage.Style { pad: stage.sides(20.0, 0.0), gap: 2.0, grow: 1.0 }) { mut v =>
+                    v.text(x.name, one_line(l.display(21.0)))
+                    v.text(count(x.count, "title", "titles"), one_line(l.small()))
+                }
+            }
+        }
+    }
+}
+
+// Search and list ---------------------------------------------------------------------------------
+
+pub fn search(mut v: stage.Ui<Msg>, a: App, l: Look) {
+    v.scroll("/search", stage.Style { w: .Full, h: .Full }, .None) { mut v =>
+        v.col(stage.Style { pad: stage.edges(l.head() + (if l.form is .Phone { 2.0f32 } else { 26.0f32 }), l.gutter, 26.0 * l.k, l.gutter) }) { mut v =>
+            v.row(stage.Style { h: .Px((if l.form is .Phone { 50.0f32 } else { 64.0f32 }) * l.k), max_w: 760.0 * l.k, pad: stage.sides(18.0 * l.k, 0.0), gap: 12.0 * l.k, align: .Center, radius: 16.0 * l.k, fill: .Flat(l.ink.fade(0.08)), border: 1.0, line: l.ink.fade(0.14) }) { mut v =>
+                v.icon("search", 20.0 * l.k, l.soft)
+                v.field(stage.Input { value: a.forms.query.clone(), hint: "Titles, people, episodes", entry: .Search, change: Msg.Type(.Query, ""), label: "Search", submit: .None, focus: true },
+                    stage.Type { size: (if l.form is .Phone { 17.0f32 } else { 21.0f32 }) * l.k, weight: 500, leading: 1.3, color: l.ink }, stage.Style { grow: 1.0, h: .Full })
+            }
+        }
+        match a.results {
+            .Failed(why) => blank(mut v, l, "warning", "Search didn't work", why, .None),
+            .Waiting => if a.forms.query.trim() == "" {
+                if l.form is .Phone {
+                    v.col(stage.Style { pad: stage.sides(l.gutter, 0.0), gap: 14.0 }) { mut v =>
+                        v.text("Libraries", l.heading())
+                        browse(mut v, a, l)
+                    }
+                } else { blank(mut v, l, "search", "Look for anything", "A few letters are enough: “long ti” finds The Long Tide.", .None) }
+            } else { pending(mut v, l) },
+            .Ready(r) => if r.shelves.len() == 0 { blank(mut v, l, "search", "Nothing by that name", "Try fewer letters, or look for someone who's in it.", .None) } else {
+                v.col(stage.Style { gap: 34.0 * l.k }) { mut v => for s in r.shelves { shelf(mut v, a, l, s, .None) } }
+            },
+        }
+        v.gap(l.foot())
+    }
+}
+
+pub fn list(mut v: stage.Ui<Msg>, a: App, l: Look) {
+    v.scroll("/list", stage.Style { w: .Full, h: .Full }, .None) { mut v =>
+        page_title(mut v, l, "My list", "")
+        match a.list {
+            .Waiting => pending(mut v, l),
+            .Failed(why) => blank(mut v, l, "warning", "Your list didn't open", why, .Some(("Try again", Msg.Retry))),
+            .Ready(p) => if p.items.len() == 0 { blank(mut v, l, "plus", "Save something for later", "Choose “My list” on a film or show, and it waits for you here on every screen.", .None) } else { tiles(mut v, a, l, p.items, false, true) },
+        }
+        v.gap(l.foot())
+    }
+}

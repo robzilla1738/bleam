@@ -1,0 +1,349 @@
+/// Bleam in a browser.
+///
+/// The page is one element per node of [[stage.Screen]], placed by numbers worked out here. `shim.js`
+/// is the only JavaScript: it carries out commands and passes events in, and decides nothing.
+namespace bleam.web
+
+extern service Page {
+    /// Carries out commands: records end with U+001E, their fields are split by U+001F.
+    fn run(commands: [u8]) = "bleam_run";
+    /// The size of text set in a style, as eighths of a pixel: width times 2^26 plus height.
+    fn measure(text: [u8], limit: f64) -> f64 = "bleam_measure";
+}
+
+layer PageText: stage.Measure needs { Page } {
+    fn text(text: str, t: stage.Type, limit: f32) -> (f32, f32) {
+        // One line is as wide as it wants; it's cut to `limit` when shown.
+        let wide = if t.lines == 1 || limit >= stage.ENDLESS { 0.0 } else { limit.to_f64() }
+        let packed = Page.measure(std.bytes.of_str("${type_css(t)}\u{1f}$text"), wide).to_u64()
+        let w = (packed >> 26).to_f32() / 8.0
+        let h = (packed & 0x3ff_ffff).to_f32() / 8.0
+        let most = t.size * t.leading * t.lines.to_f32()
+        (if w > limit { limit } else { w }, if t.lines > 0 && h > most { most } else { h })
+    }
+}
+
+struct State {
+    app: bleam.app.App
+    screen: stage.Screen<bleam.app.Msg>
+    /// Commands gathered since the last time they were sent.
+    out: str
+    reel: Option<Reel>
+    /// What is loading or playing: its address, and a number that tells late answers apart.
+    url: str
+    mime: str
+    start: i64
+    generation: u32
+    waiting: i64
+    title: str
+    cursor: bool
+}
+
+// Commands ----------------------------------------------------------------------------------------
+
+fn State.tell(mut s: State, name: str, fields: Vec<str>) {
+    s.out.push(name)
+    for f in fields {
+        s.out.push("\u{1f}")
+        s.out.push(clean(f))
+    }
+    s.out.push("\u{1e}")
+}
+
+/// Text without the two characters that split commands.
+fn clean(t: str) -> str { if t.contains("\u{1f}") || t.contains("\u{1e}") { t.replace("\u{1f}", " ").replace("\u{1e}", " ") } else { t.clone() } }
+
+fn State.send(mut s: State) needs { Page } {
+    if s.out == "" { return }
+    Page.run(std.bytes.of_str(s.out))
+    s.out = ""
+}
+
+/// Request numbers from here up are the reel's own.
+priv const REEL: u32 = 0x8000_0000
+
+fn State.act(mut s: State, fx: Vec<bleam.app.Effect>) {
+    for f in fx {
+        match f {
+            .Send { id, method, url, token, body } => s.tell("fetch", ["$id", method.clone(), url.clone(), token.clone(), body.clone()]),
+            .Save { key, value } => s.tell("save", [key.clone(), value.clone()]),
+            .Path { path, push } => s.tell("path", [path.clone(), if push { "1" } else { "0" }]),
+            .Load { url, mime, start, hls, title, detail, art, volume, .. } => {
+                s.generation += 1
+                s.reel = .None
+                s.url = url.clone()
+                s.mime = mime.clone()
+                s.start = start
+                s.waiting = -1
+                s.tell("load", [if hls && !s.app.env.caps.hls { "" } else { url.clone() }, "$start", "$volume", title.clone(), detail.clone(), art.clone()])
+                if hls && !s.app.env.caps.hls { s.tell("fetch", ["${REEL + s.generation * 2}", "GET", url.clone(), "", ""]) }
+            },
+            .Run => s.tell("play", []), .Hold => s.tell("pause", []),
+            .SeekTo(at) => s.tell("seek", ["$at"]),
+            .Volume(n) => s.tell("volume", ["$n"]),
+            .Unload => {
+                s.generation += 1
+                s.reel = .None
+                s.tell("unload", [])
+            },
+            .FullScreen(on) => s.tell("full", [if on { "1" } else { "0" }]),
+            .Copy(t) => s.tell("copy", [t.clone()]),
+            .Share { title, url } => s.tell("share", [title.clone(), url.clone()]),
+            .Download(url) => s.tell("download", [url.clone()]),
+            .Top(path) => if s.screen.nodes.find_index({ n => n.key == path }) is .Some(i) { s.tell("scroll", ["${s.screen.nodes[i].id}", "0", "0", "1"]) },
+            .Nudge { key, by } => if s.screen.nodes.find_index({ n => n.key == key }) is .Some(i) { s.tell("nudge", ["${s.screen.nodes[i].id}", "${(s.screen.nodes[i].width * 0.8).to_i64() * by}"]) },
+        }
+    }
+}
+
+fn State.step(mut s: State, m: bleam.app.Msg) -> bool {
+    let fx = s.app.step(m)
+    s.act(fx)
+    s.app.dirty
+}
+
+// The reel ----------------------------------------------------------------------------------------
+
+/// An answer to one of the reel's requests: first the main playlist, then the list of pieces.
+fn State.playlist(mut s: State, id: u32, status: i64, body: str) -> bool {
+    if (id - REEL) / 2 != s.generation { return false }
+    if status != 200 {
+        s.generation += 1
+        return s.step(.Video(.Failed(if status == 0 { "The connection to the server was lost." } else { "The server couldn't start this title." })))
+    }
+    if id % 2 == 0 {
+        let c = codecs(body)
+        s.mime = "video/mp4; codecs=\"$c\""
+        s.tell("fetch", ["${id + 1}", "GET", "${s.url[0..(s.url.rfind("/") ?? 0) + 1]}video.m3u8", "", ""])
+        return false
+    }
+    let r = reel(s.url, body, s.start)
+    s.tell("open", ["${s.generation}", s.mime.clone(), "${r.starts[r.starts.len() - 1]}", "$EARLY"])
+    s.reel = .Some(r)
+    false
+}
+
+/// Fetches the next piece if one is wanted. `held` lists what the browser has, as `0-3990,8500-11740`.
+fn State.feed(mut s: State, position: i64, held: str) {
+    let .Some(old) = s.reel else { return }
+    let r = old.clone()
+    r.position = position
+    r.held = []
+    for span in held.split(",") { if (try span.find("-")) is .Ok(i) { r.held.push((std.num.parse_i64(span[0..i]) ?? 0, std.num.parse_i64(span[i + 1..]) ?? 0)) } }
+    if r.spent() is .Some(to) { s.tell("cut", ["${s.generation}", "$to"]) }
+    if r.next() is .Some(want) {
+        let i = want.to_i64()
+        // A piece that is here but left a small hole won't fill it a second time.
+        if i == s.waiting && r.busy < 0 { i += 1 }
+        if i != r.busy && i.to_u64() < r.names.len() {
+            if r.busy >= 0 { s.tell("drop", []) }
+            r.busy = i
+            s.tell("pull", ["${s.generation}", "$i", "${r.base}${r.names[i.to_u64()]}"])
+        }
+    }
+    s.reel = .Some(r)
+}
+
+/// A piece arrived, or didn't.
+fn State.pulled(mut s: State, generation: u32, piece: i64, good: bool) -> bool {
+    if generation != s.generation { return false }
+    let .Some(old) = s.reel else { return false }
+    let r = old.clone()
+    if piece == r.busy { r.busy = -1 }
+    if good {
+        r.tries = 0
+        s.waiting = piece
+        if piece + 1 == r.names.len().to_i64() { s.tell("end", ["$generation"]) }
+    } else { r.tries += 1 }
+    let lost = r.tries > 4
+    s.reel = .Some(r)
+    if lost { s.step(.Video(.Failed("The server stopped sending this title. It may be busy, or the file may be damaged."))) } else { false }
+}
+
+/// Playback ran dry at a small hole between two pieces: step over it.
+fn State.hop(mut s: State) {
+    if s.reel is .Some(r) { for h in r.held { if h.0 > r.position && h.0 - r.position < 800 { s.tell("seek", ["${h.0 + 20}"]); return } } }
+}
+
+// Drawing -----------------------------------------------------------------------------------------
+
+fn State.draw(mut s: State) needs { Page } {
+    let w = s.app.env.width
+    let h = s.app.env.height
+    s.app.scrolled = s.screen.offset(s.app.scroller()).1 > 24.0
+    let changes = provide { PageText } { s.screen.show(s.app.view(), w, h) }
+    s.app.dirty = false
+    let restore: Vec<u32> = []
+    let focus: u32 = 0
+    for c in changes {
+        match c {
+            .Add { id, parent, at } => {
+                let i = at.to_u64()
+                let n = s.screen.nodes[i]
+                let kind = match n.kind { .Box => "b", .Text => "t", .Image => "p", .Icon => "i", .Field => "f", .Video => "v" }
+                let text = if n.kind is .Icon { icon(n.text) } else { n.text.clone() }
+                let hint = if n.kind is .Field { n.name.clone() } else { n.hint.clone() }
+                let extra = if n.kind is .Field { "${n.entry}\u{1d}${n.hint}" } else { "" }
+                s.out.push("A\u{1f}$id\u{1f}$parent\u{1f}$kind\u{1f}${classes(n)}\u{1f}${frame_css(n)}${look_css(n)}\u{1f}${clean(text)}\u{1f}${clean(hint)}\u{1f}${if n.on { "1" } else { "0" }}\u{1f}$extra\u{1e}")
+                if n.flow is .ScrollX | .ScrollY {
+                    s.out.push("E\u{1f}$id\u{1f}${num(n.content_w)}\u{1f}${num(n.content_h)}\u{1e}")
+                    restore.push(id)
+                }
+                if n.focus && (n.kind is .Field || s.app.env.device is .Tv || s.app.page() is .Player) { focus = id }
+            },
+            .Frame { id, at } => {
+                let n = s.screen.nodes[at.to_u64()]
+                // Light is sized by its box, so it is drawn again with it.
+                if n.style.fill is .Glow { .. } { s.paint(id, at) } else { s.out.push("F\u{1f}$id\u{1f}${frame_css(n)}\u{1e}") }
+            },
+            .Paint { id, at } => s.paint(id, at),
+            .Content { id, at } => {
+                let n = s.screen.nodes[at.to_u64()]
+                s.tell("T", ["$id", if n.kind is .Icon { icon(n.text) } else { n.text.clone() }, if n.kind is .Field { n.name.clone() } else { n.hint.clone() }])
+            },
+            .Extent { id, at } => {
+                let n = s.screen.nodes[at.to_u64()]
+                s.tell("E", ["$id", num(n.content_w), num(n.content_h)])
+            },
+            .Order { id, at } => {
+                let ids: Vec<str> = ["$id"]
+                let k = s.screen.nodes[at.to_u64()].first
+                while k != stage.NONE {
+                    ids.push("${s.screen.nodes[k.to_u64()].id}")
+                    k = s.screen.nodes[k.to_u64()].next
+                }
+                s.tell("O", ids)
+            },
+            .Remove { id } => s.out.push("R\u{1f}$id\u{1e}"),
+        }
+    }
+    for id in restore { if s.screen.find(id) is .Some(i) {
+        let at = s.screen.offset(s.screen.nodes[i].key)
+        if at.0 != 0.0 || at.1 != 0.0 { s.tell("scroll", ["$id", num(at.0), num(at.1), "0"]) }
+    } }
+    if focus != 0 { s.tell("focus", ["$focus"]) }
+    let title = s.app.name_of_page()
+    if title != s.title {
+        s.title = title.clone()
+        s.tell("title", [title])
+    }
+    let cursor = !(s.app.page() is .Player) || !s.app.on() || bleam.app.showing(s.app.playing[0], s.app.env.now)
+    if cursor != s.cursor {
+        s.cursor = cursor
+        s.tell("cursor", [if cursor { "1" } else { "0" }])
+    }
+    s.send()
+}
+
+fn State.paint(mut s: State, id: u32, at: u32) {
+    let n = s.screen.nodes[at.to_u64()]
+    s.tell("P", ["$id", classes(n), "${frame_css(n)}${look_css(n)}", if n.on { "1" } else { "0" }])
+}
+
+// The way in --------------------------------------------------------------------------------------
+
+/// Reads one setting out of `name=value` lines.
+fn setting(all: str, name: str) -> str {
+    for line in all.split("\n") { if line.starts_with(name) && line[name.len()..].starts_with("=") { return line[name.len() + 1..].clone() } }
+    ""
+}
+
+fn words(list: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in list.split(",") { if w != "" { out.push(w.clone()) } }
+    out
+}
+
+fn real(t: str) -> f32 { (std.num.parse_f64(t) ?? 0.0).to_f32() }
+fn whole(t: str, other: i64) -> i64 { std.num.parse_i64(t) ?? other }
+
+/// Starts the app with settings given as `name=value` lines. Answers a handle for the other calls, or 0.
+@export("bleam_start")
+pub fn boot(settings: [u8]) -> u64 needs { Page } {
+    let all = std.text.from_utf8_slice(settings) ?? ""
+    let tv = setting(all, "tv") == "1"
+    let env = bleam.app.Env {
+        device: if tv { .Tv } else { .Web }, name: setting(all, "name"), width: real(setting(all, "width")), height: real(setting(all, "height")),
+        top: real(setting(all, "top")), bottom: real(setting(all, "bottom")), scale: real(setting(all, "scale")), touch: setting(all, "touch") == "1",
+        origin: setting(all, "origin"), path: setting(all, "path"), now: whole(setting(all, "now"), 0),
+        caps: bleam.api.Caps { containers: words(setting(all, "containers")), video: words(setting(all, "video")), audio: words(setting(all, "audio")), hls: setting(all, "hls") == "1", max_height: 0 },
+    }
+    let saved = bleam.app.Saved { server: "", token: setting(all, "token"), quality: whole(setting(all, "quality"), 0), volume: whole(setting(all, "volume"), 100), captions: setting(all, "captions") }
+    let begun = bleam.app.start(env, saved)
+    let s = State { app: begun.0.clone(), screen: stage.Screen.new<bleam.app.Msg>(), out: "", reel: .None, url: "", mime: "", start: 0, generation: 0, waiting: -1, title: "", cursor: true }
+    s.act(begun.1)
+    s.draw()
+    match std.hot.try_box_new<State>(move s) { .Ok(h) => h, .Err(_) => 0u64 }
+}
+
+/// Draws whatever changed.
+@export("bleam_draw")
+pub fn redraw(h: u64) needs { Page } { let _ = std.hot.try_with_box_mut<State, bool>(h, { mut s => { s.draw(); true } }) }
+
+pub const TAP: u32 = 1
+pub const TYPE: u32 = 2
+pub const SUBMIT: u32 = 3
+pub const SLIDE: u32 = 4
+pub const SCROLL: u32 = 5
+pub const KEY: u32 = 6
+pub const REPLY: u32 = 7
+pub const TICK: u32 = 8
+pub const RESIZE: u32 = 9
+pub const WENT: u32 = 10
+pub const MOVED: u32 = 11
+pub const AT: u32 = 12
+pub const STATE: u32 = 13
+pub const FULL: u32 = 14
+pub const PULLED: u32 = 15
+
+/// Something happened in the page. Answers whether it needs drawing again.
+@export("bleam_event")
+pub fn event(h: u64, kind: u32, id: u32, x: f64, y: f64, text: [u8]) -> bool needs { Page } {
+    let words = std.text.from_utf8_slice(text) ?? ""
+    std.hot.try_with_box_mut<State, bool>(h, { mut s => {
+        let again = s.happened(kind, id, x, y, words)
+        s.send()
+        again
+    } }) ?? false
+}
+
+fn State.happened(mut s: State, kind: u32, id: u32, x: f64, y: f64, text: str) -> bool {
+    match kind {
+        TAP => if s.screen.tapped(id) is .Some(m) { return s.step(m) },
+        TYPE => if s.screen.typed(id, text) is .Some(m) { return s.step(m) },
+        SUBMIT => if s.screen.submitted(id) is .Some(m) { return s.step(m) },
+        SLIDE => if s.screen.slid(id, x.to_f32(), y > 0.0) is .Some(m) { return s.step(m) },
+        SCROLL => {
+            if s.screen.scrolled(id, x.to_f32(), y.to_f32()) is .Some(m) { let _ = s.step(m) }
+            return s.app.scrolled != (s.screen.offset(s.app.scroller()).1 > 24.0)
+        },
+        KEY => return s.key(id, text),
+        REPLY => return if id >= REEL { s.playlist(id, x.to_i64(), text) } else { s.step(.Reply { id, status: x.to_i64(), body: text.clone() }) },
+        TICK => return s.step(.Tick(x.to_i64())),
+        RESIZE => return s.step(.Resize { width: x.to_f32(), height: y.to_f32(), top: s.app.env.top, bottom: s.app.env.bottom }),
+        WENT => return s.step(.Went(text.clone())),
+        MOVED => return s.step(.Moved),
+        AT => {
+            s.feed(x.to_i64(), text)
+            return s.step(.Video(.At { position: x.to_i64(), buffered: y.to_i64() }))
+        },
+        STATE => {
+            if text == "waiting" { s.hop() }
+            return s.step(.Video(match text { "playing" => .Playing, "paused" => .Paused, "waiting" => .Waiting, "ended" => .Ended, _ => .Failed(text.clone()) }))
+        },
+        FULL => return s.step(.Video(.Full(x > 0.0))),
+        PULLED => return s.pulled(id, x.to_i64(), y > 0.0),
+        _ => {},
+    }
+    false
+}
+
+fn State.key(mut s: State, focused: u32, name: str) -> bool {
+    let way: Option<stage.Way> = match name { "ArrowLeft" => .Some(.Left), "ArrowRight" => .Some(.Right), "ArrowUp" => .Some(.Up), "ArrowDown" | "Focus" => .Some(.Down), _ => .None }
+    let browsing = s.app.env.device is .Tv && !(s.app.page() is .Player)
+    if way is .Some(w) { if browsing {
+        if s.screen.toward(focused, w, "sheet") is .Some(id) { s.tell("focus", ["$id"]) }
+        return false
+    } }
+    if name == "Focus" { false } else { s.step(.Key(name.clone())) }
+}

@@ -1,0 +1,91 @@
+/// Looks, as the style text a browser reads.
+namespace bleam.web
+
+/// A length with at most two decimals.
+pub fn px(n: f32) -> str { "${num(n)}px" }
+
+pub fn num(n: f32) -> str {
+    let hundredths = (n.abs() * 100.0 + 0.5).to_i64()
+    let sign = if n < 0.0 && hundredths > 0 { "-" } else { "" }
+    let part = hundredths % 100
+    if part == 0 { return "$sign${hundredths / 100}" }
+    if part % 10 == 0 { return "$sign${hundredths / 100}.${part / 10}" }
+    "$sign${hundredths / 100}.${if part < 10 { "0" } else { "" }}$part"
+}
+
+pub fn color(c: stage.Color) -> str { "#${std.text.fmt_hex_u64((((c.argb & 0xff_ffff) << 8) | (c.argb >> 24)).to_u64(), 8)}" }
+
+/// Text, the same for measuring as for showing.
+pub fn type_css(t: stage.Type) -> str {
+    let out = "font:${t.weight} ${px(t.size)}/${num(t.leading)} Archivo,sans-serif;font-stretch:${t.stretch}%;"
+    if t.track != 0.0 { out.push("letter-spacing:${px(t.track * t.size / 1_000.0)};") }
+    if t.tabular { out.push("font-variant-numeric:tabular-nums;") }
+    out
+}
+
+fn align(a: stage.Align) -> str { match a { .Center => "center", .End => "right", _ => "left" } }
+
+/// Where a node is.
+pub fn frame_css<M>(n: stage.Node<M>) -> str {
+    // Tight lines leave the tails of letters outside their box; a little room keeps them from being cut off.
+    let tail = if n.kind is .Text && n.text_type.lines > 0 && n.text_type.leading < 1.25 { n.text_type.size * 0.2 } else { 0.0 }
+    "left:${px(n.x)};top:${px(n.y)};width:${px(n.width)};height:${px(n.height + tail)};"
+}
+
+/// Everything else about how it looks.
+pub fn look_css<M>(n: stage.Node<M>) -> str {
+    let s = n.style
+    let out = ""
+    match s.fill {
+        .None => {},
+        .Flat(c) => out.push("background-color:${color(c)};"),
+        .Fade { angle, from, to } => out.push("--a:${color(from)};--c:${color(to)};background-image:linear-gradient(${num(angle)}deg,var(--a),var(--c));"),
+        .Blend { angle, from, mid, at, to } => out.push("--a:${color(from)};--b:${color(mid)};--c:${color(to)};background-image:linear-gradient(${num(angle)}deg,var(--a),var(--b) ${num(at * 100.0)}%,var(--c));"),
+        .Glow { x, y, reach, from, to } => out.push("--a:${color(from)};--c:${color(to)};background-image:radial-gradient(circle ${px(reach * n.width)} at ${num(x * 100.0)}% ${num(y * 100.0)}%,var(--a),var(--c));"),
+    }
+    if s.radius > 0.0 { out.push("border-radius:${px(s.radius)};") }
+    if s.border > 0.0 { out.push("border:${px(s.border)} solid ${color(s.line)};") }
+    match s.shadow { .None => {}, .Soft => out.push("box-shadow:0 10px 28px -14px #000c;"), .Deep => out.push("box-shadow:0 30px 80px -12px #000d,0 0 0 1px #ffffff12;") }
+    if s.opacity < 1.0 { out.push("opacity:${num(s.opacity)};") }
+    if s.blur > 0.0 { out.push("-webkit-backdrop-filter:blur(${px(s.blur)}) saturate(1.5);backdrop-filter:blur(${px(s.blur)}) saturate(1.5);") }
+    if s.ease > 0 { out.push("transition-duration:${s.ease}ms;") }
+    if s.hover is .Fill(c) { out.push("--h:${color(c)};") }
+    match n.kind {
+        .Text => {
+            out.push(type_css(n.text_type))
+            out.push("color:${color(n.text_type.color)};text-align:${align(n.text_type.align)};")
+            if n.text_type.lines > 1 { out.push("-webkit-line-clamp:${n.text_type.lines};") }
+        },
+        .Icon => out.push("color:${color(n.text_type.color)};"),
+        .Field => {
+            out.push(type_css(n.text_type))
+            out.push("color:${color(n.text_type.color)};padding:0 ${px(s.pad.right)} 0 ${px(s.pad.left)};")
+        },
+        _ => {},
+    }
+    out
+}
+
+/// The classes that give a node its behaviour. `site.css` says what each does.
+pub fn classes<M>(n: stage.Node<M>) -> str {
+    let s = n.style
+    let out = match n.kind {
+        .Text => if n.text_type.lines == 1 { "t t1" } else if n.text_type.lines > 1 { "t tn" } else { "t" },
+        .Icon => if n.text == "spinner" { "i spin" } else { "i" },
+        .Image => "p", .Video => "v", .Field => "f",
+        .Box => match n.flow { .ScrollX => "b sx", .ScrollY => "b sy", _ => "b" },
+    }
+    if s.clip { out.push(" clip") }
+    if s.ghost && n.tap is .None { out.push(" ghost") }
+    if s.ease > 0 { out.push(" ez") }
+    match s.enter { .None => {}, .Fade => out.push(" e-fade"), .Rise => out.push(" e-rise"), .Slide => out.push(" e-slide"), .Grow => out.push(" e-grow") }
+    match s.hover { .None => {}, .Lift => out.push(" lift"), .Glow => out.push(" glow"), .Fill(_) => out.push(" fill") }
+    if n.tap is .Some(_) { out.push(" tap") }
+    if n.slide is .Some(_) { out.push(" slide") }
+    out
+}
+
+test "numbers and colours come out short" {
+    assert num(12.0) == "12" && num(-3.456) == "-3.46" && num(0.5) == "0.5" && num(7.05) == "7.05" && num(-0.001) == "0"
+    assert color(stage.hex(0xdff5a6)) == "#dff5a6ff" && color(stage.hex(1).fade(0.5)) == "#00000180"
+}

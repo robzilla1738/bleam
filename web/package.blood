@@ -1,4 +1,14 @@
 Package {
     name: "bleam.web"
+    entry: "bleam.web"
     caps: []
+    deps: [
+        Dep { name: "bleam.api" },
+        Dep { name: "stage" },
+        Dep { name: "bleam.app" },
+    ]
+    ffi: Ffi {
+        symbols: ["bleam_*"]
+        common: Link { ld_flags: ["--allow-undefined"] }
+    }
 }

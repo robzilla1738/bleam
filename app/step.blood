@@ -1,0 +1,647 @@
+/// The one door in: a message changes the app, and out come the things to do.
+namespace bleam.app
+
+pub fn App.step(mut a: App, msg: Msg) -> Vec<Effect> {
+    let fx: Vec<Effect> = []
+    a.dirty = true
+    match msg {
+        .Reply { id, status, body } => a.reply(mut fx, id, status, body),
+        .Tick(now) => a.tick(mut fx, now),
+        .Resize { width, height, top, bottom } => {
+            a.env.width = width
+            a.env.height = height
+            a.env.top = top
+            a.env.bottom = bottom
+        },
+        .Went(path) => a.went(mut fx, path),
+        .Back => { let _ = a.back(mut fx) },
+        .Key(k) => a.key(mut fx, k),
+        .Moved => a.wake(),
+        .Video(v) => a.video(mut fx, v),
+
+        .Type(b, text) => {
+            a.put(b, text)
+            if b == .Query { a.search(mut fx) }
+        },
+        .Kind(k) => a.forms.kind = k.clone(),
+        .Pick(id) => if a.forms.picked.contains(id) { a.forms.picked.retain({ p => p != id }) } else { a.forms.picked.push(id) },
+        .Days(n) => a.forms.days = n,
+        .Plays(n) => a.forms.plays = n,
+        .Download(on) => a.forms.download = on,
+        .Height(n) => a.forms.height = n,
+        .AddPath(p) => {
+            if !a.forms.paths.contains(p) { a.forms.paths.push(p.clone()) }
+            if a.forms.library_name == "" { a.forms.library_name = p[(p.rfind("/") ?? 0) + 1..].clone() }
+        },
+        .DropPath(p) => a.forms.paths.retain({ x => x != p }),
+        .Submit => a.submit(mut fx),
+
+        .Go(p) => a.go(mut fx, p.clone()),
+        .Tab(p) => {
+            if a.page() == p { fx.push(.Top(path_of(p))) } else {
+                a.pages = if p is .Home { [] } else { [.Home] }
+                a.go(mut fx, p.clone())
+            }
+        },
+        .Open(s) => a.open(mut fx, s.clone()),
+        .Close => {
+            a.sheet = .None
+            if a.on() { a.playing[0].menu = .None }
+        },
+        .Sure(s) => a.sure(mut fx, s),
+        .Hero(i) => { a.hero = i; a.hero_since = a.env.now },
+        .SetSort(id, sort) => {
+            if a.grid(id) is .Some(i) { a.grids[i].sort = sort.clone(); a.grids[i].items = [] }
+            a.fill_grid(mut fx, id, true)
+        },
+        .SetGenre(id, genre) => {
+            if a.grid(id) is .Some(i) { a.grids[i].genre = genre.clone(); a.grids[i].items = [] }
+            a.fill_grid(mut fx, id, true)
+        },
+        .SetUnwatched(id, on) => {
+            if a.grid(id) is .Some(i) { a.grids[i].unwatched = on; a.grids[i].items = [] }
+            a.fill_grid(mut fx, id, true)
+        },
+        .More(id) => a.fill_grid(mut fx, id, false),
+        // A season replaces the show in place: they are one page to the viewer.
+        .Season(id) => {
+            if a.page() is .Title(_) { a.drop_page() }
+            a.pages.push(.Title(id))
+            fx.push(.Path { path: "/title/$id", push: false })
+            a.visit(mut fx, .Title(id))
+        },
+        .Retry => {
+            a.home = if a.home is .Failed(_) { .Waiting } else { a.home.clone() }
+            let p = a.page()
+            if p is .Start { a.ask(mut fx, .Info, "GET", "/api/info", "") } else { a.visit(mut fx, p) }
+        },
+        .Forget => {
+            a.saved.server = ""
+            fx.push(.Save { key: "server", value: "" })
+            a.saved.token = ""
+            fx.push(.Save { key: "token", value: "" })
+            a.me = .None
+            a.info = .None
+            a.pages = [.Connect]
+        },
+
+        .Play(id) => a.request_play(mut fx, id, -1, ""),
+        .PlayFrom(id) => {
+            a.resume = 0
+            a.request_play(mut fx, id, -1, "")
+        },
+        .PlayShared(token, id) => a.request_play(mut fx, id, -1, token),
+        .Watched(id, on) => {
+            a.sheet = .None
+            a.ask(mut fx, .Marked(id), "POST", "/api/items/$id/watched", std.json.encode(bleam.api.Flag { on }))
+        },
+        .Keep(id, on) => {
+            for d in mut a.titles { if d.card.id == id { d.in_list = on } }
+            a.say(if on { "Added to your list" } else { "Removed from your list" }, false)
+            a.ask(mut fx, .Listed(id), "POST", "/api/items/$id/list", std.json.encode(bleam.api.Flag { on }))
+        },
+        .Refresh(id) => {
+            a.sheet = .None
+            a.ask(mut fx, .Refreshed, "POST", "/api/items/$id/refresh", "")
+        },
+        .Fetch(id) => a.ask(mut fx, .Download, "POST", "/api/items/$id/download", ""),
+        .Scan(id) => a.ask(mut fx, .Gone, "POST", "/api/libraries/$id/scan", ""),
+        .Look(path) => {
+            let q = ""
+            std.url.encode_component(mut q, path)
+            a.ask(mut fx, .Folders, "GET", "/api/folders?path=$q", "")
+        },
+        .Nudge(key, by) => {
+            fx.push(.Nudge { key: key.clone(), by })
+            a.dirty = false
+        },
+        .CopyText(t) => {
+            fx.push(.Copy(t.clone()))
+            a.say("Copied", false)
+        },
+        .SendLink(url) => fx.push(.Share { title: "Bleam", url: url.clone() }),
+        .Quality(n) => {
+            a.saved.quality = n
+            fx.push(.Save { key: "quality", value: "$n" })
+            // Changing it while watching picks up where the picture is.
+            if a.on() {
+                let item = a.playing[0].info.item.id
+                let audio = a.playing[0].info.audio
+                let shared = a.playing[0].shared.clone()
+                a.resume = a.playing[0].position
+                a.playing[0].menu = .None
+                a.playing[0].phase = .Loading
+                a.report(mut fx, "stopped")
+                a.request_play(mut fx, item, audio, shared)
+            }
+        },
+
+        .Toggle => a.toggle(mut fx),
+        .Skip(by) => a.skip(mut fx, by),
+        .Seek(to) => a.seek(mut fx, to),
+        .Slide(at, done) => if a.on() {
+            let to = (at.to_f64() * a.playing[0].info.duration.to_f64()).to_i64()
+            if done {
+                a.playing[0].drag = -1
+                a.seek(mut fx, to)
+            } else { a.playing[0].drag = to }
+            a.wake()
+        },
+        .SetVolume(at, done) => {
+            a.saved.volume = (at.clamp(0.0, 1.0) * 100.0 + 0.5).to_i64()
+            if a.on() { a.playing[0].muted = false }
+            fx.push(.Volume(a.saved.volume))
+            if done { fx.push(.Save { key: "volume", value: "${a.saved.volume}" }) }
+            a.wake()
+        },
+        .Mute => {
+            let to = a.saved.volume
+            if a.on() { a.playing[0].muted = !a.playing[0].muted; if a.playing[0].muted { to = 0 } }
+            fx.push(.Volume(to))
+            a.wake()
+        },
+        .Pull(m) => {
+            if a.on() { a.playing[0].menu = if a.playing[0].menu == m { .None } else { m } }
+            a.wake()
+        },
+        .Captions(i) => a.set_captions(mut fx, i),
+        .Audio(i) => if a.on() {
+            let item = a.playing[0].info.item.id
+            let shared = a.playing[0].shared.clone()
+            a.resume = a.playing[0].position
+            a.playing[0].menu = .None
+            a.playing[0].phase = .Loading
+            a.report(mut fx, "stopped")
+            a.request_play(mut fx, item, i, shared)
+        },
+        .Next => a.play_next(mut fx),
+        .Stay => if a.on() { a.playing[0].stay = true },
+        .Full => if a.on() { fx.push(.FullScreen(!a.playing[0].full)) },
+        .Leave => a.leave(mut fx),
+    }
+    fx
+}
+
+// Answers -----------------------------------------------------------------------------------------
+
+priv fn read<T: std.Json>(body: str) -> Option<T> {
+    let got: Option<T> = try std.json.decode<T>(body)
+    got
+}
+
+fn App.reply(mut a: App, mut fx: Vec<Effect>, id: u32, status: i64, body: str) {
+    let .Some(i) = a.requests.find_index({ r => r.id == id }) else { return }
+    let want = a.requests[i].want.clone()
+    a.requests.retain({ r => r.id != id })
+    // The answer to a report never shows anywhere, so it isn't worth drawing the page again.
+    if want is .Report { a.dirty = false }
+    if status < 200 || status >= 300 {
+        a.failed(mut fx, want, status, body)
+        return
+    }
+    let good = a.answered(mut fx, want, body)
+    if !good { a.failed(mut fx, want, 0, "") }
+}
+
+/// Uses an answer; `false` when it can't be read.
+fn App.answered(mut a: App, mut fx: Vec<Effect>, want: Want, body: str) -> bool {
+    match want {
+        .Info => {
+            let .Some(i) = read<bleam.api.ServerInfo>(body) else { return false }
+            a.info = .Some(i.clone())
+            a.forms = Forms {}
+            if a.env.origin == "" { fx.push(.Save { key: "server", value: a.saved.server.clone() }) }
+            let to = page_of(a.env.path)
+            if to is .Shared(_) | .Join(_) {
+                a.pages = [to.clone()]
+                a.visit(mut fx, to)
+            } else if a.saved.token != "" { a.ask(mut fx, .Me, "GET", "/api/me", "") } else { a.gate(mut fx) }
+        },
+        .Me => {
+            let .Some(u) = read<bleam.api.User>(body) else { return false }
+            a.me = .Some(u)
+            a.enter(mut fx)
+        },
+        .SignedIn => {
+            let .Some(s) = read<bleam.api.Session>(body) else { return false }
+            a.signed_in(mut fx, s)
+        },
+        .Welcome(_) => {
+            let .Some(w) = read<bleam.api.Welcome>(body) else { return false }
+            a.welcome = .Ready(w)
+        },
+        .PairStart => {
+            let .Some(l) = read<bleam.api.Link>(body) else { return false }
+            a.pair = .Some(l)
+        },
+        .PairCheck => {
+            let .Some(s) = read<bleam.api.LinkState>(body) else { return false }
+            if s.session is .Some(session) {
+                a.pair = .None
+                a.signed_in(mut fx, session)
+            }
+        },
+        .Home => {
+            let .Some(h) = read<bleam.api.Home>(body) else { return false }
+            let n = if h.shelves.len() > 0 { h.shelves[0].items.len() } else { 0 }
+            if a.hero >= n { a.hero = 0 }
+            a.home = .Ready(h)
+        },
+        .Libraries => {
+            let .Some(l) = read<bleam.api.Libraries>(body) else { return false }
+            a.libraries = l.libraries
+        },
+        .Grid(id) => {
+            let .Some(p) = read<bleam.api.Page>(body) else { return false }
+            if a.grid(id) is .Some(i) {
+                // A first page replaces what is there; later ones are added to it.
+                if a.grids[i].total < 0 { a.grids[i].items = [] }
+                a.grids[i].total = p.total
+                a.grids[i].genres = p.genres.clone()
+                a.grids[i].busy = false
+                for c in p.items { a.grids[i].items.push(c.clone()) }
+            }
+        },
+        .Title(_) | .Marked(_) | .Edited(_) => {
+            let .Some(d) = read<bleam.api.Detail>(body) else { return false }
+            a.store_title(d)
+            if want is .Edited(_) {
+                a.done("Saved")
+            } else if want is .Marked(_) { a.ask(mut fx, .Home, "GET", "/api/home", "") }
+        },
+        .Search(q) => {
+            let .Some(r) = read<bleam.api.Results>(body) else { return false }
+            // Answers can arrive out of order; only the one for what is typed now counts.
+            if q == a.forms.query.trim() { a.results = .Ready(r) }
+        },
+        .List => {
+            let .Some(p) = read<bleam.api.Page>(body) else { return false }
+            a.list = .Ready(p)
+        },
+        .Play | .PlayShared(_) => {
+            let .Some(p) = read<bleam.api.PlayInfo>(body) else { return false }
+            // The viewer may have gone back while the server was thinking.
+            if a.opening { a.begin(mut fx, p, match want { .PlayShared(t) => t.clone(), _ => "" }) }
+        },
+        .Cues(i) => if a.on() { if a.playing[0].captions == i { a.playing[0].cues = cues(body) } },
+        .Refreshed => {
+            a.say("Looking for new details", false)
+            a.ask(mut fx, .Libraries, "GET", "/api/libraries", "")
+        },
+        .Shares => {
+            let .Some(s) = read<bleam.api.Shares>(body) else { return false }
+            a.shares = s.shares
+        },
+        .ShareMade => {
+            let .Some(s) = read<bleam.api.Shares>(body) else { return false }
+            a.shares = s.shares.clone()
+            a.forms.busy = false
+            if s.shares.len() > 0 {
+                let x = s.shares[0]
+                a.sheet = .Made { url: "${a.base()}/s/${x.token}", about: "Anyone with this link can watch ${x.item.title}. It ends ${until(x.expires_at, a.env.now)}." }
+            }
+        },
+        .Invites => {
+            let .Some(i) = read<bleam.api.Invites>(body) else { return false }
+            a.invites = i.invites
+        },
+        .InviteMade => {
+            let .Some(i) = read<bleam.api.Invites>(body) else { return false }
+            a.invites = i.invites.clone()
+            a.forms.busy = false
+            if i.invites.len() > 0 {
+                let x = i.invites[0]
+                a.sheet = .Made { url: "${a.base()}/join/${x.code}", about: "Whoever opens this link first can make an account. It works once, and ends ${until(x.expires_at, a.env.now)}." }
+            }
+        },
+        .Shared(_) => {
+            let .Some(s) = read<bleam.api.Shared>(body) else { return false }
+            a.shared = .Ready(s)
+        },
+        .People => {
+            let .Some(p) = read<bleam.api.People>(body) else { return false }
+            a.people = p.people
+        },
+        .PersonSaved => {
+            a.done("Saved")
+            a.ask(mut fx, .People, "GET", "/api/people", "")
+        },
+        .PasswordReset => a.done("Password changed"),
+        .Activity => {
+            let .Some(x) = read<bleam.api.Activity>(body) else { return false }
+            a.activity = .Some(x)
+        },
+        .Settings | .SettingsSaved => {
+            let .Some(s) = read<bleam.api.Settings>(body) else { return false }
+            a.forms.server_name = s.server_name.clone()
+            a.forms.public_url = s.public_url.clone()
+            a.forms.height = s.transcode_height
+            a.forms.tmdb_key = ""
+            if a.info is .Some(i) { a.info = .Some(bleam.api.ServerInfo { name: s.server_name.clone(), address: s.public_url.clone(), ..i.clone() }) }
+            a.settings = .Some(s)
+            if want is .SettingsSaved { a.done("Saved") }
+        },
+        .Folders => {
+            let .Some(f) = read<bleam.api.Folder>(body) else { return false }
+            a.folder = .Some(f)
+        },
+        .LibrarySaved => {
+            let .Some(l) = read<bleam.api.Libraries>(body) else { return false }
+            a.libraries = l.libraries
+            a.done("Looking for titles")
+        },
+        .Devices => {
+            let .Some(d) = read<bleam.api.Devices>(body) else { return false }
+            a.devices = d.devices
+        },
+        .PasswordChanged => {
+            a.forms = Forms {}
+            a.say("Password changed. Your other devices were signed out.", false)
+            a.ask(mut fx, .Devices, "GET", "/api/devices", "")
+        },
+        .Approved => {
+            let .Some(d) = read<bleam.api.LinkDraft>(body) else { return false }
+            a.forms = Forms {}
+            a.say("${d.device} is signed in", false)
+        },
+        .Download => {
+            let .Some(x) = read<bleam.api.Address>(body) else { return false }
+            fx.push(.Download("${a.saved.server}${x.url}"))
+        },
+        .Gone => {
+            let p = a.page()
+            a.visit(mut fx, p)
+        },
+        .Listed(_) => a.ask(mut fx, .List, "GET", "/api/list", ""),
+        .Report => {},
+    }
+    true
+}
+
+/// A form went through: close its panel and say so.
+fn App.done(mut a: App, text: str) {
+    a.forms.busy = false
+    a.forms.error = ""
+    a.sheet = .None
+    a.say(text, false)
+}
+
+fn App.signed_in(mut a: App, mut fx: Vec<Effect>, s: bleam.api.Session) {
+    a.saved.token = s.token.clone()
+    a.me = .Some(s.user.clone())
+    a.info = .Some(s.server.clone())
+    a.forms = Forms {}
+    a.welcome = .Waiting
+    fx.push(.Save { key: "token", value: s.token.clone() })
+    a.enter(mut fx)
+}
+
+fn App.failed(mut a: App, mut fx: Vec<Effect>, want: Want, status: i64, body: str) {
+    let name = match a.info { .Some(i) => i.name.clone(), .None => "the server" }
+    let why = if status == 0 { "Can't reach $name. Check that it's running and that you're on the right network." }
+        else { match read<bleam.api.Fault>(body) { .Some(f) => f.error.clone(), .None => "The server answered with an error ($status)." } }
+    if status == 401 && !(want is .SignedIn | .Report) {
+        a.forget(mut fx)
+        return
+    }
+    match want {
+        .Info => {
+            a.forms.busy = false
+            a.forms.error = if status == 0 { "Nothing answered at ${a.saved.server}. Check the address, and that the server is running." } else { "There's no Bleam server at ${a.saved.server}." }
+            if a.env.origin == "" { a.pages = [.Connect]; if a.forms.address == "" { a.forms.address = a.saved.server.clone() } }
+        },
+        .Home => if !(a.home is .Ready(_)) { a.home = .Failed(why) },
+        .Grid(id) => if a.grid(id) is .Some(i) { a.grids[i].busy = false; a.grids[i].error = why },
+        .Title(_) => a.title_error = why,
+        .Search(_) => a.results = .Failed(why),
+        .List => a.list = .Failed(why),
+        .Shared(_) => a.shared = .Failed(why),
+        .Welcome(_) => a.welcome = .Failed(why),
+        .Play | .PlayShared(_) => {
+            a.opening = false
+            a.resume = -1
+            if a.on() { a.playing[0].phase = .Broken; a.playing[0].error = why } else { a.say(why, true) }
+        },
+        // The code ran out: show a new one.
+        .PairCheck => if status == 404 { a.pair = .None; a.visit(mut fx, .Pair) },
+        .Me => a.home = .Failed(why),
+        .Report | .Cues(_) | .Activity => {},
+        _ => if a.forms.busy {
+            a.forms.busy = false
+            a.forms.error = why
+        } else { a.say(why, true) },
+    }
+}
+
+// Time and keys -----------------------------------------------------------------------------------
+
+/// Called about once a second.
+fn App.tick(mut a: App, mut fx: Vec<Effect>, now: i64) {
+    let before = a.env.now
+    a.env.now = now
+    a.dirty = false
+    if a.toast is .Some(t) { if now >= t.until { a.toast = .None; a.dirty = true } }
+    let beat = now / 3_000 != before / 3_000
+    let page = a.page()
+    match page {
+        .Home => {
+            let n = match a.home { .Ready(h) => if h.shelves.len() > 0 && h.shelves[0].id == "hero" { h.shelves[0].items.len() } else { 0u64 }, _ => 0u64 }
+            if n > 1 && now - a.hero_since > 11_000 && a.sheet == .None && a.env.device != .Tv {
+                a.hero = (a.hero + 1) % n
+                a.hero_since = now
+                a.dirty = true
+            }
+        },
+        .Pair => if a.pair is .Some(l) { if beat && !a.waiting_for(.PairCheck) { a.ask(mut fx, .PairCheck, "GET", "/api/link/${l.code}?secret=${l.secret}", "") } },
+        .Server(t) => if t == .Activity && beat && !a.waiting_for(.Activity) { a.ask(mut fx, .Activity, "GET", "/api/activity", "") },
+        _ => {},
+    }
+    // While a library fills, keep showing what arrives.
+    let scanning = false
+    for l in a.libraries { if l.scanning { scanning = true } }
+    if scanning && beat && !a.waiting_for(.Libraries) && !(page is .Player) {
+        a.ask(mut fx, .Libraries, "GET", "/api/libraries", "")
+        if page is .Home { a.ask(mut fx, .Home, "GET", "/api/home", "") }
+    }
+    if a.on() {
+        let hide = a.playing[0].shown_until > before && a.playing[0].shown_until <= now
+        if hide { a.dirty = true }
+        let due = a.playing[0].phase == .Playing && now - a.playing[0].reported >= 10_000
+        let paused = a.playing[0].phase == .Paused && now - a.playing[0].reported >= 60_000
+        if due { a.report(mut fx, "playing") } else if paused { a.report(mut fx, "paused") }
+    }
+}
+
+fn App.search(mut a: App, mut fx: Vec<Effect>) {
+    let q = a.forms.query.trim()
+    if q == "" {
+        a.results = .Waiting
+        return
+    }
+    let coded = ""
+    std.url.encode_component(mut coded, q)
+    a.ask(mut fx, .Search(q), "GET", "/api/search?q=$coded", "")
+}
+
+/// The browser moved through its history.
+fn App.went(mut a: App, mut fx: Vec<Effect>, path: str) {
+    let to = page_of(path)
+    if a.me is .None && !(to is .Shared(_) | .Join(_)) { return }
+    if a.page() is .Player { a.leave(mut fx) }
+    a.sheet = .None
+    if a.page() == to { return }
+    let n = a.pages.len()
+    if n > 1 && a.pages[n - 2] == to { a.drop_page() } else { a.pages.push(to.clone()) }
+    a.visit(mut fx, to)
+}
+
+fn App.sure(mut a: App, mut fx: Vec<Effect>, s: Sure) {
+    a.sheet = .None
+    match s {
+        .DropLibrary(id) => a.ask(mut fx, .Gone, "DELETE", "/api/libraries/$id", ""),
+        .DropPerson(id) => a.ask(mut fx, .Gone, "DELETE", "/api/people/$id", ""),
+        .DropDevice(id) => a.ask(mut fx, .Gone, "DELETE", "/api/devices/$id", ""),
+        .DropShare(t) => a.ask(mut fx, .Shares, "DELETE", "/api/shares/$t", ""),
+        .DropInvite(c) => a.ask(mut fx, .Invites, "DELETE", "/api/invites/$c", ""),
+        .StopPlay(id) => a.ask(mut fx, .Gone, "DELETE", "/api/activity/$id", ""),
+        .SignOut => {
+            a.ask(mut fx, .Report, "POST", "/api/sign-out", "")
+            a.forget(mut fx)
+        },
+    }
+}
+
+fn App.key(mut a: App, mut fx: Vec<Effect>, k: str) {
+    if a.page() is .Player && a.on() {
+        match k {
+            " " | "k" | "Enter" => a.toggle(mut fx),
+            "ArrowLeft" | "j" => a.skip(mut fx, -10_000),
+            "ArrowRight" | "l" => a.skip(mut fx, 10_000),
+            "ArrowUp" => a.louder(mut fx, 5),
+            "ArrowDown" => a.louder(mut fx, -5),
+            "m" => { let to = a.saved.volume; if a.on() { a.playing[0].muted = !a.playing[0].muted; if a.playing[0].muted { to = 0 } }; fx.push(.Volume(to)); a.wake() },
+            "f" => if a.on() { fx.push(.FullScreen(!a.playing[0].full)) },
+            "c" => {
+                let on = if a.on() { a.playing[0].captions >= 0 } else { false }
+                let first = if a.on() { if a.playing[0].info.subtitles.len() > 0 { a.playing[0].info.subtitles[0].index } else { -1 } } else { -1 }
+                a.set_captions(mut fx, if on { -1 } else { first })
+            },
+            "n" => a.play_next(mut fx),
+            "Escape" | "Backspace" => { let _ = a.back(mut fx) },
+            _ => a.dirty = false,
+        }
+        return
+    }
+    match k {
+        "Escape" => if a.sheet != .None { a.sheet = .None } else if a.env.device is .Tv { let _ = a.back(mut fx) },
+        "/" => if a.me is .Some(_) { a.go(mut fx, .Search) },
+        _ => a.dirty = false,
+    }
+}
+
+// The player --------------------------------------------------------------------------------------
+
+/// Shows the controls again for a while.
+fn App.wake(mut a: App) {
+    let now = a.env.now
+    if a.on() {
+        a.dirty = a.playing[0].shown_until <= now || a.playing[0].drag >= 0
+        a.playing[0].shown_until = now + LINGER
+    }
+}
+
+/// Whether the controls show now.
+pub fn showing(p: Playing, now: i64) -> bool { p.shown_until > now || p.phase != .Playing || p.menu != .None || p.drag >= 0 }
+
+fn App.toggle(mut a: App, mut fx: Vec<Effect>) {
+    if a.on() { fx.push(if a.playing[0].phase is .Playing | .Waiting { Effect.Hold } else { Effect.Run }) }
+    a.wake()
+    a.dirty = true
+}
+
+fn App.skip(mut a: App, mut fx: Vec<Effect>, by: i64) {
+    let to: i64 = if a.on() { a.playing[0].position + by } else { return }
+    a.seek(mut fx, to)
+}
+
+fn App.seek(mut a: App, mut fx: Vec<Effect>, to: i64) {
+    if a.on() {
+        let end = a.playing[0].info.duration - 1_000
+        let at = if to < 0 { 0 } else if to > end && end > 0 { end } else { to }
+        a.playing[0].position = at
+        a.playing[0].stay = false
+        fx.push(.SeekTo(at))
+    }
+    a.wake()
+    a.dirty = true
+}
+
+fn App.louder(mut a: App, mut fx: Vec<Effect>, by: i64) {
+    let v = a.saved.volume + by
+    a.saved.volume = if v < 0 { 0 } else if v > 100 { 100 } else { v }
+    if a.on() { a.playing[0].muted = false }
+    fx.push(.Volume(a.saved.volume))
+    fx.push(.Save { key: "volume", value: "${a.saved.volume}" })
+    a.wake()
+    a.dirty = true
+}
+
+fn App.set_captions(mut a: App, mut fx: Vec<Effect>, index: i64) {
+    let language = ""
+    if a.on() {
+        a.playing[0].captions = index
+        a.playing[0].cues = []
+        a.playing[0].menu = .None
+        for s in a.playing[0].info.subtitles { if s.index == index { language = s.language.clone() } }
+    }
+    a.saved.captions = language.clone()
+    fx.push(.Save { key: "captions", value: language })
+    if index >= 0 { a.fetch_cues(mut fx, index) }
+}
+
+/// The caption for this moment, or empty.
+pub fn caption(p: Playing) -> str {
+    let out = ""
+    for c in p.cues { if p.position >= c.from && p.position < c.to { if out != "" { out.push("\n") }; out.push(c.text) } }
+    out
+}
+
+fn App.video(mut a: App, mut fx: Vec<Effect>, v: Video) {
+    let now = a.env.now
+    let ended = false
+    let closed = false
+    let tell = ""
+    if a.on() {
+        match v {
+            .At { position, buffered } => {
+                // Most of these change nothing anyone can see: draw only for a new second, caption or offer.
+                let words = caption(a.playing[0])
+                let offers = (skippable(a.playing[0]) is .Some(_), next_due(a.playing[0]))
+                let second = a.playing[0].position / 1_000
+                a.playing[0].position = position
+                a.playing[0].buffered = buffered
+                a.dirty = (second != position / 1_000 && showing(a.playing[0], now)) || words != caption(a.playing[0]) || offers != (skippable(a.playing[0]) is .Some(_), next_due(a.playing[0]))
+            },
+            .Playing => {
+                if a.playing[0].phase != .Playing { tell = "playing" }
+                a.playing[0].phase = .Playing
+                a.playing[0].shown_until = now + LINGER
+            },
+            .Paused => {
+                if a.playing[0].phase == .Playing { tell = "paused" }
+                if a.playing[0].phase != .Ended && a.playing[0].phase != .Broken { a.playing[0].phase = .Paused }
+            },
+            .Waiting => if a.playing[0].phase == .Playing { a.playing[0].phase = .Waiting },
+            .Ended => { a.playing[0].phase = .Ended; a.playing[0].position = a.playing[0].info.duration; ended = true },
+            .Failed(why) => { a.playing[0].phase = .Broken; a.playing[0].error = why.clone() },
+            .Full(on) => a.playing[0].full = on,
+            .Closed => closed = true,
+        }
+    }
+    if tell != "" { a.report(mut fx, tell) }
+    if ended {
+        let stay = if a.on() { a.playing[0].stay } else { true }
+        if stay { a.leave(mut fx) } else { a.play_next(mut fx) }
+    }
+    if closed { a.leave(mut fx) }
+}

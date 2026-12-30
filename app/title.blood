@@ -1,0 +1,213 @@
+/// One title's page, for people with an account and for guests with a link.
+namespace bleam.app
+
+/// What the main button plays: this title, or the next episode to watch.
+pub fn playable(d: bleam.api.Detail) -> Option<bleam.api.Card> {
+    if d.card.kind == "movie" || d.card.kind == "video" || d.card.kind == "episode" { return .Some(d.card.clone()) }
+    if d.next is .Some(n) { return .Some(n.clone()) }
+    for e in d.episodes { if !e.watched { return .Some(e.clone()) } }
+    if d.episodes.len() > 0 { return .Some(d.episodes[0].clone()) }
+    .None
+}
+
+pub fn title(mut v: stage.Ui<Msg>, a: App, l: Look, id: i64) {
+    v.scroll("/title/$id", stage.Style { w: .Full, h: .Full }, .None) { mut v =>
+        match a.title(id) {
+            .Some(d) => detail(mut v, a, l, d, ""),
+            .None => if a.title_error != "" {
+                v.gap(l.head())
+                blank(mut v, l, "warning", "This title didn't open", a.title_error, .Some(("Try again", Msg.Retry)))
+            } else { pending(mut v, l) },
+        }
+    }
+}
+
+/// A title's page. `token` names the share link it was opened through, if any.
+pub fn detail(mut v: stage.Ui<Msg>, a: App, l: Look, d: bleam.api.Detail, token: str) {
+    let c = d.card
+    let phone = l.form is .Phone
+    let tall: f32 = match l.form { .Phone => l.w * 0.98, .Tv => 700.0, .Wide => (l.w * 0.42).min(l.h * 0.74).max(440.0) }
+    v.keyed("top")
+    v.stack(stage.Style { h: .Px(tall), clip: true }) { mut v =>
+        backdrop(mut v, a, l, c, tall)
+        v.col(stage.Style { pin: .Some(stage.Pin { left: .Some(l.gutter), right: .Some(l.gutter), bottom: .Some(0.0) }), gap: 14.0 * l.k, align: .Start, enter: .Rise }) { mut v =>
+            if c.kind == "season" || c.kind == "episode" {
+                v.tap(stage.Tap { send: .Go(.Title(c.show)), label: c.show_title.clone() }, stage.Style { gap: 6.0 * l.k, align: .Center, hover: .Glow }) { mut v =>
+                    v.icon("chevron-left", 14.0 * l.k, l.tint)
+                    v.text(c.show_title, one_line(tinted(l.strong(), l.tint)))
+                }
+            }
+            v.text(c.title, stage.Type { lines: 3, ..l.display(match l.form { .Phone => 36.0, .Tv => 60.0, .Wide => (l.w * 0.052).clamp(44.0, 84.0) }) }, stage.Style { max_w: 980.0 * l.k })
+            facts(mut v, l, c, .Some(d.clone()))
+        }
+    }
+    v.gap(18.0 * l.k)
+    v.col(stage.Style { pad: stage.sides(l.gutter, 0.0), gap: 22.0 * l.k }) { mut v =>
+        actions(mut v, a, l, d, token)
+        if d.tagline != "" || d.overview != "" {
+            v.col(stage.Style { gap: 8.0 * l.k, max_w: 720.0 * l.k }) { mut v =>
+                if d.tagline != "" { v.text(d.tagline, stage.Type { size: 17.0 * l.k, weight: 650, stretch: 112, leading: 1.35, color: l.ink }) }
+                if d.overview != "" { v.text(d.overview, stage.Type { size: 16.0 * l.k, leading: 1.55, color: l.ink.fade(0.80) }) }
+            }
+        }
+        if d.genres.len() > 0 && token == "" {
+            v.row(stage.Style { gap: 8.0 * l.k, wrap: true }) { mut v =>
+                for g in d.genres { if l.form is .Tv { fact(mut v, l, g) } else { choice(mut v, l, g, false, .SetGenre(c.library, g.clone())) } }
+            }
+        }
+    }
+    v.gap(36.0 * l.k)
+    v.col(stage.Style { gap: 40.0 * l.k }) { mut v =>
+        if d.seasons.len() > 1 || d.episodes.len() > 0 { episodes(mut v, a, l, d, token) }
+        if d.cast.len() > 0 || d.crew.len() > 0 { credit_roll(mut v, l, d) }
+        if d.similar.len() > 0 && token == "" { shelf(mut v, a, l, bleam.api.Shelf { id: "similar", title: "More like this", style: "poster", items: d.similar.clone() }, .None) }
+        if d.files.len() > 0 && token == "" && l.form != .Tv { file_facts(mut v, l, d) }
+    }
+    v.gap(l.foot() + (if phone { 0.0f32 } else { 20.0f32 }))
+}
+
+/// Play, and what else can be done with a title.
+priv fn actions(mut v: stage.Ui<Msg>, a: App, l: Look, d: bleam.api.Detail, token: str) {
+    let c = d.card
+    let phone = l.form is .Phone
+    let play = playable(d)
+    v.row(stage.Style { gap: 10.0 * l.k, align: .Center, wrap: true }) { mut v =>
+        if play is .Some(p) {
+            let label = if token != "" { "Play" } else if p.id != c.id { if p.position > 0 { "Resume ${place(p)}" } else { "Play ${place(p)}" } } else if p.position > 0 { "Resume" } else { "Play" }
+            let send: Msg = if token != "" { .PlayShared(token.clone(), p.id) } else { .Play(p.id) }
+            button(mut v, l, .Bright, if a.opening { "spinner" } else { "play" }, label, send, true)
+            if p.position > 0 && token == "" { round(mut v, l, "restart", "Play from the beginning", .PlayFrom(p.id)) }
+        }
+        if token == "" {
+            round(mut v, l, if d.in_list { "check" } else { "plus" }, if d.in_list { "Remove from my list" } else { "Add to my list" }, .Keep(c.id, !d.in_list), d.in_list)
+            round(mut v, l, "seen", if c.watched { "Mark as not watched" } else { "Mark as watched" }, .Watched(c.id, !c.watched), c.watched)
+            if a.owner() && l.form != .Tv { round(mut v, l, "share", "Share with a link", .Open(.Share(c.id))) }
+            if l.form != .Tv && (a.owner() || (match a.me { .Some(u) => u.can_download, .None => false })) { round(mut v, l, "more", "More", .Open(.More(c.id))) }
+        }
+        if play is .Some(p) { if p.position > 0 && p.duration > 0 && !phone && token == "" {
+            v.gap(6.0)
+            v.col(stage.Style { w: .Px(150.0 * l.k), gap: 7.0 * l.k }) { mut v =>
+                v.text("${length(p.duration - p.position)} left", one_line(l.small()))
+                bar(mut v, l, p.position.to_f32() / p.duration.to_f32(), l.tint)
+            }
+        } }
+    }
+}
+
+/// The seasons of a show and the episodes of the one in view.
+priv fn episodes(mut v: stage.Ui<Msg>, a: App, l: Look, d: bleam.api.Detail, token: str) {
+    let c = d.card
+    let phone = l.form is .Phone
+    v.col(stage.Style { gap: 16.0 * l.k }) { mut v =>
+        if d.seasons.len() > 1 && token == "" {
+            v.shelf("seasons", stage.Style { pad: stage.sides(l.gutter, 0.0), gap: 8.0 * l.k, align: .Center }) { mut v =>
+                for s in d.seasons {
+                    let on = s.id == c.id || (c.kind == "show" && d.episodes.len() > 0 && d.episodes[0].season == s.season)
+                    choice(mut v, l, s.title, on, .Season(s.id))
+                }
+            }
+        } else {
+            v.row(stage.Style { pad: stage.sides(l.gutter, 0.0) }) { mut v => v.text("Episodes", l.heading()) }
+        }
+        if l.form is .Tv {
+            v.shelf("episodes", stage.Style { pad: stage.sides(l.gutter, 6.0), gap: l.gap, align: .Start }) { mut v => for e in d.episodes { wide_tile(mut v, a, l, e, l.wide, true) } }
+            return
+        }
+        v.col(stage.Style { pad: stage.sides(l.gutter - 12.0, 0.0), gap: 4.0 }) { mut v =>
+            for e in d.episodes {
+                v.keyed("e${e.id}")
+                let send: Msg = if token != "" { .PlayShared(token.clone(), e.id) } else { .Play(e.id) }
+                v.tap(stage.Tap { send, label: "Play ${e.title}" }, stage.Style { pad: stage.all(12.0), gap: if phone { 14.0 } else { 22.0 }, radius: 14.0, align: .Center, hover: .Fill(l.ink.fade(0.07)), ease: 160 }) { mut v =>
+                    frame(mut v, a, of(l, e), e, if phone { 128.0 } else { 216.0 }, false)
+                    v.col(stage.Style { grow: 1.0, gap: 5.0 }) { mut v =>
+                        v.row(stage.Style { gap: 10.0, align: .Center }) { mut v =>
+                            v.text(if e.last_episode > e.episode { "${e.episode}–${e.last_episode}" } else { "${e.episode}" }, stage.Type { size: 15.0, weight: 700, leading: 1.3, color: if e.watched { l.faint } else { l.tint }, tabular: true, lines: 1 })
+                            v.text(e.title, stage.Type { lines: if phone { 2 } else { 1 }, ..l.strong() }, stage.Style { grow: 1.0 })
+                            if !phone { v.text(length(e.duration), one_line(tinted(l.small(), l.faint))) }
+                        }
+                        if phone { v.text(if e.position > 0 { "${length(e.duration - e.position)} left" } else { length(e.duration) }, one_line(tinted(l.small(), l.faint))) }
+                        else if e.overview != "" { v.text(e.overview, stage.Type { lines: 2, ..l.small() }, stage.Style { max_w: 640.0 }) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Cast and crew, set the way they roll at the end of a film: roles to the left of the middle, names to the right.
+priv fn credit_roll(mut v: stage.Ui<Msg>, l: Look, d: bleam.api.Detail) {
+    let phone = l.form is .Phone
+    v.col(stage.Style { pad: stage.sides(l.gutter, 0.0), gap: 20.0 * l.k }) { mut v =>
+        v.text("Cast and crew", l.heading())
+        if phone {
+            v.col(stage.Style { gap: 9.0 }) { mut v =>
+                for x in d.crew { roll_line(mut v, l, x) }
+                v.gap(6.0)
+                for i in 0..d.cast.len() { if i < 14 { roll_line(mut v, l, d.cast[i]) } }
+            }
+        } else {
+            v.row(stage.Style { gap: 40.0 * l.k, align: .Start }) { mut v =>
+                v.col(stage.Style { gap: 9.0 * l.k, grow: 1.0 }) { mut v => for i in 0..d.cast.len() { if i < 16 { roll_line(mut v, l, d.cast[i]) } } }
+                v.col(stage.Style { gap: 9.0 * l.k, grow: 1.0 }) { mut v => for i in 0..d.crew.len() { if i < 16 { roll_line(mut v, l, d.crew[i]) } } }
+            }
+        }
+    }
+}
+
+priv fn roll_line(mut v: stage.Ui<Msg>, l: Look, c: bleam.api.Credit) {
+    v.row(stage.Style { gap: 16.0 * l.k, align: .Start }) { mut v =>
+        v.text(c.role, stage.Type { align: .End, lines: 2, ..l.small() }, stage.Style { grow: 1.0 })
+        v.text(c.name, stage.Type { size: 14.0 * l.k, weight: 650, leading: 1.4, color: l.ink, lines: 2 }, stage.Style { grow: 1.0 })
+    }
+}
+
+/// What the file is, for those who care.
+priv fn file_facts(mut v: stage.Ui<Msg>, l: Look, d: bleam.api.Detail) {
+    v.col(stage.Style { pad: stage.sides(l.gutter, 0.0), gap: 14.0 }) { mut v =>
+        v.text(if d.files.len() > 1 { "Files" } else { "File" }, l.heading())
+        for f in d.files {
+            let audio: Vec<str> = []
+            let captions: Vec<str> = []
+            let video = ""
+            for t in f.tracks {
+                if t.kind == "video" && video == "" { video = "${std.text.ascii_upper_str(t.codec)} ${t.width} × ${t.height}${if f.hdr { ", HDR" } else { "" }}" }
+                if t.kind == "audio" { audio.push(t.label.clone()) }
+                if t.kind == "subtitle" { captions.push(t.label.clone()) }
+            }
+            v.col(stage.Style { pad: stage.all(18.0), gap: 9.0, radius: 14.0, fill: .Flat(l.ink.fade(0.05)), max_w: 900.0 }) { mut v =>
+                v.text(f.name, stage.Type { lines: 2, ..l.strong() })
+                if video != "" { spec(mut v, l, "Picture", video) }
+                if audio.len() > 0 { spec(mut v, l, "Sound", std.text.join(audio, " · ")) }
+                if captions.len() > 0 { spec(mut v, l, "Captions", std.text.join(captions, " · ")) }
+                spec(mut v, l, "Size", "${size(f.size)}, ${one(f.bitrate.to_f64() / 1_000_000.0)} Mbps, ${std.text.ascii_upper_str(f.container)}")
+            }
+        }
+    }
+}
+
+pub fn spec(mut v: stage.Ui<Msg>, l: Look, name: str, value: str) {
+    v.row(stage.Style { gap: 14.0, align: .Start }) { mut v =>
+        v.text(name, tinted(l.small(), l.faint), stage.Style { w: .Px(74.0 * l.k) })
+        v.text(value, tinted(l.small(), l.ink.fade(0.86)), stage.Style { grow: 1.0 })
+    }
+}
+
+/// The page behind a share link: the title, who sent it, and nothing else.
+pub fn guest(mut v: stage.Ui<Msg>, a: App, l: Look, token: str) {
+    v.scroll("/s/$token", stage.Style { w: .Full, h: .Full }, .None) { mut v =>
+        match a.shared {
+            .Waiting => pending(mut v, l),
+            .Failed(why) => {
+                v.gap(l.head() + 40.0)
+                blank(mut v, l, "link", "This link doesn't open", why, .None)
+            },
+            .Ready(s) => {
+                detail(mut v, a, l, s.detail, token)
+                v.row(stage.Style { pad: stage.sides(l.gutter, 0.0), justify: .Center }) { mut v =>
+                    v.text("${s.from} shared this from ${s.server}. The link ends ${until(s.expires_at, a.env.now)}.", centered(l.small()), stage.Style { max_w: 460.0 })
+                }
+                v.gap(40.0 + l.bottom)
+            },
+        }
+    }
+}

@@ -120,6 +120,8 @@ pub struct Style {
     pub justify: Justify = .Start
     /// This node's share of space left over in its parent's direction.
     pub grow: f32 = 0.0
+    /// A row that runs out of width goes on below. Its children keep their own widths.
+    pub wrap: bool = false
     pub pin: Option<Pin> = .None
 
     pub fill: Fill = .None

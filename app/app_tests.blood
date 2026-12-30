@@ -1,0 +1,131 @@
+namespace bleam.app
+
+fn env() -> Env {
+    Env { origin: "http://tv", now: 1_000_000, caps: bleam.api.Caps { containers: ["mp4"], video: ["h264"], audio: ["aac"], hls: false, max_height: 0 } }
+}
+
+fn card(id: i64, title: str) -> bleam.api.Card {
+    bleam.api.Card {
+        id, kind: "movie", title: title.clone(), library: 1, show: 0, show_title: "", season: 0, episode: 0, last_episode: 0, overview: "", year: 2020,
+        poster: "", wide: "", tint: 0, glow: 0, duration: 600_000, position: 0, watched: false, unwatched: 0,
+    }
+}
+
+/// Answers the newest request for `path` and gives back what the app does next.
+fn answer(mut a: App, fx: Vec<Effect>, path: str, status: i64, body: str) -> Vec<Effect> {
+    for f in fx { if f is .Send { id, url, .. } { if url.ends_with(path) { return a.step(.Reply { id, status, body: body.clone() }) } } }
+    assert "no request for $path" == ""
+    []
+}
+
+fn sends(fx: Vec<Effect>, path: str) -> bool {
+    for f in fx { if f is .Send { url, .. } { if url.ends_with(path) { return true } } }
+    false
+}
+
+fn user() -> bleam.api.User { bleam.api.User { id: 1, name: "Ada", owner: true, hue: 3, created_at: 0, last_seen: 0, libraries: [1], can_download: true } }
+
+priv const INFO: str = "{\"name\":\"Attic\",\"version\":\"1\",\"needs_setup\":false,\"ffmpeg\":true}"
+
+fn signed_in() -> App {
+    let begun = start(env(), Saved { token: "t" })
+    let a = begun.0
+    let fx = answer(mut a, begun.1, "/api/info", 200, INFO)
+    let _ = answer(mut a, fx, "/api/me", 200, std.json.encode(user()))
+    a
+}
+
+test "a stranger is asked to sign in, and a new server to be set up" {
+    let begun = start(env(), Saved {})
+    let a = begun.0
+    let _ = answer(mut a, begun.1, "/api/info", 200, INFO)
+    assert a.page() == .SignIn
+    let again = start(env(), Saved {})
+    let b = again.0
+    let _ = answer(mut b, again.1, "/api/info", 200, INFO.replace("false", "true"))
+    assert b.page() == .Setup
+}
+
+test "a session that ended asks for a password again, and forgets the old one" {
+    let a = signed_in()
+    assert a.page() == .Home
+    let fx = a.step(.Go(.Title(4)))
+    let after = answer(mut a, fx, "/api/items/4", 401, "{\"error\":\"Sign in to continue.\"}")
+    assert a.page() == .SignIn && a.saved.token == ""
+    assert after.contains(Effect.Save { key: "token", value: "" })
+}
+
+test "pages stack up and come off again" {
+    let a = signed_in()
+    let _ = a.step(.Go(.Title(4)))
+    let _ = a.step(.Go(.Title(5)))
+    let fx = a.step(.Back)
+    assert a.page() == .Title(4) && fx.contains(Effect.Path { path: "/title/4", push: false })
+    let _ = a.step(.Went("/"))
+    assert a.page() == .Home && a.pages.len() == 1
+    let _ = a.step(.Tab(.List))
+    assert a.pages.len() == 2
+}
+
+fn play_info(next: Option<bleam.api.Card>) -> str {
+    std.json.encode(bleam.api.PlayInfo {
+        session: "s1", item: card(4, "One"), mode: "direct", reason: "", url: "/play/s1/file", mime: "video/mp4", duration: 600_000, start: 90_000,
+        quality: 0, qualities: [0], audio: 1, audio_tracks: [], subtitles: [], next: next.clone(),
+        chapters: [bleam.api.Chapter { title: "Intro", start: 100_000, end: 140_000 }, bleam.api.Chapter { title: "Credits", start: 560_000, end: 600_000 }],
+    })
+}
+
+test "playing resumes, offers to skip the intro, and moves on to the next one" {
+    let a = signed_in()
+    let fx = a.step(.Play(4))
+    let opened = answer(mut a, fx, "/api/play", 200, play_info(.Some(card(5, "Two"))))
+    assert a.page() == .Player && opened[0] is .Load { start: 90_000, .. }
+    let _ = a.step(.Video(.Playing))
+    let _ = a.step(.Video(.At { position: 101_000, buffered: 0 }))
+    assert skippable(a.playing[0]) == .Some(("Skip intro", 140_000i64)) && !next_due(a.playing[0])
+    let sought = a.step(.Seek(140_000))
+    assert sought.contains(Effect.SeekTo(140_000))
+    let _ = a.step(.Video(.At { position: 561_000, buffered: 0 }))
+    assert next_due(a.playing[0])
+    let ended = a.step(.Video(.Ended))
+    assert sends(ended, "/api/progress") && sends(ended, "/api/play")
+    let second = answer(mut a, ended, "/api/play", 200, play_info(.None))
+    // The next one starts at its beginning, whatever the server remembers.
+    assert second[0] is .Load { start: 0, .. }
+    let left = a.step(.Video(.Ended))
+    assert left.contains(Effect.Unload) && a.page() == .Home && !a.on()
+}
+
+test "only movement someone can see draws the page again" {
+    let a = signed_in()
+    let fx = a.step(.Play(4))
+    let _ = answer(mut a, fx, "/api/play", 200, play_info(.None))
+    let _ = a.step(.Video(.Playing))
+    let _ = a.step(.Video(.At { position: 200_000, buffered: 0 }))
+    let _ = a.step(.Video(.At { position: 200_100, buffered: 0 }))
+    assert !a.dirty
+    let _ = a.step(.Video(.At { position: 201_050, buffered: 0 }))
+    assert a.dirty
+}
+
+test "a grid adds pages and starts over when the order changes" {
+    let a = signed_in()
+    let fx = a.step(.Go(.Library(1)))
+    let page = std.json.encode(bleam.api.Page { items: [card(1, "A"), card(2, "B")], total: 3, genres: ["Drama"] })
+    for f in fx { if f is .Send { id, url, .. } { if url.contains("/libraries/1/items") { let _ = a.step(.Reply { id, status: 200, body: page.clone() }) } } }
+    assert a.grids[0].items.len() == 2
+    let more = a.step(.More(1))
+    assert more[0] is .Send { url: "http://tv/api/libraries/1/items?sort=title&genre=&unwatched=0&offset=2&limit=60", .. }
+    let _ = a.step(.SetSort(1, "added"))
+    assert a.grids[0].items.len() == 0 && a.grids[0].sort == "added"
+}
+
+test "addresses, lengths and captions" {
+    assert address("192.168.1.20") == "http://192.168.1.20:8420"
+    assert address("nas") == "http://nas:8420"
+    assert address("films.example.com/") == "https://films.example.com"
+    assert length(6_720_000) == "1 h 52 min" && clock(3_723_000) == "1:02:03" && clock(65_000) == "1:05"
+    assert size(16_700_000_000) == "16.7 GB"
+    let c = cues("WEBVTT\n\n1\n00:01.500 --> 00:03.000 line:90%\n<i>Hello</i> &amp;\nyou\n\n00:01:04.000 --> 00:01:05.000\nBye\n")
+    assert c == [Cue { from: 1_500, to: 3_000, text: "Hello &\nyou" }, Cue { from: 64_000, to: 65_000, text: "Bye" }]
+}

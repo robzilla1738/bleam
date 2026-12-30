@@ -11,7 +11,7 @@ pub enum Flow { Row, Col, Stack, ScrollX, ScrollY }
 pub enum Kind { Box, Text, Image, Icon, Field, Video }
 
 @derive(Eq, Show, Copy)
-pub enum Entry { Text, Secret, Search, Address, Number }
+pub enum Entry { Text, Secret, Search, Address, Number, Long }
 
 pub struct Node<M> {
     pub kind: Kind
@@ -23,10 +23,15 @@ pub struct Node<M> {
     pub text: str
     /// What assistive technology says, or a field's placeholder.
     pub hint: str
+    /// What assistive technology calls a field.
+    pub name: str
     pub entry: Entry
     pub tap: Option<M>
-    pub change: Option<fn(str) -> M>
+    /// Sent as someone types, once [[stage.Carry]] has put the text in it.
+    pub change: Option<M>
     pub submit: Option<M>
+    /// Sent while a pointer drags along the node: how far across, from 0 to 1, and whether it let go.
+    pub slide: Option<M>
     /// Sent once a scrolling node is nearly at its end.
     pub near_end: Option<M>
     /// Takes focus when it appears.
@@ -57,11 +62,21 @@ pub struct Ui<M> {
     priv key: str
 }
 
+/// Messages that can take what someone typed or how far they dragged. A view gives each field a message
+/// to use as a mould; the host's value goes in when it is sent.
+pub trait Carry {
+    fn typed(m: Self, text: str) -> Self;
+    fn slid(m: Self, at: f32, done: bool) -> Self;
+}
+
 pub struct Input<M> {
     pub value: str
     pub hint: str
     pub entry: Entry = .Text
-    pub change: fn(str) -> M
+    /// The message to send with the text in it.
+    pub change: M
+    /// What assistive technology calls it.
+    pub label: str = ""
     pub submit: Option<M> = .None
     pub focus: bool = false
 }
@@ -88,7 +103,7 @@ priv fn Ui.add<M>(mut v: Ui<M>, kind: Kind, flow: Flow, style: Style) -> u32 {
     let i = v.nodes.len().to_u32()
     let key = std.mem.replace(mut v.key, "")
     v.nodes.push(Node<M> {
-        kind, flow, key, style, text_type: Type { size: 16.0 }, text: "", hint: "", entry: .Text, tap: .None, change: .None, submit: .None,
+        kind, flow, key, style, text_type: Type { size: 16.0 }, text: "", hint: "", name: "", entry: .Text, tap: .None, change: .None, submit: .None, slide: .None,
         near_end: .None, focus: false, on: false, parent: v.at, first: NONE, last: NONE, next: NONE,
         x: 0.0, y: 0.0, width: 0.0, height: 0.0, content_w: 0.0, content_h: 0.0, id: 0,
     })
@@ -182,11 +197,20 @@ pub fn Ui.field<M>(mut v: Ui<M>, move input: Input<M>, t: Type, style: Style) {
     let i = v.add(.Field, .Stack, style).to_u64()
     v.nodes[i].text = input.value.clone()
     v.nodes[i].hint = input.hint.clone()
+    v.nodes[i].name = if input.label != "" { input.label.clone() } else { input.hint.clone() }
     v.nodes[i].entry = input.entry
     v.nodes[i].change = .Some(input.change)
     v.nodes[i].submit = input.submit
     v.nodes[i].focus = input.focus
     v.nodes[i].text_type = t
+}
+
+/// A track to drag along.
+pub fn Ui.slider<M>(mut v: Ui<M>, label: str, move change: M, style: Style, f: (mut Ui<M>) -> ()) {
+    let i = v.add(.Box, .Stack, style)
+    v.nodes[i.to_u64()].slide = .Some(move change)
+    v.nodes[i.to_u64()].hint = label.clone()
+    v.fill(i, f)
 }
 
 /// Where the host puts its video.

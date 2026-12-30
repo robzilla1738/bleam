@@ -1,0 +1,202 @@
+/// The pages before Bleam knows who is watching, and the page about them once it does.
+namespace bleam.app
+
+/// A box for one part of the open form.
+pub fn entry(mut v: stage.Ui<Msg>, l: Look, label: str, b: Box, value: str, hint: str, kind: stage.Entry = .Text, focus: bool = false) {
+    v.keyed("box-$label")
+    field(mut v, l, label, stage.Input { value: value.clone(), hint: hint.clone(), entry: kind, change: Msg.Type(b, ""), label: label.clone(), submit: .Some(Msg.Submit), focus })
+}
+
+/// A quiet page with one thing to do, lit from a projector in the corner.
+priv fn booth(mut v: stage.Ui<Msg>, l: Look, key: str, wide: f32, f: (mut stage.Ui<Msg>) -> ()) {
+    v.scroll(key, stage.Style { w: .Full, h: .Full }, .None) { mut v =>
+        v.stack(stage.Style { min_h: l.h }) { mut v =>
+            v.stack(stage.Style { pin: stage.cover(), fill: .Glow { x: 0.04, y: 0.02, reach: 0.95, from: l.glow.fade(0.85), to: l.glow.fade(0.0) } }) { mut v => }
+            v.col(stage.Style { min_h: l.h, align: .Center, justify: .Center, pad: stage.edges(l.top + 40.0, l.gutter, l.bottom + 40.0, l.gutter) }) { mut v =>
+                v.col(stage.Style { w: .Px((l.w - l.gutter * 2.0).min(wide * l.k)), gap: 22.0 * l.k, enter: .Rise }) { mut v => f(mut v) }
+            }
+        }
+    }
+}
+
+priv fn intro(mut v: stage.Ui<Msg>, l: Look, title: str, text: str) {
+    wordmark(mut v, l, 21.0 * l.k)
+    v.gap(6.0 * l.k)
+    v.col(stage.Style { gap: 10.0 * l.k }) { mut v =>
+        v.text(title, l.display(if l.form is .Phone { 32.0 } else { 40.0 }))
+        if text != "" { v.text(text, l.body()) }
+    }
+}
+
+priv fn send_button(mut v: stage.Ui<Msg>, a: App, l: Look, label: str) {
+    trouble(mut v, l, a.forms.error)
+    button(mut v, l, .Bright, if a.forms.busy { "spinner" } else { "" }, label, .Submit)
+}
+
+pub fn connect(mut v: stage.Ui<Msg>, a: App, l: Look) {
+    booth(mut v, l, "connect", 440.0) { mut v =>
+        intro(mut v, l, "Where's your server?", "Type the address of a Bleam server. Its owner sees it when the server starts.")
+        entry(mut v, l, "Address", .Address, a.forms.address, "192.168.1.20 or films.example.com", .Address, true)
+        send_button(mut v, a, l, "Connect")
+    }
+}
+
+pub fn setup(mut v: stage.Ui<Msg>, a: App, l: Look) {
+    booth(mut v, l, "setup", 440.0) { mut v =>
+        intro(mut v, l, "Your films, on your terms", "Name this server and make the owner's account. You'll add libraries and invite people next.")
+        entry(mut v, l, "Server name", .ServerName, a.forms.server_name, "The Attic", .Text, true)
+        entry(mut v, l, "Your name", .Name, a.forms.name, "")
+        entry(mut v, l, "Password", .Password, a.forms.password, "At least 8 characters", .Secret)
+        send_button(mut v, a, l, "Start Bleam")
+        if a.info is .Some(i) { if !i.ffmpeg { trouble(mut v, l, "FFmpeg isn't installed on the server. Files that this screen can't play as they are won't play until it is.") } }
+    }
+}
+
+pub fn sign_in(mut v: stage.Ui<Msg>, a: App, l: Look) {
+    let name = match a.info { .Some(i) => i.name.clone(), .None => "Bleam" }
+    booth(mut v, l, "sign-in", 400.0) { mut v =>
+        intro(mut v, l, name, "")
+        entry(mut v, l, "Name", .Name, a.forms.name, "", .Text, true)
+        entry(mut v, l, "Password", .Password, a.forms.password, "", .Secret)
+        send_button(mut v, a, l, "Sign in")
+        v.row(stage.Style { gap: 6.0, justify: .Center, wrap: false }) { mut v =>
+            button(mut v, l, .Plain, "", "I have an invitation", .Go(.Join("")))
+            if a.env.origin == "" { button(mut v, l, .Plain, "", "Another server", .Forget) }
+        }
+    }
+}
+
+pub fn join(mut v: stage.Ui<Msg>, a: App, l: Look, code: str) {
+    booth(mut v, l, "join", 440.0) { mut v =>
+        match a.welcome {
+            .Ready(w) => {
+                let what = if w.libraries.len() > 0 { "${w.from} is sharing ${std.text.join(w.libraries, ", ")} with you." } else { "${w.from} invited you." }
+                intro(mut v, l, "Come in to ${w.server}", if w.note != "" { "$what “${w.note}”" } else { what })
+                entry(mut v, l, "Your name", .Name, a.forms.name, "", .Text, true)
+                entry(mut v, l, "Password", .Password, a.forms.password, "At least 8 characters", .Secret)
+                send_button(mut v, a, l, "Make my account")
+            },
+            .Failed(why) => {
+                intro(mut v, l, "This invitation doesn't open", why)
+                button(mut v, l, .Quiet, "", "Sign in instead", .Back)
+            },
+            .Waiting => if code == "" {
+                intro(mut v, l, "Type your invitation", "It's the last part of the link you were sent.")
+                entry(mut v, l, "Code", .Code, a.forms.code, "", .Address, true)
+                send_button(mut v, a, l, "Continue")
+                button(mut v, l, .Plain, "", "Back to sign in", .Back)
+            } else { v.row(stage.Style { justify: .Center }) { mut v => spinner(mut v, 32.0, l.faint) } },
+        }
+    }
+}
+
+/// A TV's sign-in: a code to type on a phone, so nobody spells out a password with a remote.
+pub fn pair(mut v: stage.Ui<Msg>, a: App, l: Look) {
+    booth(mut v, l, "pair", 620.0) { mut v =>
+        intro(mut v, l, "Sign in with your phone", "Open ${a.base()}/link on a phone or computer where you're signed in, and type this code.")
+        v.row(stage.Style { gap: 14.0 * l.k, align: .Center }) { mut v =>
+            if a.pair is .Some(p) {
+                for c in p.code.chars() {
+                    let letter = ""
+                    std.text.push_char(mut letter, c)
+                    v.row(stage.Style { w: .Px(66.0 * l.k), h: .Px(84.0 * l.k), radius: 14.0 * l.k, fill: .Flat(l.ink.fade(0.10)), align: .Center, justify: .Center }) { mut v => v.text(letter, l.display(42.0)) }
+                }
+            } else { spinner(mut v, 40.0 * l.k, l.faint) }
+        }
+        v.row(stage.Style { gap: 12.0 * l.k }) { mut v =>
+            button(mut v, l, .Quiet, "", "Use a password", .Go(.SignIn), true)
+            button(mut v, l, .Quiet, "", "Another server", .Forget)
+        }
+    }
+}
+
+// The person --------------------------------------------------------------------------------------
+
+/// A titled group of things on a settings page.
+pub fn section(mut v: stage.Ui<Msg>, l: Look, title: str, about: str, f: (mut stage.Ui<Msg>) -> ()) {
+    v.col(stage.Style { gap: 16.0 * l.k }) { mut v =>
+        v.col(stage.Style { gap: 4.0 * l.k }) { mut v =>
+            v.text(title, l.heading())
+            if about != "" { v.text(about, l.small(), stage.Style { max_w: 620.0 * l.k }) }
+        }
+        f(mut v)
+    }
+}
+
+/// One line in a list of things: a picture, two lines of text, and what can be done with it.
+pub fn line(mut v: stage.Ui<Msg>, l: Look, title: str, under: str, lead: (mut stage.Ui<Msg>) -> (), trail: (mut stage.Ui<Msg>) -> ()) {
+    v.row(stage.Style { gap: 14.0 * l.k, align: .Center, min_h: 56.0 * l.k }) { mut v =>
+        lead(mut v)
+        v.col(stage.Style { grow: 1.0, gap: 2.0 }) { mut v =>
+            v.text(title, one_line(l.strong()))
+            if under != "" { v.text(under, stage.Type { lines: 2, ..l.small() }) }
+        }
+        trail(mut v)
+    }
+}
+
+/// The page's column: full width on a phone, a readable measure elsewhere.
+pub fn column(mut v: stage.Ui<Msg>, l: Look, f: (mut stage.Ui<Msg>) -> ()) {
+    v.col(stage.Style { pad: stage.sides(l.gutter, 0.0), max_w: 860.0 * l.k + l.gutter * 2.0, w: .Full, gap: 44.0 * l.k }) { mut v => f(mut v) }
+}
+
+pub fn you(mut v: stage.Ui<Msg>, a: App, l: Look) {
+    let .Some(u) = a.me else { return }
+    v.scroll("/you", stage.Style { w: .Full, h: .Full }, .None) { mut v =>
+        v.gap(l.head() + (if l.form is .Phone { 4.0f32 } else { 26.0f32 }))
+        column(mut v, l) { mut v =>
+            v.row(stage.Style { gap: 18.0 * l.k, align: .Center }) { mut v =>
+                face(mut v, u.name, u.hue, 68.0 * l.k)
+                v.col(stage.Style { grow: 1.0, gap: 3.0 }) { mut v =>
+                    v.text(u.name, one_line(l.display(30.0)))
+                    v.text(match a.info { .Some(i) => if u.owner { "Owner of ${i.name}" } else { "Watching from ${i.name}" }, .None => "" }, one_line(l.body()))
+                }
+            }
+            if u.owner && l.form is .Phone {
+                v.tap(stage.Tap { send: .Go(.Server(.Activity)), label: "Manage the server" }, stage.Style { pad: stage.all(18.0), gap: 14.0, radius: 16.0, align: .Center, fill: .Flat(l.ink.fade(0.07)), hover: .Glow }) { mut v =>
+                    v.icon("server", 22.0, l.tint)
+                    v.col(stage.Style { grow: 1.0, gap: 2.0 }) { mut v =>
+                        v.text("Manage the server", l.strong())
+                        v.text("Libraries, people and links", l.small())
+                    }
+                    v.icon("chevron-right", 16.0, l.faint)
+                }
+            }
+            section(mut v, l, "Playback quality", "Original plays your files untouched whenever this screen can. Choose less on a slow connection.") { mut v =>
+                v.row(stage.Style { gap: 8.0 * l.k, wrap: true }) { mut v => for q in [0i64, 2160, 1080, 720, 480] { choice(mut v, l, quality_name(q), a.saved.quality == q, .Quality(q)) } }
+            }
+            if l.form != .Tv {
+                section(mut v, l, "Sign in a TV", "Open Bleam on the TV and type the code it shows.") { mut v =>
+                    v.row(stage.Style { gap: 10.0, align: .End }) { mut v =>
+                        v.stack(stage.Style { w: .Px(180.0) }) { mut v => entry(mut v, l, "", .Code, a.forms.code, "Code", .Address) }
+                        button(mut v, l, .Quiet, "", "Sign it in", .Submit)
+                    }
+                    if a.forms.code != "" { trouble(mut v, l, a.forms.error) }
+                }
+                section(mut v, l, "Password", "Changing it signs out your other devices.") { mut v =>
+                    v.col(stage.Style { gap: 14.0, max_w: 420.0 }) { mut v =>
+                        entry(mut v, l, "Current password", .Password, a.forms.password, "", .Secret)
+                        entry(mut v, l, "New password", .NewPassword, a.forms.new_password, "At least 8 characters", .Secret)
+                        if a.forms.code == "" { trouble(mut v, l, a.forms.error) }
+                        v.row(stage.Style {}) { mut v => button(mut v, l, .Quiet, "", "Change password", .Submit) }
+                    }
+                }
+            }
+            section(mut v, l, "Signed in here", "") { mut v =>
+                v.col(stage.Style { gap: 6.0 }) { mut v =>
+                    for d in a.devices {
+                        v.keyed("d${d.id}")
+                        line(mut v, l, d.name, if d.current { "This one" } else { "Last used ${ago(d.seen_at, a.env.now)}" }, { mut v => v.icon("device", 22.0 * l.k, l.soft) }) { mut v =>
+                            if !d.current { button(mut v, l, .Plain, "", "Sign out", .Open(.Confirm { title: "Sign out ${d.name}?", text: "It will need the password to come back.", yes: "Sign it out", then: .DropDevice(d.id) })) }
+                        }
+                    }
+                }
+            }
+            v.row(stage.Style { gap: 10.0 * l.k }) { mut v =>
+                button(mut v, l, .Quiet, "", "Sign out", .Sure(.SignOut))
+                if a.env.origin == "" { button(mut v, l, .Plain, "", "Another server", .Forget) }
+            }
+        }
+        v.gap(l.foot())
+    }
+}

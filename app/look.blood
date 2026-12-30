@@ -1,0 +1,89 @@
+/// How Bleam looks: sizes for each kind of screen, and colours lent by whatever is on it.
+///
+/// The interface itself is close to black and white. Every title brings two colours, taken from its
+/// picture: `tint`, bright enough to put dark text on, and `glow`, deep enough to light a dark page.
+/// A page about one title is lit by that title.
+namespace bleam.app
+
+@derive(Eq, Show, Copy)
+pub enum Form { Phone, Wide, Tv }
+
+@derive(Eq, Show, Copy)
+pub struct Look {
+    pub form: Form
+    pub w: f32
+    pub h: f32
+    pub top: f32
+    pub bottom: f32
+    /// Space at both sides of the page.
+    pub gutter: f32
+    pub gap: f32
+    /// Multiplies every text size.
+    pub k: f32
+    pub poster: f32
+    pub wide: f32
+    pub paper: stage.Color
+    pub ink: stage.Color
+    pub soft: stage.Color
+    pub faint: stage.Color
+    pub hair: stage.Color
+    pub panel: stage.Color
+    pub tint: stage.Color
+    pub glow: stage.Color
+}
+
+/// Bleam's own light, for pages that aren't about one title: the green-white of a limelight.
+priv const LIME: u32 = 0xdff5a6
+priv const MOSS: u32 = 0x2c3520
+
+pub fn look(a: App) -> Look { lit(a, LIME, MOSS) }
+
+/// The look of a page lit by a title's two colours.
+pub fn lit(a: App, tint: u32, glow: u32) -> Look {
+    let w = a.env.width
+    let form: Form = if a.env.device is .Tv { .Tv } else if w < 720.0 { .Phone } else { .Wide }
+    let bright = if tint == 0 { LIME } else { tint }
+    let deep = if glow == 0 { MOSS } else { glow }
+    let paper = stage.mix(DARK, stage.hex(deep), 0.17)
+    let ink = stage.hex(0xf5f7f8)
+    let gutter: f32 = match form { .Phone => 20.0, .Tv => 88.0, .Wide => if w < 1_100.0 { 32.0 } else { 56.0 } }
+    let gap: f32 = match form { .Phone => 12.0, .Tv => 32.0, .Wide => 18.0 }
+    Look {
+        form, w, h: a.env.height, top: a.env.top, bottom: a.env.bottom, gutter, gap,
+        k: match form { .Tv => 1.62, _ => 1.0 },
+        poster: match form { .Phone => (w - 20.0 - 36.0) / 3.3, .Tv => 232.0, .Wide => tile(w, gutter, gap, 176.0) },
+        wide: match form { .Phone => w * 0.66, .Tv => 416.0, .Wide => tile(w, gutter, gap, 300.0) },
+        paper, ink, soft: ink.fade(0.68), faint: ink.fade(0.42), hair: ink.fade(0.12), panel: stage.mix(paper, ink, 0.07),
+        tint: stage.hex(bright), glow: stage.hex(deep),
+    }
+}
+
+/// The width near `want` that leaves the last tile on a shelf part-way off the edge.
+priv fn tile(w: f32, gutter: f32, gap: f32, want: f32) -> f32 {
+    let n = ((w - gutter) / (want + gap)).floor().max(1.0)
+    (w - gutter - gap * n) / (n + 0.4)
+}
+
+// Text --------------------------------------------------------------------------------------------
+
+/// Titles: wide, heavy letters, set tight like a poster's.
+pub fn Look.display(l: Look, size: f32) -> stage.Type {
+    stage.Type { size: size * l.k, weight: 800, stretch: 125, leading: 1.02, track: -14.0, color: l.ink }
+}
+
+/// Headings above shelves and sections.
+pub fn Look.heading(l: Look) -> stage.Type { stage.Type { size: (if l.form is .Phone { 18.0f32 } else { 20.0f32 }) * l.k, weight: 700, stretch: 112, leading: 1.2, track: -4.0, color: l.ink } }
+
+pub fn Look.body(l: Look) -> stage.Type { stage.Type { size: 15.0 * l.k, leading: 1.5, color: l.soft } }
+
+/// What stands out in running text and on buttons.
+pub fn Look.strong(l: Look) -> stage.Type { stage.Type { size: 15.0 * l.k, weight: 600, leading: 1.3, color: l.ink } }
+
+pub fn Look.small(l: Look) -> stage.Type { stage.Type { size: 13.0 * l.k, leading: 1.4, color: l.soft } }
+
+pub fn one_line(t: stage.Type) -> stage.Type { stage.Type { lines: 1, ..t } }
+pub fn tinted(t: stage.Type, c: stage.Color) -> stage.Type { stage.Type { color: c, ..t } }
+pub fn centered(t: stage.Type) -> stage.Type { stage.Type { align: .Center, ..t } }
+
+/// Dark letters for a bright button.
+pub fn Look.on_tint(l: Look) -> stage.Color { stage.mix(stage.hex(0x050607), l.glow, 0.25) }

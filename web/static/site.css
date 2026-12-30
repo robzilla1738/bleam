@@ -1,0 +1,73 @@
+/* What Bleam's classes do. Sizes, places and colours come from the app itself, node by node. */
+@font-face{font-family:Archivo;src:url(/archivo.woff2) format("woff2");font-weight:100 900;font-stretch:62% 125%;font-display:block;unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:Archivo;src:url(/archivo-ext.woff2) format("woff2");font-weight:100 900;font-stretch:62% 125%;font-display:swap;unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+
+@property --a{syntax:"<color>";inherits:false;initial-value:transparent}
+@property --b{syntax:"<color>";inherits:false;initial-value:transparent}
+@property --c{syntax:"<color>";inherits:false;initial-value:transparent}
+
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:#0b0c0d;overflow:hidden;overscroll-behavior:none;color-scheme:dark}
+body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility;-webkit-text-size-adjust:100%}
+noscript{position:fixed;inset:40px;color:#f5f7f8;font:16px/1.5 sans-serif}
+#stage{position:fixed;inset:0;overflow:hidden;transform-origin:0 0}
+#stage.still{cursor:none}
+#rule{position:absolute;left:0;top:0;visibility:hidden;white-space:pre-wrap;overflow-wrap:break-word;width:max-content;pointer-events:none}
+
+.b,.t,.p,.i,.f,.v{position:absolute;display:block;transition:0s cubic-bezier(.2,.7,.2,1)}
+.ez{transition-property:left,top,width,height,background-color,opacity,scale,filter,--a,--b,--c}
+.clip{overflow:hidden}
+.ghost{pointer-events:none}
+.tap,.slide,.f,.sx,.sy{pointer-events:auto}
+.sx{overflow:auto hidden;scrollbar-width:none;overscroll-behavior-x:contain}
+.sy{overflow:hidden auto;scrollbar-width:thin;scrollbar-color:#ffffff2e transparent}
+.sx::-webkit-scrollbar{display:none}
+.end{position:absolute;left:0;top:0;visibility:hidden;pointer-events:none}
+
+.t{white-space:pre-wrap;overflow-wrap:break-word}
+.t1{white-space:pre;overflow:hidden;text-overflow:ellipsis}
+.tn{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}
+.tap .t{user-select:none;-webkit-user-select:none}
+.p{object-fit:cover;opacity:0;transition:opacity .45s ease;-webkit-user-drag:none;user-select:none;-webkit-user-select:none}
+.p.here{opacity:1}
+.i svg{display:block;width:100%;height:100%;overflow:visible}
+.f{appearance:none;outline:none;border:0;background:none;resize:none;caret-color:currentcolor}
+.f::placeholder{color:currentcolor;opacity:.42}
+textarea.f{padding-block:13px!important;line-height:1.5!important}
+.v video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+
+.tap{cursor:pointer;outline:none;touch-action:manipulation;-webkit-touch-callout:none}
+.slide{cursor:pointer;touch-action:none;outline:none}
+.still .tap{cursor:none}
+.lift>:first-child{transition:scale .24s cubic-bezier(.2,.7,.2,1),box-shadow .24s}
+.lift:active>:first-child,.glow.tap:active{scale:.975}
+@media (hover:hover){
+  .lift:hover>:first-child{scale:1.035;box-shadow:0 18px 44px -14px #000}
+  .glow:hover{filter:brightness(1.14)}
+  .fill:hover{background-color:var(--h)!important}
+}
+.tap:focus-visible,.slide:focus-visible{box-shadow:0 0 0 2px #0b0c0d,0 0 0 4.5px #f5f7f8!important}
+.lift:focus-visible{box-shadow:none!important}
+.lift:focus-visible>:first-child{scale:1.035;box-shadow:0 0 0 3px #0b0c0d,0 0 0 6px #f5f7f8!important}
+.f:focus{border-color:#f5f7f8!important}
+.tv .lift:focus>:first-child{scale:1.07;box-shadow:0 0 0 5px #f5f7f8,0 34px 70px -18px #000!important}
+.tv .tap:focus:not(.lift){box-shadow:0 0 0 4px #0b0c0d,0 0 0 9px #f5f7f8!important}
+
+.spin svg{animation:spin .9s linear infinite}
+@keyframes spin{to{rotate:360deg}}
+.e-fade{animation:fade .32s ease both}
+.e-rise{animation:rise .5s cubic-bezier(.2,.8,.2,1) both}
+.e-slide{animation:slide .42s cubic-bezier(.2,.9,.25,1) both}
+.e-grow{animation:grow .28s cubic-bezier(.2,.9,.25,1) both}
+@keyframes fade{from{opacity:0}}
+@keyframes rise{from{opacity:0;translate:0 14px}}
+@keyframes slide{from{translate:0 100%}}
+@keyframes grow{from{opacity:0;scale:.95}}
+.out{pointer-events:none!important;transition:opacity .2s ease,translate .24s ease!important;opacity:0!important}
+.out *{pointer-events:none!important}
+.out.e-slide{translate:0 100%;opacity:1!important}
+@media (prefers-reduced-motion:reduce){
+  .e-rise,.e-slide,.e-grow{animation-name:fade}
+  .lift>:first-child,.ez{transition-duration:0s!important}
+  .spin svg{animation-duration:2.4s}
+}

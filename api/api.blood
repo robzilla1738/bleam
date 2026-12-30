@@ -31,6 +31,8 @@ pub struct ServerInfo {
     pub version: str
     pub needs_setup: bool
     pub ffmpeg: bool
+    /// The address links use, when the owner set one.
+    pub address: str = ""
 }
 
 @derive(std.Json, Eq, Show)

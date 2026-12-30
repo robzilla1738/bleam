@@ -1,0 +1,116 @@
+/// Numbers and dates as people say them.
+namespace bleam.app
+
+/// `1 h 52 min`, `9 min`, `40 s`.
+pub fn length(ms: i64) -> str {
+    let s = (ms + 500) / 1_000
+    if s < 60 { return "$s s" }
+    let m = (s + 30) / 60
+    if m < 60 { return "$m min" }
+    if m % 60 == 0 { "${m / 60} h" } else { "${m / 60} h ${m % 60} min" }
+}
+
+/// `1:02:03` or `4:05`.
+pub fn clock(ms: i64) -> str {
+    let s = if ms > 0 { ms / 1_000 } else { 0 }
+    let two = if s % 60 < 10 { "0${s % 60}" } else { "${s % 60}" }
+    let m = s / 60
+    if m < 60 { return "$m:$two" }
+    "${m / 60}:${if m % 60 < 10 { "0" } else { "" }}${m % 60}:$two"
+}
+
+/// `16.7 GB`.
+pub fn size(bytes: i64) -> str {
+    let n = bytes.to_f64()
+    let unit = "KB"
+    n /= 1_000.0
+    for u in ["MB", "GB", "TB"] { if n >= 1_000.0 { n /= 1_000.0; unit = u.clone() } }
+    if n >= 100.0 || unit == "KB" { "${n.round().to_i64()} $unit" } else { "${one(n)} $unit" }
+}
+
+/// One decimal place, without a trailing `.0`.
+pub fn one(n: f64) -> str {
+    let t = (n * 10.0).round().to_i64()
+    if t % 10 == 0 { "${t / 10}" } else { "${t / 10}.${t % 10}" }
+}
+
+pub fn count(n: i64, single: str, many: str) -> str { if n == 1 { "1 $single" } else { "$n $many" } }
+
+/// `just now`, `5 minutes ago`, `3 days ago`.
+pub fn ago(then: i64, now: i64) -> str {
+    if then <= 0 { return "never" }
+    let m = (now - then) / 60_000
+    if m < 2 { return "just now" }
+    if m < 60 { return "$m minutes ago" }
+    let h = m / 60
+    if h < 24 { return "${count(h, "hour", "hours")} ago" }
+    let d = h / 24
+    if d < 60 { "${count(d, "day", "days")} ago" } else { "${d / 30} months ago" }
+}
+
+/// `in 6 days`, `in 3 hours`.
+pub fn until(then: i64, now: i64) -> str {
+    let h = (then - now + 1_800_000) / 3_600_000
+    if h < 1 { "within the hour" } else if h < 48 { "in ${count(h, "hour", "hours")}" } else { "in ${count(h / 24, "day", "days")}" }
+}
+
+/// `S2 E5`, or `S2 E5–6` for a double episode.
+pub fn place(c: bleam.api.Card) -> str {
+    if c.season == 0 { return "Special ${c.episode}" }
+    if c.last_episode > c.episode { "S${c.season} E${c.episode}–${c.last_episode}" } else { "S${c.season} E${c.episode}" }
+}
+
+/// `4K`, `1080p`.
+pub fn picture(height: i64, width: i64) -> str {
+    if width >= 3_800 || height >= 2_100 { "4K" } else if width >= 1_900 || height >= 1_060 { "1080p" } else if width >= 1_270 || height >= 700 { "720p" } else if height > 0 { "${height}p" } else { "" }
+}
+
+/// Reads WebVTT: when each line shows, and its text without markup.
+pub fn cues(vtt: str) -> Vec<Cue> {
+    let out: Vec<Cue> = []
+    let from: i64 = -1
+    let to: i64 = 0
+    let text = ""
+    for raw in vtt.lines() {
+        let line = raw.trim()
+        if line.contains("-->") {
+            let arrow = line.find("-->") ?? 0
+            let rest = line[arrow + 3..].trim()
+            let stop = rest.find(" ") ?? rest.len()
+            from = moment(line[0..arrow].trim())
+            to = moment(rest[0..stop])
+            text = ""
+        } else if line == "" {
+            if from >= 0 && text != "" { out.push(Cue { from, to, text: text.clone() }) }
+            from = -1
+        } else if from >= 0 {
+            if text != "" { text.push("\n") }
+            text.push(plain(line))
+        }
+    }
+    if from >= 0 && text != "" { out.push(Cue { from, to, text }) }
+    out
+}
+
+/// `01:02:03.450` or `02:03.450` in milliseconds.
+priv fn moment(s: str) -> i64 {
+    let dot = s.find(".") ?? s.len()
+    let total: i64 = 0
+    let front = s[0..dot].clone()
+    for part in front.split(":") { total = total * 60 + (std.num.parse_i64(part) ?? 0) }
+    let rest = if dot < s.len() { std.num.parse_i64(s[dot + 1..]) ?? 0 } else { 0 }
+    total * 1_000 + rest
+}
+
+priv fn plain(line: str) -> str {
+    let out = ""
+    let inside = false
+    for part in line.split("<") {
+        if inside {
+            let end = part.find(">") ?? part.len()
+            if end < part.len() { out.push(part[end + 1..]) }
+        } else { out.push(part) }
+        inside = true
+    }
+    out.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ")
+}

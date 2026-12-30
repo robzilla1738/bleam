@@ -119,10 +119,17 @@ pub fn Screen.tapped<M: std.Clone>(s: Screen<M>, id: u32) -> Option<M> {
 }
 
 /// What typing `text` into node `id` sends.
-pub fn Screen.typed<M>(s: Screen<M>, id: u32, text: str) -> Option<M> {
+pub fn Screen.typed<M: Carry>(s: Screen<M>, id: u32, text: str) -> Option<M> {
     let .Some(i) = s.find(id) else { return .None }
     let .Some(f) = s.nodes[i].change else { return .None }
-    .Some(f(text.clone()))
+    .Some(Carry.typed(f, text))
+}
+
+/// What dragging to `at` on node `id` sends.
+pub fn Screen.slid<M: Carry>(s: Screen<M>, id: u32, at: f32, done: bool) -> Option<M> {
+    let .Some(i) = s.find(id) else { return .None }
+    let .Some(f) = s.nodes[i].slide else { return .None }
+    .Some(Carry.slid(f, at, done))
 }
 
 pub fn Screen.submitted<M: std.Clone>(s: Screen<M>, id: u32) -> Option<M> {
@@ -168,8 +175,20 @@ pub fn Screen.place<M>(s: Screen<M>, i: u64) -> (f32, f32) {
 @derive(Eq, Show, Copy)
 pub enum Way { Left, Right, Up, Down }
 
+/// Whether node `i` is somewhere in node `outer`.
+priv fn Screen.within<M>(s: Screen<M>, i: u64, outer: u64) -> bool {
+    let p = i.to_u32()
+    while p != NONE {
+        if p.to_u64() == outer { return true }
+        p = s.nodes[p.to_u64()].parent
+    }
+    false
+}
+
 /// The node to focus when an arrow key is pressed on node `from`: the nearest one that way.
-pub fn Screen.toward<M>(s: Screen<M>, from: u32, way: Way) -> Option<u32> {
+/// While a node with the key `panel` is on screen, focus stays in it.
+pub fn Screen.toward<M>(s: Screen<M>, from: u32, way: Way, panel: str = "") -> Option<u32> {
+    let bounds = if panel != "" { s.nodes.find_index({ n => n.key == panel }) } else { Option<u64>.None }
     let start = s.find(from)
     let best: f32 = ENDLESS
     let out: Option<u32> = .None
@@ -179,6 +198,7 @@ pub fn Screen.toward<M>(s: Screen<M>, from: u32, way: Way) -> Option<u32> {
     }
     for i in 0..s.nodes.len() {
         if (s.nodes[i].tap is .None && !(s.nodes[i].kind is .Field)) || s.nodes[i].id == from { continue }
+        if bounds is .Some(b) { if !s.within(i, b) { continue } }
         let p = s.place(i)
         let w = s.nodes[i].width
         let h = s.nodes[i].height

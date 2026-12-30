@@ -1,0 +1,217 @@
+/// The player: the picture, and the controls that come up over it.
+namespace bleam.app
+
+pub fn player(mut v: stage.Ui<Msg>, a: App, l: Look) {
+    v.stack(stage.Style { w: .Full, h: .Full, fill: .Flat(stage.hex(0)) }) { mut v =>
+        if !a.on() {
+            v.row(stage.Style { pin: stage.cover(), align: .Center, justify: .Center }) { mut v => spinner(mut v, 34.0 * l.k, l.soft) }
+            return
+        }
+        let p = a.playing[0]
+        v.keyed("video")
+        v.video("video", stage.Style { pin: stage.cover() })
+        if a.env.native_player { return }
+        let shown = showing(p, a.env.now)
+
+        // Touching or clicking the picture itself.
+        v.keyed("glass")
+        v.tap(stage.Tap { send: if a.env.touch { if shown { .Pull(.None) } else { .Moved } } else { .Toggle }, label: if p.phase is .Playing { "Pause" } else { "Play" }, focus: true }, stage.Style { pin: stage.cover() }) { mut v => }
+        captions(mut v, l, p, shown)
+
+        if p.phase is .Broken {
+            v.col(stage.Style { pin: stage.cover(), align: .Center, justify: .Center, gap: 14.0, pad: stage.all(l.gutter), fill: .Flat(DARK.fade(0.86)) }) { mut v =>
+                v.icon("warning", 38.0, l.tint)
+                v.text("This won't play right now", centered(l.heading()))
+                v.text(p.error, centered(l.body()), stage.Style { max_w: 480.0 })
+                v.row(stage.Style { gap: 10.0 }) { mut v =>
+                    button(mut v, l, .Bright, "restart", "Try again", .Quality(p.info.quality))
+                    button(mut v, l, .Quiet, "", "Go back", .Leave)
+                }
+            }
+            return
+        }
+        if p.phase is .Loading | .Waiting {
+            v.row(stage.Style { pin: stage.cover(), align: .Center, justify: .Center, enter: .Fade, ghost: true }) { mut v => spinner(mut v, 46.0 * l.k, l.ink) }
+        }
+        if shown { controls(mut v, a, l, p) }
+        offers(mut v, a, l, p, shown)
+    }
+}
+
+/// Subtitles, set by Bleam so they look the same everywhere and move out of the controls' way.
+priv fn captions(mut v: stage.Ui<Msg>, l: Look, p: Playing, shown: bool) {
+    let words = if p.captions >= 0 { caption(p) } else { "" }
+    if words == "" { return }
+    let size = (l.w * 0.022).clamp(17.0, 46.0)
+    v.keyed("caption")
+    v.col(stage.Style { pin: .Some(stage.Pin { left: .Some(l.gutter), right: .Some(l.gutter), bottom: .Some(if shown { 138.0 * l.k + l.bottom } else { (l.h * 0.06).max(24.0) + l.bottom }) }), align: .Center, ghost: true, ease: 180 }) { mut v =>
+        v.col(stage.Style { pad: stage.sides(size * 0.5, size * 0.2), radius: size * 0.24, fill: .Flat(DARK.fade(0.66)), max_w: l.w * 0.8 }) { mut v =>
+            v.text(words, stage.Type { size, weight: 550, leading: 1.34, align: .Center, color: l.ink })
+        }
+    }
+}
+
+priv fn controls(mut v: stage.Ui<Msg>, a: App, l: Look, p: Playing) {
+    let c = p.info.item
+    let phone = l.form is .Phone
+    v.keyed("controls")
+    v.stack(stage.Style { pin: stage.cover(), enter: .Fade, ghost: true }) { mut v =>
+        v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), top: .Some(0.0) }), h: .Px(150.0 * l.k), fill: .Fade { angle: 180.0, from: DARK.fade(0.82), to: DARK.fade(0.0) }, ghost: true }) { mut v => }
+        v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), bottom: .Some(0.0) }), h: .Px(230.0 * l.k), fill: .Fade { angle: 180.0, from: DARK.fade(0.0), to: DARK.fade(0.90) }, ghost: true }) { mut v => }
+
+        v.row(stage.Style { pin: .Some(stage.Pin { left: .Some(l.gutter - 12.0), right: .Some(l.gutter), top: .Some(l.top + 16.0) }), gap: 10.0, align: .Center }) { mut v =>
+            tool(mut v, l, "back", "Close the player", .Leave, false)
+            v.col(stage.Style { grow: 1.0, gap: 1.0 }) { mut v =>
+                v.text(if c.show_title != "" { c.show_title } else { c.title }, one_line(stage.Type { size: 18.0 * l.k, weight: 750, stretch: 118, leading: 1.25, track: -6.0, color: l.ink }))
+                if c.show_title != "" { v.text("${place(c)} · ${c.title}", one_line(l.small())) }
+            }
+        }
+
+        if a.env.touch {
+            v.row(stage.Style { pin: .Some(stage.Pin {}), gap: 34.0, align: .Center }) { mut v =>
+                tool(mut v, l, "skip-back", "Back ten seconds", .Skip(-10_000), true)
+                big_play(mut v, l, p, 72.0)
+                tool(mut v, l, "skip-on", "Ahead ten seconds", .Skip(10_000), true)
+            }
+        }
+
+        v.col(stage.Style { pin: .Some(stage.Pin { left: .Some(l.gutter), right: .Some(l.gutter), bottom: .Some(l.bottom + (if phone { 14.0f32 } else { 24.0f32 })) }), gap: if phone { 4.0 } else { 10.0 } }) { mut v =>
+            scrubber(mut v, l, p)
+            v.row(stage.Style { gap: 4.0, align: .Center }) { mut v =>
+                if !a.env.touch {
+                    big_play(mut v, l, p, 48.0)
+                    v.gap(4.0)
+                    tool(mut v, l, "skip-back", "Back ten seconds", .Skip(-10_000), false)
+                    tool(mut v, l, "skip-on", "Ahead ten seconds", .Skip(10_000), false)
+                    tool(mut v, l, if p.muted || a.saved.volume == 0 { "muted" } else { "volume" }, if p.muted { "Unmute" } else { "Mute" }, .Mute, false)
+                    volume(mut v, a, l, p)
+                    v.gap(10.0)
+                }
+                let at = if p.drag >= 0 { p.drag } else { p.position }
+                v.text("${clock(at)} / ${clock(p.info.duration)}", stage.Type { size: 14.0, weight: 550, tabular: true, leading: 1.3, color: l.ink.fade(0.86), lines: 1 })
+                v.space()
+                if p.info.next is .Some(_) { tool(mut v, l, "next", "Next episode", .Next, false) }
+                if p.info.subtitles.len() > 0 { tool(mut v, l, "captions", "Captions", .Pull(.Captions), false, p.captions >= 0 || p.menu is .Captions) }
+                if p.info.audio_tracks.len() > 1 { tool(mut v, l, "audio", "Sound", .Pull(.Audio), false, p.menu is .Audio) }
+                tool(mut v, l, "tune", "Quality", .Pull(.Quality), false, p.menu is .Quality)
+                tool(mut v, l, if p.full { "shrink" } else { "expand" }, if p.full { "Leave full screen" } else { "Full screen" }, .Full, false)
+            }
+        }
+        if p.menu != .None { menu(mut v, a, l, p) }
+    }
+}
+
+priv fn big_play(mut v: stage.Ui<Msg>, l: Look, p: Playing, size: f32) {
+    let going = p.phase is .Playing | .Waiting
+    v.tap(stage.Tap { send: .Toggle, label: if going { "Pause" } else { "Play" } }, stage.Style { w: .Px(size), h: .Px(size), radius: size / 2.0, fill: .Flat(l.tint), align: .Center, justify: .Center, hover: .Glow }) { mut v =>
+        v.icon(if going { "pause" } else { "play" }, size * 0.44, l.on_tint())
+    }
+}
+
+priv fn tool(mut v: stage.Ui<Msg>, l: Look, icon: str, label: str, send: Msg, large: bool, on: bool = false) {
+    let size: f32 = if large { 60.0 } else { 44.0 }
+    v.tap(stage.Tap { send: send.clone(), label: label.clone(), on }, stage.Style { w: .Px(size), h: .Px(size), radius: size / 2.0, align: .Center, justify: .Center, hover: .Fill(l.ink.fade(0.14)), ease: 120 }) { mut v =>
+        v.icon(icon, size * 0.5, if on { l.tint } else { l.ink })
+    }
+}
+
+/// The line showing the whole film, with a gap where each chapter starts.
+priv fn scrubber(mut v: stage.Ui<Msg>, l: Look, p: Playing) {
+    if p.info.duration <= 0 { return }
+    let whole = p.info.duration.to_f32()
+    let at = if p.drag >= 0 { p.drag } else { p.position }
+    let wide = l.w - l.gutter * 2.0
+    let done = (at.to_f32() / whole).clamp(0.0, 1.0)
+    let ready = (p.buffered.to_f32() / whole).clamp(0.0, 1.0)
+    let thick: f32 = if p.drag >= 0 { 7.0 } else { 5.0 }
+    v.keyed("scrubber")
+    v.slider("Place in the film", Msg.Slide(0.0, false), stage.Style { h: .Px(30.0), justify: .Center, hover: .Glow }) { mut v =>
+        v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0) }), h: .Px(thick), radius: thick / 2.0, clip: true, fill: .Flat(l.ink.fade(0.24)), ease: 120, ghost: true }) { mut v =>
+            v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), top: .Some(0.0), bottom: .Some(0.0) }), w: .Px(wide * ready), fill: .Flat(l.ink.fade(0.26)) }) { mut v => }
+            v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), top: .Some(0.0), bottom: .Some(0.0) }), w: .Px(wide * done), fill: .Flat(l.tint) }) { mut v => }
+            for c in p.info.chapters { if c.start > 1_000 {
+                v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(wide * c.start.to_f32() / whole - 1.0), top: .Some(0.0), bottom: .Some(0.0) }), w: .Px(2.5), fill: .Flat(DARK.fade(0.9)) }) { mut v => }
+            } }
+        }
+        let knob: f32 = if p.drag >= 0 { 20.0 } else { 14.0 }
+        v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some((wide * done - knob / 2.0).clamp(0.0, wide - knob)) }), w: .Px(knob), h: .Px(knob), radius: knob / 2.0, fill: .Flat(l.tint), shadow: .Soft, ghost: true }) { mut v => }
+        if p.drag >= 0 {
+            let name = ""
+            for c in p.info.chapters { if at >= c.start { name = c.title.clone() } }
+            v.col(stage.Style { pin: .Some(stage.Pin { left: .Some((wide * done - 80.0).clamp(0.0, wide - 160.0)), bottom: .Some(34.0) }), w: .Px(160.0), align: .Center, ghost: true, gap: 1.0 }) { mut v =>
+                v.text(clock(at), stage.Type { size: 19.0, weight: 750, tabular: true, stretch: 112, leading: 1.2, color: l.ink, lines: 1 })
+                if name != "" { v.text(name, one_line(centered(l.small()))) }
+            }
+        }
+    }
+}
+
+priv fn volume(mut v: stage.Ui<Msg>, a: App, l: Look, p: Playing) {
+    let level: f32 = if p.muted { 0.0 } else { a.saved.volume.to_f32() / 100.0 }
+    v.slider("Volume", Msg.SetVolume(0.0, false), stage.Style { w: .Px(88.0), h: .Px(44.0), justify: .Center, hover: .Glow }) { mut v =>
+        v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0) }), h: .Px(4.0), radius: 2.0, clip: true, fill: .Flat(l.ink.fade(0.26)), ghost: true }) { mut v =>
+            v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), top: .Some(0.0), bottom: .Some(0.0) }), w: .Px(88.0 * level), fill: .Flat(l.ink) }) { mut v => }
+        }
+        v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(76.0 * level) }), w: .Px(12.0), h: .Px(12.0), radius: 6.0, fill: .Flat(l.ink), ghost: true }) { mut v => }
+    }
+}
+
+/// The name of a playback quality.
+pub fn quality_name(height: i64) -> str { match height { 0 => "Original", 2160 => "4K", _ => "${height}p" } }
+
+/// The panel for captions, sound or quality.
+priv fn menu(mut v: stage.Ui<Msg>, a: App, l: Look, p: Playing) {
+    let phone = l.form is .Phone
+    v.keyed("menu")
+    v.col(stage.Style {
+        pin: .Some(if phone { stage.Pin { left: .Some(12.0), right: .Some(12.0), bottom: .Some(l.bottom + 96.0) } } else { stage.Pin { right: .Some(l.gutter), bottom: .Some(l.bottom + 118.0) } }),
+        w: if phone { .Auto } else { .Px(320.0) }, max_h: l.h - 190.0, radius: 18.0, pad: stage.all(8.0), gap: 2.0, fill: .Flat(stage.mix(DARK, l.ink, 0.10).fade(0.96)), blur: 24.0, shadow: .Deep, enter: .Rise, clip: true,
+    }) { mut v =>
+        match p.menu {
+            .Captions => {
+                option(mut v, l, "Off", "", p.captions < 0, .Captions(-1))
+                for s in p.info.subtitles { option(mut v, l, s.label, "", s.index == p.captions, .Captions(s.index)) }
+            },
+            .Audio => for t in p.info.audio_tracks { option(mut v, l, t.label, "", t.index == p.info.audio, .Audio(t.index)) },
+            .Quality => {
+                for q in p.info.qualities { option(mut v, l, quality_name(q), if q == 0 { "The file as it is, when this screen can play it" } else { "" }, q == p.info.quality, .Quality(q)) }
+                v.col(stage.Style { pad: stage.sides(14.0, 10.0) }) { mut v => v.text(p.info.reason, tinted(l.small(), l.faint)) }
+            },
+            .None => {},
+        }
+    }
+}
+
+priv fn option(mut v: stage.Ui<Msg>, l: Look, label: str, about: str, on: bool, send: Msg) {
+    v.tap(stage.Tap { send: send.clone(), label: label.clone(), on }, stage.Style { pad: stage.sides(14.0, 10.0), gap: 12.0, radius: 11.0, align: .Center, hover: .Fill(l.ink.fade(0.10)), ease: 100 }) { mut v =>
+        v.col(stage.Style { grow: 1.0, gap: 1.0 }) { mut v =>
+            v.text(label, stage.Type { weight: if on { 700 } else { 500 }, ..tinted(one_line(l.strong()), if on { l.tint } else { l.ink }) })
+            if about != "" { v.text(about, tinted(l.small(), l.faint)) }
+        }
+        if on { v.icon("check", 17.0, l.tint) }
+    }
+}
+
+/// What the player suggests at this moment: skipping an intro, or the next episode.
+priv fn offers(mut v: stage.Ui<Msg>, a: App, l: Look, p: Playing, shown: bool) {
+    let foot: f32 = (if shown { 140.0f32 } else { 44.0f32 }) + l.bottom
+    if skippable(p) is .Some(x) {
+        v.keyed("skip")
+        v.stack(stage.Style { pin: .Some(stage.Pin { right: .Some(l.gutter), bottom: .Some(foot) }), enter: .Rise, ease: 180 }) { mut v => button(mut v, l, .Bright, "next", x.0, .Seek(x.1)) }
+    } else if next_due(p) { if p.info.next is .Some(n) {
+        v.keyed("next")
+        v.row(stage.Style { pin: .Some(stage.Pin { right: .Some(l.gutter), bottom: .Some(foot) }), w: .Px((l.w - l.gutter * 2.0).min(440.0)), pad: stage.all(12.0), gap: 16.0, align: .Center, radius: 18.0, fill: .Flat(stage.mix(DARK, l.ink, 0.10).fade(0.96)), blur: 24.0, shadow: .Deep, enter: .Slide, ease: 180 }) { mut v =>
+            frame(mut v, a, of(l, n), n, 148.0, false)
+            v.col(stage.Style { grow: 1.0, gap: 8.0 }) { mut v =>
+                v.col(stage.Style { gap: 1.0 }) { mut v =>
+                    v.text("Next, ${place(n)}", one_line(l.small()))
+                    v.text(n.title, one_line(l.strong()))
+                }
+                v.row(stage.Style { gap: 6.0 }) { mut v =>
+                    choice(mut v, l, "Play now", true, .Next)
+                    choice(mut v, l, "Stay", false, .Stay)
+                }
+            }
+        }
+    } }
+}

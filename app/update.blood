@@ -1,0 +1,431 @@
+/// What each message does.
+namespace bleam.app
+
+priv const SECOND: i64 = 1_000
+
+/// How long the player's controls stay after the last movement.
+priv const LINGER: i64 = 3_200
+
+/// The app as it starts, and what to do first.
+pub fn start(env: Env, saved: Saved) -> (App, Vec<Effect>) {
+    let a = App {
+        env: env.clone(), saved: saved.clone(), info: .None, me: .None, pages: [.Start], forms: Forms {}, sheet: .None, toast: .None,
+        playing: [], opening: false, scrolled: false, resume: -1, home: .Waiting, hero: 0, hero_since: env.now, libraries: [], grids: [], titles: [],
+        title_error: "", results: .Waiting, list: .Waiting, shared: .Waiting, welcome: .Waiting, pair: .None, activity: .None, people: [],
+        invites: [], shares: [], settings: .None, devices: [], folder: .None, requests: [], next_request: 1, dirty: true,
+    }
+    let fx: Vec<Effect> = []
+    if env.origin != "" { a.saved.server = env.origin.clone() }
+    if a.saved.server == "" { a.pages = [.Connect] } else { a.ask(mut fx, .Info, "GET", "/api/info", "") }
+    (a, fx)
+}
+
+pub fn App.page(a: App) -> Page { if a.pages.len() > 0 { a.pages[a.pages.len() - 1].clone() } else { .Start } }
+
+fn App.drop_page(mut a: App) { if a.pages.len() > 0 { a.pages = a.pages[0..a.pages.len() - 1].to_vec() } }
+
+/// Sends a request and remembers what it was for.
+fn App.ask(mut a: App, mut fx: Vec<Effect>, want: Want, method: str, path: str, body: str) {
+    let id = a.next_request
+    a.next_request += 1
+    a.requests.push(Request { id, want: want.clone(), retry: false })
+    fx.push(.Send { id, method: method.clone(), url: "${a.saved.server}$path", token: a.saved.token.clone(), body: body.clone() })
+}
+
+fn App.waiting_for(a: App, want: Want) -> bool {
+    for r in a.requests { if r.want == want { return true } }
+    false
+}
+
+fn App.say(mut a: App, text: str, bad: bool) { a.toast = .Some(Toast { text: text.clone(), bad, until: a.env.now + (if bad { 6 } else { 3 }) * SECOND }) }
+
+/// Whether something is playing.
+pub fn App.on(a: App) -> bool { a.playing.len() > 0 }
+
+pub fn App.owner(a: App) -> bool { match a.me { .Some(u) => u.owner, .None => false } }
+
+/// The address of a picture `points` wide.
+pub fn App.picture(a: App, path: str, points: f32) -> str {
+    if path == "" { return "" }
+    let px = points * (if a.env.scale > 2.0 { 2.0f32 } else { a.env.scale })
+    "${a.saved.server}$path?w=${px.ceil().to_i64()}"
+}
+
+// Moving around -----------------------------------------------------------------------------------
+
+pub fn path_of(p: Page) -> str {
+    match p {
+        .Library(id) => "/library/$id", .Title(id) => "/title/$id", .Search => "/search", .List => "/list", .You => "/you",
+        .Join(code) => "/join/$code", .Shared(token) => "/s/$token",
+        .Server(t) => match t { .Activity => "/server", .Libraries => "/server/libraries", .People => "/server/people", .Sharing => "/server/sharing", .Settings => "/server/settings" },
+        _ => "/",
+    }
+}
+
+pub fn page_of(path: str) -> Page {
+    let parts: Vec<str> = []
+    for p in path.split("/") { if p != "" { parts.push(p.clone()) } }
+    if parts.len() == 0 { return .Home }
+    let id = if parts.len() > 1 { std.num.parse_i64(parts[1]) ?? 0 } else { 0 }
+    let word = if parts.len() > 1 { parts[1].clone() } else { "" }
+    match parts[0] {
+        "library" => .Library(id), "title" => .Title(id), "search" => .Search, "list" => .List, "you" | "link" => .You,
+        "join" => .Join(word), "s" => .Shared(word),
+        "server" => .Server(match word { "libraries" => .Libraries, "people" => .People, "sharing" => .Sharing, "settings" => .Settings, _ => .Activity }),
+        _ => .Home,
+    }
+}
+
+/// Opens `p` on top of what is there.
+fn App.go(mut a: App, mut fx: Vec<Effect>, p: Page) {
+    if a.page() == p { return }
+    let from = a.page()
+    if from is .Start | .Connect | .SignIn | .Setup | .Pair { a.pages = [] }
+    // Moving between the server's tabs isn't something to step back through.
+    let same = (p is .Server(_)) && (from is .Server(_))
+    if same { a.drop_page() }
+    a.pages.push(p.clone())
+    a.sheet = .None
+    a.forms.error = ""
+    if !(p is .Player) { fx.push(.Path { path: path_of(p), push: !same && a.pages.len() > 1 }) }
+    a.visit(mut fx, p)
+}
+
+/// Fetches what a page shows. What is already here stays on screen meanwhile.
+fn App.visit(mut a: App, mut fx: Vec<Effect>, p: Page) {
+    match p {
+        .Home => {
+            a.ask(mut fx, .Home, "GET", "/api/home", "")
+            a.ask(mut fx, .Libraries, "GET", "/api/libraries", "")
+        },
+        .Library(id) => a.fill_grid(mut fx, id, true),
+        .Title(id) => {
+            a.title_error = ""
+            a.ask(mut fx, .Title(id), "GET", "/api/items/$id", "")
+        },
+        .List => a.ask(mut fx, .List, "GET", "/api/list", ""),
+        .Search => {},
+        .You => a.ask(mut fx, .Devices, "GET", "/api/devices", ""),
+        .Shared(token) => a.ask(mut fx, .Shared(token.clone()), "GET", "/api/shared/$token", ""),
+        .Join(code) => if code != "" {
+            a.welcome = .Waiting
+            a.ask(mut fx, .Welcome(code.clone()), "GET", "/api/invite/$code", "")
+        },
+        .Pair => a.ask(mut fx, .PairStart, "POST", "/api/link", std.json.encode(bleam.api.LinkDraft { device: a.env.name.clone() })),
+        .Server(t) => match t {
+            .Activity => a.ask(mut fx, .Activity, "GET", "/api/activity", ""),
+            .Libraries => a.ask(mut fx, .Libraries, "GET", "/api/libraries", ""),
+            .People => {
+                a.ask(mut fx, .People, "GET", "/api/people", "")
+                a.ask(mut fx, .Invites, "GET", "/api/invites", "")
+            },
+            .Sharing => a.ask(mut fx, .Shares, "GET", "/api/shares", ""),
+            .Settings => a.ask(mut fx, .Settings, "GET", "/api/settings", ""),
+        },
+        _ => {},
+    }
+}
+
+/// One step back. Answers whether there was anywhere to go.
+fn App.back(mut a: App, mut fx: Vec<Effect>) -> bool {
+    if a.sheet != .None {
+        a.sheet = .None
+        return true
+    }
+    if a.page() is .Player {
+        a.leave(mut fx)
+        return true
+    }
+    if a.page() is .Join(_) && a.me is .None {
+        a.welcome = .Waiting
+        a.gate(mut fx)
+        return true
+    }
+    if a.pages.len() < 2 {
+        if a.me is .Some(_) && a.page() != .Home {
+            a.pages = [.Home]
+            a.visit(mut fx, .Home)
+            fx.push(.Path { path: "/", push: false })
+            return true
+        }
+        return false
+    }
+    a.drop_page()
+    let p = a.page()
+    fx.push(.Path { path: path_of(p), push: false })
+    a.visit(mut fx, p)
+    true
+}
+
+/// The page for someone who isn't signed in.
+fn App.gate(mut a: App, mut fx: Vec<Effect>) {
+    let fresh = match a.info { .Some(i) => i.needs_setup, .None => false }
+    let p: Page = if fresh && a.env.device != .Tv { .Setup } else if a.env.device is .Tv { .Pair } else { .SignIn }
+    a.pages = [p.clone()]
+    a.visit(mut fx, p)
+}
+
+/// Forgets who is signed in, here only.
+fn App.forget(mut a: App, mut fx: Vec<Effect>) {
+    a.saved.token = ""
+    fx.push(.Save { key: "token", value: "" })
+    a.me = .None
+    a.home = .Waiting
+    a.list = .Waiting
+    a.libraries = []
+    a.grids = []
+    a.titles = []
+    a.sheet = .None
+    a.gate(mut fx)
+}
+
+/// Someone just signed in: go where they were headed.
+fn App.enter(mut a: App, mut fx: Vec<Effect>) {
+    let to = page_of(a.env.path)
+    if to is .Join(_) | .Shared(_) { to = .Home }
+    if !a.owner() && to is .Server(_) { to = .Home }
+    a.pages = [to.clone()]
+    a.env.path = "/"
+    fx.push(.Path { path: path_of(to), push: false })
+    a.visit(mut fx, to)
+    if to != .Home { a.visit(mut fx, .Home) }
+}
+
+// Libraries ---------------------------------------------------------------------------------------
+
+pub fn App.grid(a: App, id: i64) -> Option<u64> { a.grids.find_index({ g => g.library == id }) }
+
+/// Asks for a library's next titles, or from the start again.
+fn App.fill_grid(mut a: App, mut fx: Vec<Effect>, id: i64, again: bool) {
+    let i = match a.grid(id) {
+        .Some(i) => i,
+        .None => {
+            a.grids.push(Grid { library: id })
+            a.grids.len() - 1
+        },
+    }
+    if a.grids[i].busy && !again { return }
+    let have = if again { 0 } else { a.grids[i].items.len() }
+    if !again && a.grids[i].total >= 0 && have.to_i64() >= a.grids[i].total { return }
+    a.grids[i].busy = true
+    a.grids[i].error = ""
+    if again { a.grids[i].total = -1 }
+    let genre = ""
+    std.url.encode_component(mut genre, a.grids[i].genre)
+    // Coming back to a long grid asks for all of it, so the place in it isn't lost.
+    let limit = if again && a.grids[i].items.len() > 60 { if a.grids[i].items.len() > 200 { 200u64 } else { a.grids[i].items.len() } } else { 60u64 }
+    let q = "sort=${a.grids[i].sort}&genre=$genre&unwatched=${if a.grids[i].unwatched { "1" } else { "0" }}&offset=$have&limit=$limit"
+    a.ask(mut fx, .Grid(id), "GET", "/api/libraries/$id/items?$q", "")
+}
+
+pub fn App.title(a: App, id: i64) -> Option<bleam.api.Detail> {
+    for d in a.titles { if d.card.id == id { return .Some(d.clone()) } }
+    .None
+}
+
+fn App.store_title(mut a: App, move d: bleam.api.Detail) {
+    a.titles.retain({ t => t.card.id != d.card.id })
+    if a.titles.len() > 40 { a.titles = a.titles[1..].to_vec() }
+    a.titles.push(d)
+}
+
+// Playback ----------------------------------------------------------------------------------------
+
+fn App.request_play(mut a: App, mut fx: Vec<Effect>, item: i64, audio: i64, shared: str) {
+    a.opening = true
+    let r = bleam.api.PlayRequest { item, caps: a.env.caps.clone(), quality: a.saved.quality, audio, file: 0 }
+    if shared == "" { a.ask(mut fx, .Play, "POST", "/api/play", std.json.encode(r)) } else { a.ask(mut fx, .PlayShared(shared.clone()), "POST", "/api/shared/$shared/play", std.json.encode(r)) }
+}
+
+/// The server said how: open the player.
+fn App.begin(mut a: App, mut fx: Vec<Effect>, info: bleam.api.PlayInfo, shared: str) {
+    a.opening = false
+    let start = if a.resume >= 0 { a.resume } else { info.start }
+    a.resume = -1
+    let muted = if a.on() { a.playing[0].muted } else { false }
+    let full = if a.on() { a.playing[0].full } else { false }
+    let captions: i64 = -1
+    for s in info.subtitles { if captions < 0 && (s.default || (a.saved.captions != "" && s.language == a.saved.captions)) { captions = s.index } }
+    let c = info.item
+    let art = if c.wide != "" { a.picture(c.wide, 1_280.0) } else { "" }
+    fx.push(.Load {
+        url: "${a.saved.server}${info.url}", mime: info.mime.clone(), start, hls: info.mode != "direct", title: if c.show_title != "" { c.show_title.clone() } else { c.title.clone() },
+        detail: if c.show_title != "" { "${place(c)} · ${c.title}" } else if c.year > 0 { "${c.year}" } else { "" }, art, chapters: info.chapters.clone(), volume: if muted { 0 } else { a.saved.volume },
+    })
+    a.playing = [Playing { info: info.clone(), position: start, buffered: start, captions, muted, full, shared: shared.clone(), shown_until: a.env.now + LINGER, reported: a.env.now }]
+    if captions >= 0 && !a.env.native_player { a.fetch_cues(mut fx, captions) }
+    if !(a.page() is .Player) { a.pages.push(.Player) }
+}
+
+fn App.fetch_cues(mut a: App, mut fx: Vec<Effect>, index: i64) {
+    if a.on() { for s in a.playing[0].info.subtitles { if s.index == index { a.ask(mut fx, .Cues(index), "GET", s.url, "") } } }
+}
+
+fn App.report(mut a: App, mut fx: Vec<Effect>, state: str) {
+    if !a.on() { return }
+    let p = a.playing[0]
+    let body = std.json.encode(bleam.api.Progress { session: p.info.session.clone(), item: p.info.item.id, position: p.position, duration: p.info.duration, state: state.clone() })
+    a.ask(mut fx, .Report, "POST", "/api/progress", body)
+    if a.on() { a.playing[0].reported = a.env.now }
+}
+
+/// Closes the player and returns to the page it was opened from.
+fn App.leave(mut a: App, mut fx: Vec<Effect>) {
+    let full = if a.on() { a.playing[0].full } else { false }
+    a.report(mut fx, "stopped")
+    if full { fx.push(.FullScreen(false)) }
+    fx.push(.Unload)
+    a.playing = []
+    a.opening = false
+    if a.page() is .Player { a.drop_page() }
+    if a.pages.len() == 0 { a.pages = [.Home] }
+    // The place in this title changed, and so did what to continue.
+    let p = a.page()
+    a.visit(mut fx, p)
+    if p != .Home && a.me is .Some(_) { a.ask(mut fx, .Home, "GET", "/api/home", "") }
+}
+
+fn App.play_next(mut a: App, mut fx: Vec<Effect>) {
+    let next = if a.on() { match a.playing[0].info.next { .Some(n) => n.id, .None => 0 } } else { 0 }
+    if next == 0 {
+        a.leave(mut fx)
+        return
+    }
+    let shared = if a.on() { a.playing[0].shared.clone() } else { "" }
+    a.report(mut fx, "stopped")
+    a.resume = 0
+    a.request_play(mut fx, next, -1, shared)
+}
+
+/// The part of a title a viewer may want to skip: its intro or recap.
+pub fn skippable(p: Playing) -> Option<(str, i64)> {
+    for c in p.info.chapters {
+        let t = std.text.ascii_lower_str(c.title)
+        let intro = t == "intro" || t.contains("opening credits") || t == "op" || t.contains("title sequence")
+        let recap = t.contains("recap") || t.contains("previously")
+        if (intro || recap) && p.position >= c.start && p.position < c.end - 2 * SECOND { return .Some((if intro { "Skip intro" } else { "Skip recap" }, c.end)) }
+    }
+    .None
+}
+
+/// Where the end credits start.
+pub fn credits(p: Playing) -> i64 {
+    for c in p.info.chapters {
+        let t = std.text.ascii_lower_str(c.title)
+        if c.start > p.info.duration * 3 / 4 && (t.contains("credits") || t == "outro") { return c.start }
+    }
+    p.info.duration - 25 * SECOND
+}
+
+/// Whether to offer the next episode now.
+pub fn next_due(p: Playing) -> bool { p.info.next is .Some(_) && !p.stay && p.info.duration > 60 * SECOND && p.position >= credits(p) }
+
+// Forms -------------------------------------------------------------------------------------------
+
+fn App.put(mut a: App, b: Box, text: str) {
+    let t = text.clone()
+    a.forms.error = ""
+    match b {
+        .Address => a.forms.address = t, .ServerName => a.forms.server_name = t, .Name => a.forms.name = t, .Password => a.forms.password = t,
+        .NewPassword => a.forms.new_password = t, .Code => a.forms.code = t, .Query => a.forms.query = t, .Note => a.forms.note = t, .Path => a.forms.path = t,
+        .LibraryName => a.forms.library_name = t, .Title => a.forms.title = t, .Year => a.forms.year = t, .Overview => a.forms.overview = t,
+        .PublicUrl => a.forms.public_url = t, .TmdbKey => a.forms.tmdb_key = t,
+    }
+}
+
+/// Fills the forms for the panel that is opening.
+fn App.open(mut a: App, mut fx: Vec<Effect>, s: Sheet) {
+    let query = a.forms.query.clone()
+    a.forms = Forms { query }
+    match s {
+        .Edit(id) => if a.title(id) is .Some(d) {
+            a.forms.title = d.card.title.clone()
+            a.forms.year = if d.card.year > 0 { "${d.card.year}" } else { "" }
+            a.forms.overview = d.overview.clone()
+        },
+        .Library(id) => {
+            for l in a.libraries { if l.id == id { a.forms.library_name = l.name.clone(); a.forms.kind = l.kind.clone(); a.forms.paths = l.paths.clone() } }
+            a.ask(mut fx, .Folders, "GET", "/api/folders", "")
+        },
+        .Invite => for l in a.libraries { a.forms.picked.push(l.id) },
+        .Access(id) => for u in a.people { if u.id == id { a.forms.picked = u.libraries.clone(); a.forms.download = u.can_download } },
+        _ => {},
+    }
+    if (s is .Invite | .Access(_)) && a.libraries.len() == 0 { a.ask(mut fx, .Libraries, "GET", "/api/libraries", "") }
+    a.sheet = s.clone()
+}
+
+/// The address links start with.
+pub fn App.base(a: App) -> str {
+    let given = match a.info { .Some(i) => i.address.clone(), .None => "" }
+    if given != "" { given } else { a.saved.server.clone() }
+}
+
+/// Reads an address the way people type one: a port or `http://` may be missing.
+pub fn address(typed: str) -> str {
+    let t = typed.trim()
+    while t.ends_with("/") { t = t[0..t.len() - 1].clone() }
+    if t == "" { return "" }
+    if t.starts_with("http://") || t.starts_with("https://") { return t }
+    // Names and numbers on a home network don't have certificates.
+    if t.contains(":") { "http://$t" } else if t.ends_with(".local") || !t.contains(".") || numeric(t) { "http://$t:8420" } else { "https://$t" }
+}
+
+priv fn numeric(s: str) -> bool {
+    for b in std.bytes.of_str(s) { if !(b == 46 || b >= 48 && b <= 57) { return false } }
+    true
+}
+
+/// Sends whichever form is open.
+fn App.submit(mut a: App, mut fx: Vec<Effect>) {
+    if a.forms.busy { return }
+    let f = a.forms.clone()
+    let device = a.env.name.clone()
+    a.forms.error = ""
+    let sheet = a.sheet.clone()
+    match sheet {
+        .Share(id) => a.send_form(mut fx, .ShareMade, "POST", "/api/shares", std.json.encode(bleam.api.ShareDraft { item: id, days: f.days, max_views: f.plays })),
+        .Edit(id) => a.send_form(mut fx, .Edited(id), "PUT", "/api/items/$id", std.json.encode(bleam.api.ItemDraft { title: f.title, year: std.num.parse_i64(f.year.trim()) ?? 0, overview: f.overview })),
+        .Library(id) => {
+            let paths = f.paths
+            if f.path.trim() != "" { paths.push(f.path.trim()) }
+            let d = std.json.encode(bleam.api.LibraryDraft { name: f.library_name, kind: f.kind, paths })
+            if id > 0 { a.send_form(mut fx, .LibrarySaved, "PUT", "/api/libraries/$id", d) } else { a.send_form(mut fx, .LibrarySaved, "POST", "/api/libraries", d) }
+        },
+        .Invite => a.send_form(mut fx, .InviteMade, "POST", "/api/invites", std.json.encode(bleam.api.InviteDraft { note: f.note, libraries: f.picked, days: f.days })),
+        .Access(id) => a.send_form(mut fx, .PersonSaved, "PUT", "/api/people/$id", std.json.encode(bleam.api.AccessDraft { libraries: f.picked, can_download: f.download })),
+        .Reset(id) => a.send_form(mut fx, .PasswordReset, "POST", "/api/people/$id", std.json.encode(bleam.api.PasswordChange { current: "", password: f.new_password })),
+        _ => {
+            let page = a.page()
+            match page {
+                .Connect => {
+                    let to = address(f.address)
+                    if to == "" { a.forms.error = "Type your server's address, such as 192.168.1.20 or films.example.com." } else {
+                        a.saved.server = to
+                        a.send_form(mut fx, .Info, "GET", "/api/info", "")
+                    }
+                },
+                .Setup => a.send_form(mut fx, .SignedIn, "POST", "/api/setup", std.json.encode(bleam.api.Setup { server_name: f.server_name, name: f.name, password: f.password, device })),
+                .SignIn => a.send_form(mut fx, .SignedIn, "POST", "/api/sign-in", std.json.encode(bleam.api.Credentials { name: f.name, password: f.password, device })),
+                .Join(code) => if a.welcome is .Ready(_) {
+                    a.send_form(mut fx, .SignedIn, "POST", "/api/join", std.json.encode(bleam.api.Join { code, name: f.name, password: f.password, device }))
+                } else if f.code.trim() != "" {
+                    let c = std.text.ascii_upper_str(f.code.trim()).clone()
+                    a.pages = [.Join(c.clone())]
+                    a.visit(mut fx, .Join(c))
+                },
+                .You => if f.code.trim() != "" { a.send_form(mut fx, .Approved, "POST", "/api/link/${f.code.trim()}/approve", "") }
+                    else { a.send_form(mut fx, .PasswordChanged, "POST", "/api/me/password", std.json.encode(bleam.api.PasswordChange { current: f.password, password: f.new_password })) },
+                .Server(_) => a.send_form(mut fx, .SettingsSaved, "PUT", "/api/settings", std.json.encode(bleam.api.SettingsDraft {
+                    server_name: f.server_name, public_url: f.public_url, tmdb_key: f.tmdb_key, transcode_height: f.height,
+                })),
+                _ => {},
+            }
+        },
+    }
+}
+
+fn App.send_form(mut a: App, mut fx: Vec<Effect>, want: Want, method: str, path: str, body: str) {
+    a.forms.busy = true
+    a.ask(mut fx, want, method, path, body)
+}
