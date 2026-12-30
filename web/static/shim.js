@@ -95,10 +95,11 @@ const run = {
     e.style.cssText = css
     if (on === '1') e.setAttribute('aria-pressed', 'true'); else e.removeAttribute('aria-pressed')
   },
-  T([id, text, hint]) {
+  T([id, text, hint, placeholder]) {
     const e = els.get(+id)
     if (e.matches('.i')) sketch(e, text)
-    else if (e.matches('.f')) { if (e.value !== text) e.value = text; e.setAttribute('aria-label', hint) }
+    else if (e.matches('.f')) { if (e.value !== text) e.value = text; e.placeholder = placeholder; e.setAttribute('aria-label', hint) }
+    else if (e.matches('img')) { if (e.getAttribute('src') !== text) { e.classList.remove('here'); e.src = text } e.alt = hint }
     else if (e.matches('.t')) e.textContent = text
     else if (hint) e.setAttribute('aria-label', hint)
   },
@@ -242,7 +243,7 @@ for (const [name, state] of [['playing', 'playing'], ['pause', 'paused'], ['wait
   video.addEventListener(name, () => { if (name !== 'pause' || !video.ended) { tell(STATE, 0, 0, 0, state); if (name === 'waiting') at() } })
 video.addEventListener('seeking', at)
 video.addEventListener('progress', at)
-video.addEventListener('error', () => { if (video.getAttribute('src')) tell(STATE, 0, 0, 0, video.error?.code === 4 ? "This browser can't play this file." : 'Playback stopped because the video could not be read.') })
+video.addEventListener('error', () => { if (video.getAttribute('src')) tell(STATE, 0, 0, 0, video.error?.code === 2 ? 'lost' : video.error?.code === 4 ? "This browser can't play this file." : 'Playback stopped because the video could not be read.') })
 video.addEventListener('webkitbeginfullscreen', () => tell(FULL, 0, 1))
 video.addEventListener('webkitendfullscreen', () => tell(FULL, 0, 0))
 document.addEventListener('fullscreenchange', () => tell(FULL, 0, document.fullscreenElement ? 1 : 0))

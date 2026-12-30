@@ -162,6 +162,9 @@ pub struct Playing {
     pub full: bool = false
     /// Set when playing through a share link.
     pub shared: str = ""
+    /// When the server was lost, and when to ask it again, or 0.
+    pub lost: i64 = 0
+    pub again: i64 = 0
 }
 
 @derive(Eq, Show)
@@ -172,7 +175,7 @@ pub struct Toast { pub text: str, pub bad: bool, pub until: i64 }
 pub enum Want {
     Info, Me, SignedIn, Welcome(str), PairStart, PairCheck
     Home, Libraries, Grid(i64), Title(i64), Search(str), List
-    Play, PlayShared(str), Report, Cues(i64)
+    Play, PlayShared(str), Report(str), Cues(i64)
     Marked(i64), Listed(i64), Edited(i64), Refreshed
     Shares, Shared(str), ShareMade, Invites, InviteMade, People, PersonSaved, Activity, Settings, SettingsSaved, Folders, LibrarySaved
     Devices, PasswordChanged, PasswordReset, Approved, Download, Gone
@@ -313,7 +316,10 @@ pub enum Video {
     Paused
     Waiting
     Ended
+    /// It can't be played, for a reason that trying again won't change.
     Failed(str)
+    /// The server stopped answering, which may pass.
+    Lost(str)
     Full(bool)
     /// The system's own player was closed.
     Closed

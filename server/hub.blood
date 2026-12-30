@@ -44,6 +44,8 @@ pub struct Play {
     /// The segment asked for last, which decides how far ahead to convert.
     pub wanted: i64
     pub next_run: u64
+    /// The share link it was opened through, or empty.
+    pub share: str
 }
 
 pub struct Pending {
@@ -66,16 +68,30 @@ pub struct State {
     /// Files whose subtitles are being extracted.
     pub extracting: Vec<i64>
     pub stopping: bool
+    /// Playbacks the owner ended, kept so their players are told why.
+    pub halted: Vec<str>
 }
 
 pub fn State.new() -> State {
-    State { plays: [], scans: [], pending: [], failures: [], queue: [], extracting: [], stopping: false }
+    State { plays: [], scans: [], pending: [], failures: [], queue: [], extracting: [], stopping: false, halted: [] }
 }
 
 /// A converter run to start, by playback and run number.
 pub struct Order { pub play: str, pub run: u64 }
 
-pub fn State.play(mut s: State, id: str) -> Option<u64> { s.plays.find_index({ p => p.id == id }) }
+/// Where a playback is in the list, unless it has ended.
+pub fn State.play(mut s: State, id: str) -> Option<u64> { s.plays.find_index({ p => p.id == id && p.state != "stopped" }) }
+
+/// Ends the playbacks `which` picks, on the owner's word.
+pub fn State.halt(mut s: State, which: (Play) -> bool) {
+    for p in mut s.plays {
+        if p.state != "stopped" && which(p) {
+            p.state = "stopped"
+            s.halted.push(p.id.clone())
+        }
+    }
+    if s.halted.len() > 500 { s.halted = s.halted[s.halted.len() - 250..].to_vec() }
+}
 
 /// Files to clean up and history to write after a playback ends.
 pub struct Ended { pub id: str, pub user: i64, pub item: i64, pub watched: i64 }

@@ -109,7 +109,7 @@ fn State.playlist(mut s: State, id: u32, status: i64, body: str) -> bool {
     if (id - REEL) / 2 != s.generation { return false }
     if status != 200 {
         s.generation += 1
-        return s.step(.Video(.Failed(if status == 0 { "The connection to the server was lost." } else { "The server couldn't start this title." })))
+        return s.step(.Video(if status == 0 || status == 404 { .Lost("The connection to the server was lost.") } else { .Failed("The server couldn't start this title.") }))
     }
     if id % 2 == 0 {
         let c = bleam.page.codecs(body)
@@ -141,6 +141,7 @@ fn State.feed(mut s: State, position: i64, held: str) {
             s.tell("pull", ["${s.generation}", "$i", "${r.base}${r.names[i.to_u64()]}"])
         }
     }
+    if r.hole() is .Some(to) { s.tell("seek", ["$to"]) }
     s.reel = .Some(r)
 }
 
@@ -157,12 +158,7 @@ fn State.pulled(mut s: State, generation: u32, piece: i64, good: bool) -> bool {
     } else { r.tries += 1 }
     let lost = r.tries > 4
     s.reel = .Some(r)
-    if lost { s.step(.Video(.Failed("The server stopped sending this title. It may be busy, or the file may be damaged."))) } else { false }
-}
-
-/// Playback ran dry at a small hole between two pieces: step over it.
-fn State.hop(mut s: State) {
-    if s.reel is .Some(r) { for h in r.held { if h.0 > r.position && h.0 - r.position < 800 { s.tell("seek", ["${h.0 + 20}"]); return } } }
+    if lost { s.step(.Video(.Lost("The server stopped sending this title. It may be busy, or the file may be damaged."))) } else { false }
 }
 
 // Drawing -----------------------------------------------------------------------------------------
@@ -199,7 +195,7 @@ fn State.draw(mut s: State) needs { Page } {
             .Paint { id, at } => s.paint(id, at),
             .Content { id, at } => {
                 let n = s.screen.nodes[at.to_u64()]
-                s.tell("T", ["$id", if n.kind is .Icon { bleam.page.icon(n.text) } else { n.text.clone() }, if n.kind is .Field { n.name.clone() } else { n.hint.clone() }])
+                s.tell("T", ["$id", if n.kind is .Icon { bleam.page.icon(n.text) } else { n.text.clone() }, if n.kind is .Field { n.name.clone() } else { n.hint.clone() }, n.hint.clone()])
             },
             .Extent { id, at } => {
                 let n = s.screen.nodes[at.to_u64()]
@@ -330,8 +326,7 @@ fn State.happened(mut s: State, kind: u32, id: u32, x: f64, y: f64, text: str) -
             return s.step(.Video(.At { position: x.to_i64(), buffered: y.to_i64() }))
         },
         STATE => {
-            if text == "waiting" { s.hop() }
-            return s.step(.Video(match text { "playing" => .Playing, "paused" => .Paused, "waiting" => .Waiting, "ended" => .Ended, _ => .Failed(text.clone()) }))
+            return s.step(.Video(match text { "playing" => .Playing, "paused" => .Paused, "waiting" => .Waiting, "ended" => .Ended, "lost" => .Lost("The connection to the server was lost."), _ => .Failed(text.clone()) }))
         },
         FULL => return s.step(.Video(.Full(x > 0.0))),
         PULLED => return s.pulled(id, x.to_i64(), y > 0.0),

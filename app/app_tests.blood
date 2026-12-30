@@ -129,3 +129,38 @@ test "addresses, lengths and captions" {
     let c = cues("WEBVTT\n\n1\n00:01.500 --> 00:03.000 line:90%\n<i>Hello</i> &amp;\nyou\n\n00:01:04.000 --> 00:01:05.000\nBye\n")
     assert c == [Cue { from: 1_500, to: 3_000, text: "Hello &\nyou" }, Cue { from: 64_000, to: 65_000, text: "Bye" }]
 }
+
+test "a lost playback goes on where it was, unless the owner stopped it" {
+    let a = signed_in()
+    let fx = a.step(.Play(4))
+    let _ = answer(mut a, fx, "/api/play", 200, play_info(.None))
+    let _ = a.step(.Video(.Playing))
+    let _ = a.step(.Video(.At { position: 200_000, buffered: 0 }))
+    let t = a.env.now
+    assert a.step(.Video(.Lost("Gone."))).len() == 0 && a.playing[0].phase == .Waiting
+    // The first try finds the server still down, the second finds it back.
+    let first = a.step(.Tick(t + 2_500))
+    let _ = answer(mut a, first, "/api/play", 0, "")
+    assert a.on() && a.playing[0].phase == .Waiting
+    let second = a.step(.Tick(t + 5_000))
+    let back = answer(mut a, second, "/api/play", 200, play_info(.None))
+    assert back[0] is .Load { start: 200_000, .. }
+    let _ = a.step(.Video(.Playing))
+    let report = a.step(.Tick(t + 60_000))
+    let told = answer(mut a, report, "/api/progress", 410, "{\"error\":\"The server's owner stopped this.\"}")
+    assert told == [Effect.Unload] && a.playing[0].phase == .Broken && a.playing[0].error == "The server's owner stopped this."
+}
+
+test "a server that stays away ends the wait" {
+    let a = signed_in()
+    let fx = a.step(.Play(4))
+    let _ = answer(mut a, fx, "/api/play", 200, play_info(.None))
+    let _ = a.step(.Video(.Playing))
+    let t = a.env.now
+    let _ = a.step(.Video(.Lost("Gone.")))
+    for i in 1..20i64 {
+        let again = a.step(.Tick(t + i * 2_500))
+        if again.len() > 0 { let _ = answer(mut a, again, "/api/play", 0, "") }
+    }
+    assert a.playing[0].phase == .Broken
+}

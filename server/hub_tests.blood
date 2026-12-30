@@ -17,3 +17,10 @@ test "a library is queued once" {
     s.request_scan(3)
     assert s.queue == [3]
 }
+
+test "what the owner stops stays stopped" {
+    let s = State.new()
+    s.halted = ["old"]
+    s.halt({ p => p.user == 1 })
+    assert s.halted == ["old"] && s.play("old") is .None
+}

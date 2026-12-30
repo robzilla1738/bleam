@@ -72,7 +72,7 @@ priv fn activity(mut v: stage.Ui<Msg>, a: App, l: Look) {
                             face(mut v, p.user, p.hue, 20.0)
                             v.text("${p.user} on ${p.device}${if p.state == "paused" { ", paused" } else { "" }}", one_line(l.small()), stage.Style { grow: 1.0 })
                         }
-                        v.text("${mode_name(p.mode)}. ${p.reason}", stage.Type { lines: 2, ..tinted(l.small(), l.soft) })
+                        v.text(p.reason, stage.Type { lines: 2, ..tinted(l.small(), l.soft) })
                     }
                     round(mut v, l, "stop", "Stop this", .Open(.Confirm { title: "Stop this for ${p.user}?", text: "Their player closes. They can start it again.", yes: "Stop it", then: .StopPlay(p.session.clone()) }))
                 }
@@ -80,8 +80,6 @@ priv fn activity(mut v: stage.Ui<Msg>, a: App, l: Look) {
         }
     }
 }
-
-fn mode_name(mode: str) -> str { match mode { "direct" => "Playing the file itself", "remux" => "Repackaging", "transcode" => "Converting", _ => mode.clone() } }
 
 fn kind_name(kind: str) -> str { match kind { "shows" => "Shows", "videos" => "Home videos", _ => "Films" } }
 

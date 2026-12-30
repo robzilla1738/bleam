@@ -25,6 +25,7 @@ pub struct Opening {
     pub next: Option<bleam.api.Card>
     /// The tallest picture the owner lets this server convert to, or 0.
     pub most: i64 = 0
+    pub share: str = ""
 }
 
 /// Opens a playback and says how to play it.
@@ -88,9 +89,12 @@ pub fn open(o: Opening, tools: bleam.server.convert.Tools, hub: std.sync.Mutex<b
     let play = bleam.server.hub.Play {
         id, user: o.user, user_name: o.user_name.clone(), hue: o.hue, device: o.device.clone(), item: card.id, card: card.clone(),
         file: o.file.id, path, probe: p, plan, bounds, subtitles, started_at: now, seen: now, position: start, state: "playing",
-        watched: 0, reported: now, runs: [], wanted: 0, next_run: 1,
+        watched: 0, reported: now, runs: [], wanted: 0, next_run: 1, share: o.share.clone(),
     }
-    hub.with({ mut s => s.plays.push(play.clone()) })
+    hub.with({ mut s =>
+        if s.play(o.request.instead_of) is .Some(i) { s.plays[i].state = "stopped" }
+        s.plays.push(play.clone())
+    })
     info
 }
 

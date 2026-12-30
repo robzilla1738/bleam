@@ -233,8 +233,31 @@ fn App.store_title(mut a: App, move d: bleam.api.Detail) {
 
 fn App.request_play(mut a: App, mut fx: Vec<Effect>, item: i64, audio: i64, shared: str) {
     a.opening = true
-    let r = bleam.api.PlayRequest { item, caps: a.env.caps.clone(), quality: a.saved.quality, audio, file: 0 }
+    let instead_of = if a.on() { a.playing[0].info.session.clone() } else { "" }
+    let r = bleam.api.PlayRequest { item, caps: a.env.caps.clone(), quality: a.saved.quality, audio, file: 0, instead_of }
     if shared == "" { a.ask(mut fx, .Play, "POST", "/api/play", std.json.encode(r)) } else { a.ask(mut fx, .PlayShared(shared.clone()), "POST", "/api/shared/$shared/play", std.json.encode(r)) }
+}
+
+/// Opens what is playing again from where the picture is, with the sound track `audio`.
+fn App.reopen(mut a: App, mut fx: Vec<Effect>, audio: i64) {
+    let item = a.playing[0].info.item.id
+    let shared = a.playing[0].shared.clone()
+    a.resume = a.playing[0].position
+    a.playing[0].menu = .None
+    a.playing[0].phase = .Loading
+    a.playing[0].again = 0
+    a.dirty = true
+    a.request_play(mut fx, item, audio, shared)
+}
+
+/// After losing the server: whether to wait and ask again. A restart takes seconds, so this gives up after half a minute.
+fn App.hopes(mut a: App) -> bool {
+    let now = a.env.now
+    if a.playing[0].lost == 0 || now - a.playing[0].lost > 120_000 { a.playing[0].lost = now }
+    if now - a.playing[0].lost > 30_000 { return false }
+    a.playing[0].again = now + 2_000
+    a.playing[0].phase = .Waiting
+    true
 }
 
 /// The server said how: open the player.
@@ -242,6 +265,7 @@ fn App.begin(mut a: App, mut fx: Vec<Effect>, info: bleam.api.PlayInfo, shared: 
     a.opening = false
     let start = if a.resume >= 0 { a.resume } else { info.start }
     a.resume = -1
+    let lost = if a.on() { a.playing[0].lost } else { 0 }
     let muted = if a.on() { a.playing[0].muted } else { false }
     let full = if a.on() { a.playing[0].full } else { false }
     let captions: i64 = -1
@@ -252,7 +276,7 @@ fn App.begin(mut a: App, mut fx: Vec<Effect>, info: bleam.api.PlayInfo, shared: 
         url: "${a.saved.server}${info.url}", mime: info.mime.clone(), start, hls: info.mode != "direct", title: if c.show_title != "" { c.show_title.clone() } else { c.title.clone() },
         detail: if c.show_title != "" { "${place(c)} · ${c.title}" } else if c.year > 0 { "${c.year}" } else { "" }, art, chapters: info.chapters.clone(), volume: if muted { 0 } else { a.saved.volume },
     })
-    a.playing = [Playing { info: info.clone(), position: start, buffered: start, captions, muted, full, shared: shared.clone(), shown_until: a.env.now + LINGER, reported: a.env.now }]
+    a.playing = [Playing { info: info.clone(), position: start, buffered: start, captions, muted, full, shared: shared.clone(), shown_until: a.env.now + LINGER, reported: a.env.now, lost }]
     if captions >= 0 && !a.env.native_player { a.fetch_cues(mut fx, captions) }
     if !(a.page() is .Player) { a.pages.push(.Player) }
 }
@@ -265,7 +289,7 @@ fn App.report(mut a: App, mut fx: Vec<Effect>, state: str) {
     if !a.on() { return }
     let p = a.playing[0]
     let body = std.json.encode(bleam.api.Progress { session: p.info.session.clone(), item: p.info.item.id, position: p.position, duration: p.info.duration, state: state.clone() })
-    a.ask(mut fx, .Report, "POST", "/api/progress", body)
+    a.ask(mut fx, .Report(p.info.session.clone()), "POST", "/api/progress", body)
     if a.on() { a.playing[0].reported = a.env.now }
 }
 
@@ -292,7 +316,8 @@ fn App.play_next(mut a: App, mut fx: Vec<Effect>) {
         return
     }
     let shared = if a.on() { a.playing[0].shared.clone() } else { "" }
-    a.report(mut fx, "stopped")
+    // The next request ends this playback; the report is only for where the viewer got to.
+    if shared == "" { a.report(mut fx, "ended") }
     a.resume = 0
     a.request_play(mut fx, next, -1, shared)
 }

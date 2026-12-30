@@ -67,9 +67,19 @@ pub fn Reel.next(r: Reel) -> Option<u64> {
     if r.names.len() == 0 { return .None }
     let ready = r.ready()
     if ready - r.position > AHEAD { return .None }
-    // Pieces end a frame or so away from where the playlist says; look just past the edge.
-    let at = ready + 150
+    // Pieces end a frame or so away from where the playlist says, so look just past the edge of what is
+    // here. With nothing here yet, the piece wanted is the one that holds the picture.
+    let at = if ready > r.position { ready + 150 } else { r.position }
     for i in 0..r.names.len() { if at < r.starts[i + 1] && (at >= r.starts[i] || i == 0) { return .Some(i) } }
+    .None
+}
+
+/// Where to go on from when the picture stands in a small hole between pieces, which a browser never crosses itself.
+pub fn Reel.hole(r: Reel) -> Option<i64> {
+    for h in r.held { if r.position >= h.0 && r.position < h.1 { return .None } }
+    // The piece on its way may be the one that fills it.
+    if r.busy >= 0 && r.position >= r.starts[r.busy.to_u64()] && r.position < r.starts[(r.busy + 1).to_u64()] { return .None }
+    for h in r.held { if h.0 > r.position && h.0 - r.position < 800 { return .Some(h.0 + 20) } }
     .None
 }
 
@@ -90,9 +100,26 @@ test "a playlist becomes pieces, and the right one is fetched" {
     // Jumping past what has arrived fetches where the viewer went.
     r.position = 9_000
     assert r.next() == .Some(2u64)
+    // Just before an edge is still the piece before it.
+    r.position = 8_400
+    assert r.next() == .Some(1u64)
+    r.position = 9_000
     r.held = [(0i64, 3_990i64), (8_500i64, 11_740i64)]
     assert r.next() == .None
     assert codecs("#EXT-X-STREAM-INF:BANDWIDTH=1,CODECS=\"avc1.640028,mp4a.40.2\"\nvideo.m3u8") == "avc1.640028,mp4a.40.2"
+}
+
+test "a small hole is stepped over once nothing is coming to fill it" {
+    let r = Reel { base: "", names: ["0", "1"], starts: [0i64, 4_000, 8_000], position: 3_950, held: [(0i64, 3_900i64), (4_100i64, 8_000i64)] }
+    assert r.hole() == .Some(4_120)
+    r.busy = 0
+    assert r.hole() is .None
+    r.busy = -1
+    r.position = 3_000
+    assert r.hole() is .None
+    r.position = 3_950
+    r.held = [(0i64, 2_000i64), (6_000i64, 8_000i64)]
+    assert r.hole() is .None
 }
 
 test "enough ahead is enough, and what is long past goes" {

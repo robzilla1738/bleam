@@ -104,9 +104,9 @@ priv fn api(ask: bleam.server.wire.Ask, site: Site, hub: std.sync.Mutex<bleam.se
         },
         "POST play" => {
             let r = body<bleam.api.PlayRequest>(ask)?
-            bleam.server.wire.json(play(r, lens, me.person, me.device, site, hub)?)
+            bleam.server.wire.json(play(r, lens, me.person, me.device, "", site, hub)?)
         },
-        "GET shares" | "POST shares" | "DELETE shares" => shares(ask, me, lens)?,
+        "GET shares" | "POST shares" | "DELETE shares" => shares(ask, me, lens, hub)?,
         "GET art" => fail missing(),
         _ => {
             owner(me)?
@@ -138,7 +138,7 @@ priv fn admin(ask: bleam.server.wire.Ask, what: str, me: bleam.server.auth.Calle
         "GET activity" => activity(hub)?,
         "DELETE activity" => {
             let gone = seg(ask, 2)
-            hub.with({ mut s => if s.play(gone) is .Some(i) { s.plays[i].state = "stopped" } })
+            hub.with({ mut s => s.halt({ p => p.id == gone }) })
             bleam.server.wire.done()
         },
         "GET settings" => bleam.server.wire.json(settings()?),
@@ -166,7 +166,7 @@ priv fn admin(ask: bleam.server.wire.Ask, what: str, me: bleam.server.auth.Calle
         "DELETE people" => {
             if id == me.person.id { fail bleam.server.auth.no(400, "You can't remove yourself.") }
             let _ = sql"DELETE FROM users WHERE id = $id".exec()?
-            hub.with({ mut s => for p in mut s.plays { if p.user == id { p.state = "stopped" } } })
+            hub.with({ mut s => s.halt({ p => p.user == id }) })
             bleam.server.wire.done()
         },
         "GET invites" | "POST invites" | "DELETE invites" => invites(ask)?,
@@ -541,7 +541,7 @@ priv fn correct(ask: bleam.server.wire.Ask, lens: bleam.server.catalog.Lens, id:
 
 // Playback ----------------------------------------------------------------------------------------
 
-priv fn play(r: bleam.api.PlayRequest, lens: bleam.server.catalog.Lens, who: bleam.server.auth.Person, device: str, site: Site, hub: std.sync.Mutex<bleam.server.hub.State>) -> bleam.api.PlayInfo
+priv fn play(r: bleam.api.PlayRequest, lens: bleam.server.catalog.Lens, who: bleam.server.auth.Person, device: str, share: str, site: Site, hub: std.sync.Mutex<bleam.server.hub.State>) -> bleam.api.PlayInfo
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Random } fails { bleam.server.auth.Refused, sql.Error }
 {
     let row = bleam.server.catalog.item(lens, r.item)?
@@ -556,7 +556,7 @@ priv fn play(r: bleam.api.PlayRequest, lens: bleam.server.catalog.Lens, who: ble
     let most = std.num.parse_i64(bleam.server.schema.setting("transcode_height")?) ?? 0
     let next = if card.kind == "episode" { bleam.server.catalog.next_after(lens, card.show, card.id)? } else { Option<bleam.api.Card>.None }
     bleam.server.stream.open(bleam.server.stream.Opening {
-        user: who.id, user_name: who.name.clone(), hue: who.hue, device: device.clone(), card, file: best(files, r), request: r.clone(), next, most,
+        user: who.id, user_name: who.name.clone(), hue: who.hue, device: device.clone(), card, file: best(files, r), request: r.clone(), next, most, share: share.clone(),
     }, site.tools, hub)?
 }
 
@@ -644,7 +644,11 @@ priv fn progress(ask: bleam.server.wire.Ask, hub: std.sync.Mutex<bleam.server.hu
         },
         .None => Option<(i64, i64, i64, i64)>.None,
     } })
-    let .Some(p) = who else { fail bleam.server.auth.no(404, "This playback has ended.") }
+    let .Some(p) = who else {
+        // A player may carry on after a restart by asking again, but not after the owner stopped it.
+        if hub.with({ mut s => s.halted.contains(r.session) }) { fail bleam.server.auth.no(410, "The server's owner stopped this.") }
+        fail bleam.server.auth.no(404, "This playback has ended.")
+    }
     let _ = sql"UPDATE history SET watched_ms = ${p.3} WHERE session = ${r.session}".exec()?
     if p.0 > 0 { remember(p.0, p.1, r.position, p.2, now)? }
     bleam.server.wire.done()
@@ -675,7 +679,7 @@ pub fn remember(user: i64, item: i64, position: i64, credits: i64, now: i64) nee
 @derive(sql.Row)
 priv struct ShareRow { token: str, item: i64, user: i64, created_at: i64, expires_at: i64, views: i64, max_views: i64 }
 
-priv fn shares(ask: bleam.server.wire.Ask, me: bleam.server.auth.Caller, lens: bleam.server.catalog.Lens) -> bleam.server.wire.Answer
+priv fn shares(ask: bleam.server.wire.Ask, me: bleam.server.auth.Caller, lens: bleam.server.catalog.Lens, hub: std.sync.Mutex<bleam.server.hub.State>) -> bleam.server.wire.Answer
     needs { sql.Db, std.sys.Clock, std.sys.Random } fails { bleam.server.auth.Refused, sql.Error }
 {
     let now = bleam.server.schema.now()
@@ -691,7 +695,8 @@ priv fn shares(ask: bleam.server.wire.Ask, me: bleam.server.auth.Caller, lens: b
     }
     if ask.method is .Delete {
         let token = seg(ask, 2)
-        let _ = sql"DELETE FROM shares WHERE token = $token AND (user = ${me.person.id} OR ${me.person.owner})".exec()?
+        let gone = sql"DELETE FROM shares WHERE token = $token AND (user = ${me.person.id} OR ${me.person.owner})".exec()?
+        if gone > 0 { hub.with({ mut s => s.halt({ p => p.share == token }) }) }
     }
     let out: Vec<bleam.api.Share> = []
     for r in sql"SELECT token, item, user, created_at, expires_at, views, max_views FROM shares
@@ -739,14 +744,18 @@ priv fn play_shared(ask: bleam.server.wire.Ask, site: Site, hub: std.sync.Mutex<
 {
     let r = body<bleam.api.PlayRequest>(ask)?
     let s = open_share(seg(ask, 2), r.item, site)?
+    let token = s.0.token.clone()
     // Counting and checking in one statement keeps a limit exact when two people press Play at once.
-    let counted = sql"UPDATE shares SET views = views + 1 WHERE token = ${s.0.token} AND (max_views = 0 OR views < max_views) RETURNING views AS id".returning_opt<bleam.server.auth.Id>()?
+    // Going on with a playback this link already opened, in another quality, isn't another play.
+    let again = hub.with({ mut s => match s.play(r.instead_of) { .Some(i) => s.plays[i].share == token, .None => false } })
+    let more = if again { 0i64 } else { 1i64 }
+    let counted = sql"UPDATE shares SET views = views + $more WHERE token = $token AND ($again OR max_views = 0 OR views < max_views) RETURNING views AS id".returning_opt<bleam.server.auth.Id>()?
     if counted is .None { fail bleam.server.auth.no(403, "This link has been played as many times as it allows.") }
     let from = bleam.server.auth.person(s.0.user)?
     let guest = bleam.server.auth.Person { id: 0, name: "Guest of ${from.name}", owner: false, hue: from.hue, can_download: false }
-    let info = play(r, s.1, guest, "Shared link", site, hub) catch {
+    let info = play(r, s.1, guest, "Shared link", token, site, hub) catch {
         bleam.server.auth.Refused { status, message } => {
-            let _ = sql"UPDATE shares SET views = views - 1 WHERE token = ${s.0.token}".exec()?
+            if !again { let _ = sql"UPDATE shares SET views = views - 1 WHERE token = $token".exec()? }
             fail bleam.server.auth.no(status, message)
         },
         e => fail e,

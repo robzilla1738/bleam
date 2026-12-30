@@ -125,14 +125,8 @@ pub fn App.step(mut a: App, msg: Msg) -> Vec<Effect> {
             fx.push(.Save { key: "quality", value: "$n" })
             // Changing it while watching picks up where the picture is.
             if a.on() {
-                let item = a.playing[0].info.item.id
                 let audio = a.playing[0].info.audio
-                let shared = a.playing[0].shared.clone()
-                a.resume = a.playing[0].position
-                a.playing[0].menu = .None
-                a.playing[0].phase = .Loading
-                a.report(mut fx, "stopped")
-                a.request_play(mut fx, item, audio, shared)
+                a.reopen(mut fx, audio)
             }
         },
 
@@ -165,15 +159,7 @@ pub fn App.step(mut a: App, msg: Msg) -> Vec<Effect> {
             a.wake()
         },
         .Captions(i) => a.set_captions(mut fx, i),
-        .Audio(i) => if a.on() {
-            let item = a.playing[0].info.item.id
-            let shared = a.playing[0].shared.clone()
-            a.resume = a.playing[0].position
-            a.playing[0].menu = .None
-            a.playing[0].phase = .Loading
-            a.report(mut fx, "stopped")
-            a.request_play(mut fx, item, i, shared)
-        },
+        .Audio(i) => if a.on() { a.reopen(mut fx, i) },
         .Next => a.play_next(mut fx),
         .Stay => if a.on() { a.playing[0].stay = true },
         .Full => if a.on() { fx.push(.FullScreen(!a.playing[0].full)) },
@@ -194,7 +180,7 @@ fn App.reply(mut a: App, mut fx: Vec<Effect>, id: u32, status: i64, body: str) {
     let want = a.requests[i].want.clone()
     a.requests.retain({ r => r.id != id })
     // The answer to a report never shows anywhere, so it isn't worth drawing the page again.
-    if want is .Report { a.dirty = false }
+    if want is .Report(_) { a.dirty = false }
     if status < 200 || status >= 300 {
         a.failed(mut fx, want, status, body)
         return
@@ -373,7 +359,7 @@ fn App.answered(mut a: App, mut fx: Vec<Effect>, want: Want, body: str) -> bool 
             a.visit(mut fx, p)
         },
         .Listed(_) => a.ask(mut fx, .List, "GET", "/api/list", ""),
-        .Report => {},
+        .Report(_) => {},
     }
     true
 }
@@ -400,7 +386,7 @@ fn App.failed(mut a: App, mut fx: Vec<Effect>, want: Want, status: i64, body: st
     let name = match a.info { .Some(i) => i.name.clone(), .None => "the server" }
     let why = if status == 0 { "Can't reach $name. Check that it's running and that you're on the right network." }
         else { match read<bleam.api.Fault>(body) { .Some(f) => f.error.clone(), .None => "The server answered with an error ($status)." } }
-    if status == 401 && !(want is .SignedIn | .Report) {
+    if status == 401 && !(want is .SignedIn | .Report(_)) {
         a.forget(mut fx)
         return
     }
@@ -419,13 +405,25 @@ fn App.failed(mut a: App, mut fx: Vec<Effect>, want: Want, status: i64, body: st
         .Welcome(_) => a.welcome = .Failed(why),
         .Play | .PlayShared(_) => {
             a.opening = false
+            if a.on() && (status == 0 || status >= 500) && a.hopes() { return }
             a.resume = -1
             if a.on() { a.playing[0].phase = .Broken; a.playing[0].error = why } else { a.say(why, true) }
+        },
+        .Report(session) => if a.on() && a.playing[0].info.session == session {
+            if status == 410 {
+                fx.push(.Unload)
+                a.playing[0].phase = .Broken
+                a.playing[0].error = why
+                a.dirty = true
+            } else if status == 404 {
+                // The server restarted, or this device slept: it needs a new playback to go on with.
+                if a.playing[0].phase is .Paused { a.playing[0].lost = a.env.now } else if a.hopes() { a.dirty = true }
+            }
         },
         // The code ran out: show a new one.
         .PairCheck => if status == 404 { a.pair = .None; a.visit(mut fx, .Pair) },
         .Me => a.home = .Failed(why),
-        .Report | .Cues(_) | .Activity => {},
+        .Cues(_) | .Activity => {},
         _ => if a.forms.busy {
             a.forms.busy = false
             a.forms.error = why
@@ -468,7 +466,10 @@ fn App.tick(mut a: App, mut fx: Vec<Effect>, now: i64) {
         if hide { a.dirty = true }
         let due = a.playing[0].phase == .Playing && now - a.playing[0].reported >= 10_000
         let paused = a.playing[0].phase == .Paused && now - a.playing[0].reported >= 60_000
-        if due { a.report(mut fx, "playing") } else if paused { a.report(mut fx, "paused") }
+        if a.playing[0].again > 0 && now >= a.playing[0].again {
+            let audio = a.playing[0].info.audio
+            a.reopen(mut fx, audio)
+        } else if due { a.report(mut fx, "playing") } else if paused { a.report(mut fx, "paused") }
     }
 }
 
@@ -505,7 +506,7 @@ fn App.sure(mut a: App, mut fx: Vec<Effect>, s: Sure) {
         .DropInvite(c) => a.ask(mut fx, .Invites, "DELETE", "/api/invites/$c", ""),
         .StopPlay(id) => a.ask(mut fx, .Gone, "DELETE", "/api/activity/$id", ""),
         .SignOut => {
-            a.ask(mut fx, .Report, "POST", "/api/sign-out", "")
+            a.ask(mut fx, .Report(""), "POST", "/api/sign-out", "")
             a.forget(mut fx)
         },
     }
@@ -557,6 +558,12 @@ fn App.toggle(mut a: App, mut fx: Vec<Effect>) {
     if !a.on() { return }
     // The answer is assumed, so two quick presses mean pause and then play.
     let going = a.playing[0].phase is .Playing | .Waiting
+    // Paused so long that the server let go of it.
+    if !going && a.playing[0].lost > 0 && a.playing[0].phase is .Paused {
+        let audio = a.playing[0].info.audio
+        a.reopen(mut fx, audio)
+        return
+    }
     a.playing[0].phase = if going { .Paused } else { .Playing }
     fx.push(if going { Effect.Hold } else { Effect.Run })
     a.report(mut fx, if going { "paused" } else { "playing" })
@@ -639,6 +646,7 @@ fn App.video(mut a: App, mut fx: Vec<Effect>, v: Video) {
             .Waiting => if a.playing[0].phase == .Playing { a.playing[0].phase = .Waiting },
             .Ended => { a.playing[0].phase = .Ended; a.playing[0].position = a.playing[0].info.duration; ended = true },
             .Failed(why) => { a.playing[0].phase = .Broken; a.playing[0].error = why.clone() },
+            .Lost(why) => if !(a.playing[0].phase is .Broken) && !a.hopes() { a.playing[0].phase = .Broken; a.playing[0].error = why.clone() },
             .Full(on) => a.playing[0].full = on,
             .Closed => closed = true,
         }

@@ -224,6 +224,8 @@ pub struct PlayRequest {
     pub audio: i64
     /// Which version to play when a title has several; 0 picks the best.
     pub file: i64 = 0
+    /// The playback this one takes over from, as when its quality changes. It ends, and doesn't count twice.
+    pub instead_of: str = ""
 }
 
 @derive(std.Json, Eq, Show)
