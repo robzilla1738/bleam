@@ -554,7 +554,12 @@ fn App.wake(mut a: App) {
 pub fn showing(p: Playing, now: i64) -> bool { p.shown_until > now || p.phase != .Playing || p.menu != .None || p.drag >= 0 }
 
 fn App.toggle(mut a: App, mut fx: Vec<Effect>) {
-    if a.on() { fx.push(if a.playing[0].phase is .Playing | .Waiting { Effect.Hold } else { Effect.Run }) }
+    if !a.on() { return }
+    // The answer is assumed, so two quick presses mean pause and then play.
+    let going = a.playing[0].phase is .Playing | .Waiting
+    a.playing[0].phase = if going { .Paused } else { .Playing }
+    fx.push(if going { Effect.Hold } else { Effect.Run })
+    a.report(mut fx, if going { "paused" } else { "playing" })
     a.wake()
     a.dirty = true
 }

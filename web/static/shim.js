@@ -5,6 +5,8 @@ const TAP = 1, TYPE = 2, SUBMIT = 3, SLIDE = 4, SCROLL = 5, KEY = 6, REPLY = 7, 
 const $ = (tag, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; return e }
 const root = document.getElementById('stage'), rule = $('div'), video = $('video')
 const tv = new URLSearchParams(location.search).has('tv')
+// A browser may refuse to start sound before a click: show that it's waiting for one.
+const roll = () => video.play().catch(e => { if (e.name === 'NotAllowedError') tell(STATE, 0, 0, 0, 'paused') })
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
 const els = new Map(), sizes = new Map()
 let wasm, app = 0n, inside = false, drawing = false, zoom = 1
@@ -121,8 +123,8 @@ const run = {
     if (token) headers.Authorization = 'Bearer ' + token
     if (body) headers['Content-Type'] = 'application/json'
     fetch(url, { method, headers, body: body || undefined, keepalive: url.endsWith('/progress') })
-      .then(async r => tell(REPLY, +id, r.status, 0, await r.text()))
-      .catch(() => tell(REPLY, +id, 0))
+      .then(async r => [r.status, await r.text()]).catch(() => [0, ''])
+      .then(([status, text]) => tell(REPLY, +id, status, 0, text))
   },
   save([key, value]) { try { localStorage.setItem('bleam.' + key, value) } catch {} },
   path([path, push]) { if (path !== location.pathname) history[push === '1' ? 'pushState' : 'replaceState'](null, '', path + location.search) },
@@ -142,14 +144,14 @@ const run = {
     video.volume = volume / 100
     begin = start / 1000
     if (url) { video.src = url; video.currentTime = begin }
-    video.play().catch(() => {})
+    roll()
     if ('mediaSession' in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({ title, artist, artwork: art ? [{ src: art }] : [] })
       const hop = by => () => tell(KEY, 0, 0, 0, by)
       for (const [name, key] of [['seekbackward', 'j'], ['seekforward', 'l'], ['nexttrack', 'n']]) navigator.mediaSession.setActionHandler(name, hop(key))
     }
   },
-  play() { video.play().catch(() => {}) },
+  play() { roll() },
   pause() { video.pause() },
   seek([ms]) { video.currentTime = ms / 1000; at() },
   volume([n]) { video.volume = n / 100 },
@@ -172,7 +174,7 @@ const run = {
       video.currentTime = begin
       at()
     }, { once: true })
-    video.play().catch(() => {})
+    roll()
   },
   async pull([gen, piece, url]) {
     const m = reel
@@ -235,7 +237,13 @@ setInterval(() => { if (video.src && !video.paused) at() }, 120)
 
 // The page ----------------------------------------------------------------------------------------
 const idOf = e => +e.dataset.id
-root.addEventListener('click', e => { const t = e.target.closest('.tap'); if (t && !t.closest('.out')) tell(TAP, idOf(t)) })
+root.addEventListener('click', e => { 
+  const t = e.target.closest('.tap')
+  if (!t || t.closest('.out')) return
+  // Over a film, the keyboard belongs to the player again once a button was clicked.
+  if (e.detail && video.isConnected) t.blur()
+  tell(TAP, idOf(t))
+})
 root.addEventListener('input', e => { if (e.target.matches('.f')) tell(TYPE, idOf(e.target), 0, 0, e.target.value) })
 let pointer = 0
 root.addEventListener('pointermove', () => { const now = performance.now(); if (els.size && video.isConnected && now - pointer > 300) { pointer = now; tell(MOVED) } })
@@ -279,7 +287,7 @@ function measure() {
   return [innerWidth / zoom, innerHeight / zoom]
 }
 addEventListener('resize', () => { const [w, h] = measure(); tell(RESIZE, 0, w, h) })
-setInterval(() => tell(TICK, 0, Date.now()), 1000)
+setInterval(() => tell(TICK, 0, Date.now()), 500)
 
 // Starting ----------------------------------------------------------------------------------------
 function caps() {

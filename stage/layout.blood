@@ -93,7 +93,7 @@ priv fn line<M>(mut t: Vec<Node<M>>, i: u32, room_w: f32, room_h: f32, has_w: bo
             count += 1.0
             if t[c].style.grow > 0.0 && main < ENDLESS { shares += t[c].style.grow } else {
                 let left = (main - used).max(0.0)
-                if row { fit(mut t, k, left, cross, -1.0, own(t[c].style.h, stretch, cross)) } else { fit(mut t, k, cross, left, own(t[c].style.w, stretch, cross), -1.0) }
+                if row { fit(mut t, k, left, cross, -1.0, own(t[c].style.h, stretch, cross, t[c].style.max_h)) } else { fit(mut t, k, cross, left, own(t[c].style.w, stretch, cross, t[c].style.max_w), -1.0) }
                 used += if row { t[c].width } else { t[c].height }
                 widest = widest.max(if row { t[c].height } else { t[c].width })
             }
@@ -110,7 +110,7 @@ priv fn line<M>(mut t: Vec<Node<M>>, i: u32, room_w: f32, room_h: f32, has_w: bo
             let c = k.to_u64()
             if t[c].style.pin is .None && t[c].style.grow > 0.0 {
                 let share = spare * t[c].style.grow / shares
-                if row { fit(mut t, k, share, cross, share, own(t[c].style.h, stretch, cross)) } else { fit(mut t, k, cross, share, own(t[c].style.w, stretch, cross), share) }
+                if row { fit(mut t, k, share, cross, share, own(t[c].style.h, stretch, cross, t[c].style.max_h)) } else { fit(mut t, k, cross, share, own(t[c].style.w, stretch, cross, t[c].style.max_w), share) }
                 widest = widest.max(if row { t[c].height } else { t[c].width })
             }
             k = t[c].next
@@ -130,8 +130,8 @@ priv fn line<M>(mut t: Vec<Node<M>>, i: u32, room_w: f32, room_h: f32, has_w: bo
         if t[c].style.pin is .None {
             // Without a size of its own, a parent only knows how wide it is now. Children that stretch follow.
             if s.align is .Stretch && !has_cross {
-                if row && t[c].style.h is .Auto && t[c].height != depth { fit(mut t, k, t[c].width, depth, t[c].width, depth) }
-                if !row && t[c].style.w is .Auto && t[c].width != depth { fit(mut t, k, depth, t[c].height, depth, -1.0) }
+                if row && t[c].style.h is .Auto && t[c].style.max_h == 0.0 && t[c].height != depth { fit(mut t, k, t[c].width, depth, t[c].width, depth) }
+                if !row && t[c].style.w is .Auto && t[c].style.max_w == 0.0 && t[c].width != depth { fit(mut t, k, depth, t[c].height, depth, -1.0) }
             }
             let size = if row { t[c].height } else { t[c].width }
             let off: f32 = match s.align { .Center => (depth - size) / 2.0, .End => depth - size, _ => 0.0 }
@@ -143,7 +143,11 @@ priv fn line<M>(mut t: Vec<Node<M>>, i: u32, room_w: f32, room_h: f32, has_w: bo
     if row { (used, depth) } else { (depth, used) }
 }
 
-priv fn own(s: Size, stretch: bool, cross: f32) -> f32 { if stretch && s is .Auto && cross < ENDLESS { cross } else { -1.0 } }
+/// The size a stretching parent gives a child, unless the child has its own. `most` is the child's limit, or 0.
+priv fn own(s: Size, stretch: bool, cross: f32, most: f32) -> f32 {
+    if !stretch || !(s is .Auto) || cross >= ENDLESS { return -1.0 }
+    if most > 0.0 && cross > most { most } else { cross }
+}
 
 /// Children one after another, in as many rows as they need.
 priv fn rows<M>(mut t: Vec<Node<M>>, i: u32, room_w: f32) -> (f32, f32) needs { Measure } {
@@ -194,7 +198,7 @@ priv fn pile<M>(mut t: Vec<Node<M>>, i: u32, room_w: f32, room_h: f32, has_w: bo
         let c = k.to_u64()
         if t[c].style.pin is .None {
             let stretch = s.align is .Stretch
-            fit(mut t, k, room_w, room_h, own(t[c].style.w, stretch && has_w, room_w), own(t[c].style.h, stretch && has_h, room_h))
+            fit(mut t, k, room_w, room_h, own(t[c].style.w, stretch && has_w, room_w, t[c].style.max_w), own(t[c].style.h, stretch && has_h, room_h, t[c].style.max_h))
             w = w.max(t[c].width)
             h = h.max(t[c].height)
         }
