@@ -50,7 +50,7 @@ function draw() {
 const run = {
   A([id, parent, kind, cls, css, text, hint, on, extra]) {
     const [entry, placeholder] = extra.split('\x1d')
-    const e = kind === 'p' ? $('img', cls) : kind === 'f' ? $(entry === 'Long' ? 'textarea' : 'input', cls) : $('div', cls)
+    const e = kind === 'p' ? $('img', cls) : kind === 'f' ? $(entry === 'long' ? 'textarea' : 'input', cls) : $('div', cls)
     e.dataset.id = id
     e.style.cssText = css
     if (kind === 't') e.textContent = text
@@ -64,11 +64,11 @@ const run = {
     }
     if (kind === 'f') {
       e.value = text; e.placeholder = placeholder; e.setAttribute('aria-label', hint)
-      if (entry === 'Secret') { e.type = 'password'; e.autocomplete = 'current-password' }
-      if (entry === 'Search') { e.type = 'text'; e.inputMode = 'search'; e.enterKeyHint = 'search' }
-      if (entry === 'Address') { e.inputMode = 'url'; e.autocapitalize = 'off'; e.spellcheck = false }
-      if (entry === 'Number') e.inputMode = 'numeric'
-      if (entry !== 'Secret') e.autocomplete = 'off'
+      if (entry === 'secret') { e.type = 'password'; e.autocomplete = /new|8 char/i.test(hint + placeholder) ? 'new-password' : 'current-password' }
+      if (entry === 'search') { e.type = 'text'; e.inputMode = 'search'; e.enterKeyHint = 'search' }
+      if (entry === 'address') { e.inputMode = 'url'; e.autocapitalize = 'off'; e.spellcheck = false }
+      if (entry === 'number') e.inputMode = 'numeric'
+      if (entry !== 'secret') e.autocomplete = 'off'
     }
     if (cls.includes(' tap')) { e.tabIndex = 0; e.setAttribute('role', 'button'); if (hint) e.setAttribute('aria-label', hint); if (on === '1') e.setAttribute('aria-pressed', 'true') }
     if (cls.includes(' slide')) { e.tabIndex = -1; e.setAttribute('role', 'slider'); e.setAttribute('aria-label', hint) }

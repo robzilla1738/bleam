@@ -218,6 +218,8 @@ priv fn one(b: Bare, setup: Setup) needs { sql.Db, std.sys.Clock, std.sys.Fs, st
     }
     let poster = ""
     let wide = ""
+    // Whether the wide picture came with the files, rather than being a frame of the video.
+    let own = false
     if bleam.server.art.beside(dir, entries, posters) is .Some(src) {
         poster = keep(b.id, "poster", src, setup, { out => bleam.server.art.from_image(src, out, "poster") })
     } else if b.kind == "movie" && p.first("picture") is .Some(s) {
@@ -225,6 +227,7 @@ priv fn one(b: Bare, setup: Setup) needs { sql.Db, std.sys.Clock, std.sys.Fs, st
     }
     if bleam.server.art.beside(dir, entries, wides) is .Some(src) {
         wide = keep(b.id, "wide", src, setup, { out => bleam.server.art.from_image(src, out, "wide") })
+        own = wide != ""
     }
     if wide == "" && b.kind != "season" {
         wide = keep(b.id, "wide", path, setup, { out => bleam.server.art.from_frame(path, p.duration, out) })
@@ -234,7 +237,7 @@ priv fn one(b: Bare, setup: Setup) needs { sql.Db, std.sys.Clock, std.sys.Fs, st
         else { bleam.server.palette.fallback(b.id.to_u64()) }
     let tint = colours.tint.to_i64()
     let glow = colours.glow.to_i64()
-    let _ = sql"UPDATE items SET poster = $poster, wide = $wide, tint = $tint, glow = $glow, detailed = 1 WHERE id = ${b.id}".exec()?
+    let _ = sql"UPDATE items SET poster = $poster, wide = $wide, tint = $tint, glow = $glow, own_wide = $own, detailed = 1, looked = 0 WHERE id = ${b.id}".exec()?
     if b.kind == "season" {
         // A season without its own picture takes its show's colours.
         let _ = sql"UPDATE items SET tint = (SELECT tint FROM items s WHERE s.id = ${b.show}), glow = (SELECT glow FROM items s WHERE s.id = ${b.show}) WHERE id = ${b.id} AND poster = ''".exec()?
@@ -275,18 +278,23 @@ pub fn describe(b: Bare, n: bleam.server.nfo.Nfo) needs { sql.Db } fails { sql.E
     let _ = sql"DELETE FROM genres WHERE item = ${b.id}".exec()?
     for g in n.genres { let _ = sql"INSERT OR IGNORE INTO genres(item, name) VALUES(${b.id}, $g)".exec()? }
     let _ = sql"DELETE FROM credits WHERE item = ${b.id}".exec()?
+    credit(b.id, n)?
+}
+
+/// Lists an item's cast and crew.
+pub fn credit(item: i64, n: bleam.server.nfo.Nfo) needs { sql.Db } fails { sql.Error } {
     let ord: i64 = 0
     for c in n.cast {
-        if ord < 30 { let _ = sql"INSERT INTO credits(item, ord, crew, name, role) VALUES(${b.id}, $ord, 0, ${c.name}, ${c.role})".exec()? }
+        if ord < 30 { let _ = sql"INSERT INTO credits(item, ord, crew, name, role) VALUES($item, $ord, 0, ${c.name}, ${c.role})".exec()? }
         ord += 1
     }
     let place: i64 = 0
     for d in n.directors {
-        let _ = sql"INSERT INTO credits(item, ord, crew, name, role) VALUES(${b.id}, $place, 1, $d, 'Director')".exec()?
+        let _ = sql"INSERT INTO credits(item, ord, crew, name, role) VALUES($item, $place, 1, $d, 'Director')".exec()?
         place += 1
     }
     for w in n.writers {
-        let _ = sql"INSERT INTO credits(item, ord, crew, name, role) VALUES(${b.id}, $place, 1, $w, 'Writer')".exec()?
+        let _ = sql"INSERT INTO credits(item, ord, crew, name, role) VALUES($item, $place, 1, $w, 'Writer')".exec()?
         place += 1
     }
 }

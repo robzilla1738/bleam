@@ -85,6 +85,10 @@ pub fn migrations() -> Vec<sql.Migration> {
                 expires_at INTEGER NOT NULL, views INTEGER NOT NULL DEFAULT 0, max_views INTEGER NOT NULL DEFAULT 0
             );
             """ },
+        sql.Migration { version: 4, name: "lookup", up: """
+            ALTER TABLE items ADD COLUMN looked INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE items ADD COLUMN own_wide INTEGER NOT NULL DEFAULT 0;
+            """ },
     ]
 }
 

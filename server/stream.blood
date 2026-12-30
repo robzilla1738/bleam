@@ -23,6 +23,8 @@ pub struct Opening {
     pub file: bleam.server.catalog.FileRow
     pub request: bleam.api.PlayRequest
     pub next: Option<bleam.api.Card>
+    /// The tallest picture the owner lets this server convert to, or 0.
+    pub most: i64 = 0
 }
 
 /// Opens a playback and says how to play it.
@@ -42,6 +44,7 @@ pub fn open(o: Opening, tools: bleam.server.convert.Tools, hub: std.sync.Mutex<b
         plan = bleam.server.decide.plan(p, caps, o.request.quality, o.request.audio, false)
     }
     if plan.mode == bleam.server.decide.DIRECT && caps.hls && sides.len() > 0 && keys.len() > 0 { plan = plan.packaged() }
+    plan = plan.held_to(o.most)
     if plan.mode != bleam.server.decide.DIRECT && !tools.ffmpeg {
         fail bleam.server.auth.no(503, "This title needs converting, and ffmpeg isn't installed on the server.")
     }

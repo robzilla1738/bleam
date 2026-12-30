@@ -67,7 +67,7 @@ pub fn media(bounds: Vec<i64>) -> str {
 /// A playlist of one WebVTT file as long as the title.
 pub fn subtitle(index: i64, duration: i64) -> str {
     let whole = (duration + 999) / 1_000
-    "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:$whole\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:${seconds(duration)},\nsub-$index.vtt\n#EXT-X-ENDLIST\n"
+    "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:$whole\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:${seconds(duration)},\nsub-$index.vtt?apple=1\n#EXT-X-ENDLIST\n"
 }
 
 /// The playlist a player opens first: the picture, plus every subtitle track.

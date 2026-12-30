@@ -401,6 +401,8 @@ pub struct Settings {
     pub server_name: str
     pub public_url: str
     pub tmdb_key_set: bool
+    /// Why the last lookup stopped, or empty.
+    pub tmdb_problem: str = ""
     pub transcode_height: i64
 }
 

@@ -52,3 +52,10 @@ test "qualities stop below the source" {
     assert qualities(1080) == [0, 720, 480, 360]
     assert qualities(360) == [0]
 }
+
+test "the owner's limit holds conversions and nothing else" {
+    let big = plan(file("mkv", "hevc", "aac", 2160), browser(), 0, -1, true)
+    assert big.held_to(1080).height == 1080 && big.held_to(0).height == 2160 && big.held_to(4320).height == 2160
+    let untouched = plan(file("mkv", "h264", "aac", 2160), browser(), 0, -1, true)
+    assert untouched.held_to(720).height == 2160
+}

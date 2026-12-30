@@ -174,6 +174,7 @@ priv fn settings(mut v: stage.Ui<Msg>, a: App, l: Look) {
         v.col(stage.Style { gap: 8.0 }) { mut v =>
             entry(mut v, l, "TMDB key", .TmdbKey, a.forms.tmdb_key, if s.tmdb_key_set { "A key is saved" } else { "Optional" }, .Secret)
             v.text("With a key from The Movie Database, Bleam fills in missing descriptions, credits and posters. It then sends your titles' names and years there.", l.small())
+            if s.tmdb_problem != "" { trouble(mut v, l, s.tmdb_problem) }
         }
         trouble(mut v, l, a.forms.error)
         v.row(stage.Style {}) { mut v => button(mut v, l, .Bright, if a.forms.busy { "spinner" } else { "" }, "Save settings", .Submit) }

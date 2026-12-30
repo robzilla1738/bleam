@@ -183,7 +183,7 @@ fn State.draw(mut s: State) needs { Page } {
                 let kind = match n.kind { .Box => "b", .Text => "t", .Image => "p", .Icon => "i", .Field => "f", .Video => "v" }
                 let text = if n.kind is .Icon { icon(n.text) } else { n.text.clone() }
                 let hint = if n.kind is .Field { n.name.clone() } else { n.hint.clone() }
-                let extra = if n.kind is .Field { "${n.entry}\u{1d}${n.hint}" } else { "" }
+                let extra = if n.kind is .Field { "${entry_name(n.entry)}\u{1d}${n.hint}" } else { "" }
                 s.out.push("A\u{1f}$id\u{1f}$parent\u{1f}$kind\u{1f}${classes(n)}\u{1f}${frame_css(n)}${look_css(n)}\u{1f}${clean(text)}\u{1f}${clean(hint)}\u{1f}${if n.on { "1" } else { "0" }}\u{1f}$extra\u{1e}")
                 if n.flow is .ScrollX | .ScrollY {
                     s.out.push("E\u{1f}$id\u{1f}${num(n.content_w)}\u{1f}${num(n.content_h)}\u{1e}")
@@ -234,6 +234,8 @@ fn State.draw(mut s: State) needs { Page } {
     }
     s.send()
 }
+
+fn entry_name(e: stage.Entry) -> str { match e { .Text => "text", .Secret => "secret", .Search => "search", .Address => "address", .Number => "number", .Long => "long" } }
 
 fn State.paint(mut s: State, id: u32, at: u32) {
     let n = s.screen.nodes[at.to_u64()]

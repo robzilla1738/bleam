@@ -70,6 +70,12 @@ pub fn plan(p: bleam.server.media.Probe, caps: bleam.api.Caps, quality: i64, aud
     }
 }
 
+/// The plan with its picture no taller than `most`, where the server has to convert it anyway.
+pub fn Plan.held_to(p: Plan, most: i64) -> Plan {
+    if most <= 0 || p.mode != TRANSCODE || p.height <= most { return p.clone() }
+    Plan { height: most, reason: if p.reason.starts_with("Converted to") { "Converted to ${most}p" } else { "${p.reason} (${most}p)" }, ..p.clone() }
+}
+
 /// The same original file sent in segments, for a player that takes subtitles only that way.
 pub fn Plan.packaged(p: Plan) -> Plan {
     Plan { mode: REMUX, reason: "Original quality, packaged with its subtitles", ..p.clone() }

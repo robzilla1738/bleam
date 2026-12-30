@@ -1,0 +1,294 @@
+/// Fills gaps in a library from The Movie Database, once its owner has given a key.
+///
+/// Files beside the media always win: a lookup only writes what they left empty. It sends the
+/// titles and years of films and shows, and nothing about home videos, people or files.
+namespace bleam.server.lookup
+
+priv const API: str = "https://api.themoviedb.org/3"
+priv const IMAGES: str = "https://image.tmdb.org/t/p"
+
+/// How long a title that wasn't found is left alone.
+priv const AGAIN: i64 = 30 * 86_400_000
+
+priv const MOST_JSON: u64 = 4_000_000
+priv const MOST_IMAGE: u64 = 20_000_000
+
+/// Why a pass stopped early, in words for the server's owner.
+@derive(Show)
+pub enum Stopped { Said { message: str } }
+
+// What it answers ---------------------------------------------------------------------------------
+// Only the fields read here. Films say `title` and `release_date` where shows say `name` and `first_air_date`.
+
+@derive(std.Json)
+pub struct Hit {
+    pub id: i64
+    pub title: Option<str> = .None
+    pub name: Option<str> = .None
+    pub original_title: Option<str> = .None
+    pub original_name: Option<str> = .None
+    pub release_date: Option<str> = .None
+    pub first_air_date: Option<str> = .None
+}
+
+@derive(std.Json)
+pub struct Found { pub results: Vec<Hit> = [] }
+
+@derive(std.Json)
+pub struct Named { pub name: str = "" }
+
+@derive(std.Json)
+pub struct Part { pub character: Option<str> = .None }
+
+@derive(std.Json)
+pub struct Player { pub name: str = "", pub character: Option<str> = .None, pub roles: Vec<Part> = [] }
+
+@derive(std.Json)
+pub struct Worker { pub name: str = "", pub job: Option<str> = .None }
+
+@derive(std.Json)
+pub struct Crowd { pub cast: Vec<Player> = [], pub crew: Vec<Worker> = [] }
+
+@derive(std.Json)
+pub struct Showing { pub certification: Option<str> = .None }
+
+@derive(std.Json)
+pub struct Country { pub iso_3166_1: str = "", pub rating: Option<str> = .None, pub release_dates: Vec<Showing> = [] }
+
+@derive(std.Json)
+pub struct Countries { pub results: Vec<Country> = [] }
+
+@derive(std.Json)
+pub struct Page {
+    pub id: i64 = 0
+    pub title: Option<str> = .None
+    pub name: Option<str> = .None
+    pub overview: Option<str> = .None
+    pub tagline: Option<str> = .None
+    pub release_date: Option<str> = .None
+    pub first_air_date: Option<str> = .None
+    pub vote_average: Option<f64> = .None
+    pub poster_path: Option<str> = .None
+    pub backdrop_path: Option<str> = .None
+    pub genres: Vec<Named> = []
+    pub production_companies: Vec<Named> = []
+    pub networks: Vec<Named> = []
+    pub created_by: Vec<Named> = []
+    pub credits: Option<Crowd> = .None
+    pub aggregate_credits: Option<Crowd> = .None
+    pub release_dates: Option<Countries> = .None
+    pub content_ratings: Option<Countries> = .None
+}
+
+@derive(std.Json)
+pub struct Chapter { pub episode_number: i64 = 0, pub name: Option<str> = .None, pub overview: Option<str> = .None, pub air_date: Option<str> = .None }
+
+@derive(std.Json)
+pub struct Season { pub name: Option<str> = .None, pub overview: Option<str> = .None, pub poster_path: Option<str> = .None, pub episodes: Vec<Chapter> = [] }
+
+// Choosing ----------------------------------------------------------------------------------------
+
+priv fn year_of(date: Option<str>) -> i64 {
+    let d = date ?? ""
+    if d.len() < 4 || !d.is_char_boundary(4) { return 0 }
+    std.num.parse_i64(d[0..4]) ?? 0
+}
+
+/// The result that is this title, or 0. A wrong answer is worse than none, so the names must match,
+/// and so must the years when both are known. Release dates differ by country, hence one year of slack.
+pub fn choose(found: Found, title: str, year: i64) -> i64 {
+    let want = bleam.server.names.match_key(title)
+    let loose: i64 = 0
+    for h in found.results {
+        let when = year_of(if h.release_date is .Some(_) { h.release_date.clone() } else { h.first_air_date.clone() })
+        let gap = if year == 0 || when == 0 { 0 } else if when > year { when - year } else { year - when }
+        if gap > 1 { continue }
+        for name in [h.title.clone(), h.name.clone(), h.original_title.clone(), h.original_name.clone()] {
+            if name is .Some(n) && bleam.server.names.match_key(n) == want {
+                if gap == 0 { return h.id }
+                if loose == 0 { loose = h.id }
+            }
+        }
+    }
+    loose
+}
+
+/// The same details an NFO file would have given.
+pub fn details(p: Page) -> bleam.server.nfo.Nfo {
+    let date = if p.release_date is .Some(_) { p.release_date.clone() } else { p.first_air_date.clone() }
+    let n = bleam.server.nfo.Nfo {
+        title: if p.title is .Some(t) { t.clone() } else { p.name.clone() ?? "" }, overview: p.overview.clone() ?? "", tagline: p.tagline.clone() ?? "",
+        year: year_of(date), released: date ?? "", score: p.vote_average ?? 0.0, tmdb: p.id,
+    }
+    for g in p.genres { if g.name != "" { n.genres.push(g.name.clone()) } }
+    let houses = if p.networks.len() > 0 { p.networks.clone() } else { p.production_companies.clone() }
+    if houses.len() > 0 { n.studio = houses[0].name.clone() }
+    let crowd = if p.credits is .Some(c) { c.clone() } else if p.aggregate_credits is .Some(c) { c.clone() } else { Crowd {} }
+    for c in crowd.cast {
+        let role = c.character.clone() ?? ""
+        if role == "" && c.roles.len() > 0 { role = c.roles[0].character.clone() ?? "" }
+        if c.name != "" && n.cast.len() < 30 { n.cast.push(bleam.server.nfo.Person { name: c.name.clone(), role }) }
+    }
+    for w in crowd.crew {
+        let job = w.job.clone() ?? ""
+        if job == "Director" && !n.directors.contains(w.name) { n.directors.push(w.name.clone()) }
+        if (job == "Writer" || job == "Screenplay") && !n.writers.contains(w.name) { n.writers.push(w.name.clone()) }
+    }
+    for w in p.created_by { if !n.writers.contains(w.name) { n.writers.push(w.name.clone()) } }
+    n.rating = certificate(p)
+    n
+}
+
+/// The American rating, or the first country's that has one.
+priv fn certificate(p: Page) -> str {
+    let first = ""
+    let lists = [p.release_dates.clone(), p.content_ratings.clone()]
+    for list in lists {
+        let .Some(l) = list else { continue }
+        for c in l.results {
+            let mark = c.rating.clone() ?? ""
+            for s in c.release_dates { if mark == "" { mark = s.certification.clone() ?? "" } }
+            if mark == "" { continue }
+            if c.iso_3166_1 == "US" { return mark }
+            if first == "" { first = mark }
+        }
+    }
+    first
+}
+
+// Asking ------------------------------------------------------------------------------------------
+
+/// Asks for `path`, which already has its query. A long key is a token for a header; a short one goes in the address.
+priv fn ask<T: std.Json>(path: str, key: str) -> Option<T> needs { http.Client } fails { Stopped } {
+    let token = key.len() > 40
+    let join = if path.contains("?") { "&" } else { "?" }
+    let url = if token { "$API$path" } else {
+        let k = ""
+        std.url.encode_component(mut k, key)
+        "$API$path${join}api_key=$k"
+    }
+    let req = http.ClientRequest.get(url).with_timeout(http.ClientTimeout { total_ms: 20_000 }).with_max_response_bytes(MOST_JSON)
+    if token { req = req.with_bearer(key) catch { _ => fail Stopped.Said { message: "The TMDB key isn't one: it has characters a key can't have." } } }
+    let r = http.Client.execute(req) catch { _ => fail Stopped.Said { message: "The Movie Database couldn't be reached. Bleam tries again at the next check." } }
+    if r.status == 401 { fail Stopped.Said { message: "The Movie Database didn't accept the key." } }
+    if r.status == 429 || r.status >= 500 { fail Stopped.Said { message: "The Movie Database is busy. Bleam tries again at the next check." } }
+    if r.status != 200 { return .None }
+    try r.json<T>()
+}
+
+/// Stores one of its pictures and answers the version, or nothing.
+priv fn picture(item: i64, kind: str, path: Option<str>, data: str) -> str needs { http.Client, std.sys.Fs, std.sys.Process } {
+    let name = path ?? ""
+    if !name.starts_with("/") || name.contains("..") { return "" }
+    let version = bleam.server.art.version_of("$kind:tmdb:$name", 0)
+    let out = bleam.server.art.stored(data, item, kind, version)
+    if std.sys.Fs.exists(out) ?? false { return version }
+    let size = if kind == "poster" { "w780" } else { "w1280" }
+    let req = http.ClientRequest.get("$IMAGES/$size$name").with_timeout(http.ClientTimeout { total_ms: 30_000 }).with_max_response_bytes(MOST_IMAGE)
+    let r = http.Client.execute(req) catch { _ => return "" }
+    if r.status != 200 { return "" }
+    let raw = "$out.download"
+    std.sys.Fs.write(raw, r.bytes().to_vec()) catch { _ => return "" }
+    let good = bleam.server.art.from_image(raw, out, kind)
+    std.sys.Fs.remove(raw) ?? ()
+    if good { version } else { "" }
+}
+
+// A pass over a library ---------------------------------------------------------------------------
+
+@derive(sql.Row)
+priv struct Gap { id: i64, kind: str, title: str, year: i64, tmdb: i64, locked: bool, poster: str, own_wide: bool }
+
+@derive(sql.Row)
+priv struct Room { id: i64, season: i64, poster: str }
+
+/// Looks up what `library` still lacks.
+pub fn library(library: i64, data: str, key: str, hub: std.sync.Mutex<bleam.server.hub.State>)
+    needs { http.Client, sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process } fails { Stopped, sql.Error }
+{
+    let stale = bleam.server.schema.now() - AGAIN
+    let gaps = sql"SELECT id, kind, title, year, tmdb, locked, poster, own_wide FROM items
+        WHERE library = $library AND kind IN ('movie', 'show') AND (looked = 0 OR (looked < $stale AND tmdb = 0)) ORDER BY added_at DESC, id".query_as<Gap>()?
+    for g in gaps {
+        if hub.with({ mut s => s.stopping }) { return }
+        let area = if g.kind == "movie" { "movie" } else { "tv" }
+        let id = g.tmdb
+        if id == 0 {
+            let q = ""
+            std.url.encode_component(mut q, g.title)
+            let when = if g.year == 0 { "" } else if g.kind == "movie" { "&year=${g.year}" } else { "&first_air_date_year=${g.year}" }
+            let hits = ask<Found>("/search/$area?query=$q$when", key)? ?? Found {}
+            id = choose(hits, g.title, g.year)
+            // The year in a file name may be a re-release's, so ask once more without it.
+            if id == 0 && g.year > 0 { id = choose(ask<Found>("/search/$area?query=$q", key)? ?? Found {}, g.title, g.year) }
+        }
+        if id > 0 {
+            let more = if g.kind == "movie" { "credits,release_dates" } else { "aggregate_credits,content_ratings" }
+            if ask<Page>("/$area/$id?append_to_response=$more", key)? is .Some(p) { fill(g, p, data)? }
+            if g.kind == "show" { seasons(g.id, id, data, key)? }
+        }
+        let now = bleam.server.schema.now()
+        let _ = sql"UPDATE items SET looked = $now WHERE id = ${g.id}".exec()?
+    }
+}
+
+/// Writes what a film or show lacks.
+priv fn fill(g: Gap, p: Page, data: str) needs { http.Client, sql.Db, std.sys.Fs, std.sys.Process } fails { sql.Error } {
+    let n = details(p)
+    // The database knows the hyphens and accents a file name drops.
+    let same = !g.locked && bleam.server.names.match_key(n.title) == bleam.server.names.match_key(g.title)
+    let title = if same { n.title.clone() } else { g.title.clone() }
+    let sort = bleam.server.names.sort_key(title)
+    let _ = sql"UPDATE items SET title = $title, sort_title = $sort, tmdb = ${n.tmdb},
+        year = CASE WHEN year = 0 THEN ${n.year} ELSE year END,
+        overview = CASE WHEN overview = '' THEN ${n.overview} ELSE overview END,
+        tagline = CASE WHEN tagline = '' THEN ${n.tagline} ELSE tagline END,
+        rating = CASE WHEN rating = '' THEN ${n.rating} ELSE rating END,
+        score = CASE WHEN score = 0 THEN ${n.score} ELSE score END,
+        studio = CASE WHEN studio = '' THEN ${n.studio} ELSE studio END,
+        released = CASE WHEN released = '' THEN ${n.released} ELSE released END WHERE id = ${g.id}".exec()?
+    if none("genres", g.id)? {
+        for name in n.genres { let _ = sql"INSERT OR IGNORE INTO genres(item, name) VALUES(${g.id}, $name)".exec()? }
+    }
+    if none("credits", g.id)? { bleam.server.scan.credit(g.id, n)? }
+
+    let poster = if g.poster == "" { picture(g.id, "poster", p.poster_path.clone(), data) } else { "" }
+    let wide = if g.own_wide { "" } else { picture(g.id, "wide", p.backdrop_path.clone(), data) }
+    if poster != "" { let _ = sql"UPDATE items SET poster = $poster WHERE id = ${g.id}".exec()? }
+    if wide != "" { let _ = sql"UPDATE items SET wide = $wide WHERE id = ${g.id}".exec()? }
+    let (kind, version) = if poster != "" { ("poster", poster.clone()) } else if g.poster == "" && wide != "" { ("wide", wide.clone()) } else { ("", "") }
+    if version != "" {
+        let c = bleam.server.art.colours(bleam.server.art.stored(data, g.id, kind, version), g.id.to_u64())
+        let tint = c.tint.to_i64()
+        let glow = c.glow.to_i64()
+        let _ = sql"UPDATE items SET tint = $tint, glow = $glow WHERE id = ${g.id} OR (kind = 'season' AND show = ${g.id} AND poster = '')".exec()?
+    }
+}
+
+priv fn none(what: str, item: i64) -> bool needs { sql.Db } fails { sql.Error } {
+    let q = if what == "genres" { sql"SELECT 1 FROM genres WHERE item = $item LIMIT 1" } else { sql"SELECT 1 FROM credits WHERE item = $item LIMIT 1" }
+    q.scalar_opt<i64>()? is .None
+}
+
+/// Names a show's episodes where the files didn't.
+priv fn seasons(show: i64, tmdb: i64, data: str, key: str) needs { http.Client, sql.Db, std.sys.Fs, std.sys.Process } fails { Stopped, sql.Error } {
+    for r in sql"SELECT id, season, poster FROM items WHERE show = $show AND kind = 'season' ORDER BY season".query_as<Room>()? {
+        let .Some(s) = ask<Season>("/tv/$tmdb/season/${r.season}", key)? else { continue }
+        let about = s.overview.clone() ?? ""
+        let _ = sql"UPDATE items SET overview = CASE WHEN overview = '' THEN $about ELSE overview END WHERE id = ${r.id}".exec()?
+        if r.poster == "" {
+            let poster = picture(r.id, "poster", s.poster_path.clone(), data)
+            if poster != "" { let _ = sql"UPDATE items SET poster = $poster WHERE id = ${r.id}".exec()? }
+        }
+        for e in s.episodes {
+            let title = e.name.clone() ?? ""
+            let plain = "Episode ${e.episode_number}"
+            let story = e.overview.clone() ?? ""
+            let aired = e.air_date.clone() ?? ""
+            let _ = sql"UPDATE items SET overview = CASE WHEN overview = '' THEN $story ELSE overview END,
+                released = CASE WHEN released = '' THEN $aired ELSE released END,
+                title = CASE WHEN title = $plain AND $title <> '' AND locked = 0 THEN $title ELSE title END
+                WHERE parent = ${r.id} AND kind = 'episode' AND episode = ${e.episode_number}".exec()?
+        }
+    }
+}

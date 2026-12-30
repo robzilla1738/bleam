@@ -142,7 +142,7 @@ priv fn admin(ask: bleam.server.wire.Ask, what: str, me: bleam.server.auth.Calle
             bleam.server.wire.done()
         },
         "GET settings" => bleam.server.wire.json(settings()?),
-        "PUT settings" => save_settings(ask)?,
+        "PUT settings" => save_settings(ask, hub)?,
         "GET folders" => folders(ask, site)?,
         "GET people" => {
             let people: Vec<bleam.api.User> = []
@@ -380,7 +380,7 @@ priv fn join(ask: bleam.server.wire.Ask, site: Site) -> bleam.server.wire.Answer
     let i = open_invite(d.code)?
     let name = bleam.server.auth.check_name(d.name)?
     // Claim the invitation first, so it can't be used twice at once.
-    let claimed = sql"UPDATE invites SET used_by = $name WHERE code = ${i.code} AND used_by = '' RETURNING code".scalar_opt<str>()?
+    let claimed = sql"UPDATE invites SET used_by = $name WHERE code = ${i.code} AND used_by = '' RETURNING rowid AS id".returning_opt<bleam.server.auth.Id>()?
     if claimed is .None { fail bleam.server.auth.no(404, "This invitation was used or has expired. Ask for a new one.") }
     let who = bleam.server.auth.create_user(name, d.password, false, i.libraries) catch {
         bleam.server.auth.Refused { status, message } => {
@@ -553,9 +553,10 @@ priv fn play(r: bleam.api.PlayRequest, lens: bleam.server.catalog.Lens, who: ble
     }
     let files = bleam.server.catalog.files(card.id)?
     if files.len() == 0 { fail bleam.server.auth.no(404, "The file for this title is missing.") }
+    let most = std.num.parse_i64(bleam.server.schema.setting("transcode_height")?) ?? 0
     let next = if card.kind == "episode" { bleam.server.catalog.next_after(lens, card.show, card.id)? } else { Option<bleam.api.Card>.None }
     bleam.server.stream.open(bleam.server.stream.Opening {
-        user: who.id, user_name: who.name.clone(), hue: who.hue, device: device.clone(), card, file: best(files, r), request: r.clone(), next,
+        user: who.id, user_name: who.name.clone(), hue: who.hue, device: device.clone(), card, file: best(files, r), request: r.clone(), next, most,
     }, site.tools, hub)?
 }
 
@@ -679,6 +680,8 @@ priv fn shares(ask: bleam.server.wire.Ask, me: bleam.server.auth.Caller, lens: b
 {
     let now = bleam.server.schema.now()
     if ask.method is .Post {
+        // Whoever holds a link needs no account, so handing them out is the owner's to decide.
+        owner(me)?
         let d = body<bleam.api.ShareDraft>(ask)?
         let _ = bleam.server.catalog.item(lens, d.item)?
         let token = bleam.server.auth.token()?
@@ -737,7 +740,7 @@ priv fn play_shared(ask: bleam.server.wire.Ask, site: Site, hub: std.sync.Mutex<
     let r = body<bleam.api.PlayRequest>(ask)?
     let s = open_share(seg(ask, 2), r.item, site)?
     // Counting and checking in one statement keeps a limit exact when two people press Play at once.
-    let counted = sql"UPDATE shares SET views = views + 1 WHERE token = ${s.0.token} AND (max_views = 0 OR views < max_views) RETURNING views".scalar_opt<i64>()?
+    let counted = sql"UPDATE shares SET views = views + 1 WHERE token = ${s.0.token} AND (max_views = 0 OR views < max_views) RETURNING views AS id".returning_opt<bleam.server.auth.Id>()?
     if counted is .None { fail bleam.server.auth.no(403, "This link has been played as many times as it allows.") }
     let from = bleam.server.auth.person(s.0.user)?
     let guest = bleam.server.auth.Person { id: 0, name: "Guest of ${from.name}", owner: false, hue: from.hue, can_download: false }
@@ -783,12 +786,12 @@ priv fn activity(hub: std.sync.Mutex<bleam.server.hub.State>) -> bleam.server.wi
 priv fn settings() -> bleam.api.Settings needs { sql.Db } fails { sql.Error } {
     bleam.api.Settings {
         server_name: server_name()?, public_url: bleam.server.schema.setting("public_url")?,
-        tmdb_key_set: bleam.server.schema.setting("tmdb_key")? != "",
+        tmdb_key_set: bleam.server.schema.setting("tmdb_key")? != "", tmdb_problem: bleam.server.schema.setting("tmdb_problem")?,
         transcode_height: std.num.parse_i64(bleam.server.schema.setting("transcode_height")?) ?? 0,
     }
 }
 
-priv fn save_settings(ask: bleam.server.wire.Ask) -> bleam.server.wire.Answer needs { sql.Db } fails { bleam.server.auth.Refused, sql.Error } {
+priv fn save_settings(ask: bleam.server.wire.Ask, hub: std.sync.Mutex<bleam.server.hub.State>) -> bleam.server.wire.Answer needs { sql.Db } fails { bleam.server.auth.Refused, sql.Error } {
     let d = body<bleam.api.SettingsDraft>(ask)?
     let url = d.public_url.trim()
     while url.ends_with("/") { url = url[0..url.len() - 1].clone() }
@@ -796,7 +799,14 @@ priv fn save_settings(ask: bleam.server.wire.Ask) -> bleam.server.wire.Answer ne
     if d.server_name.trim() != "" { bleam.server.schema.set_setting("server_name", d.server_name.trim())? }
     bleam.server.schema.set_setting("public_url", url)?
     bleam.server.schema.set_setting("transcode_height", "${d.transcode_height}")?
-    if d.tmdb_key != "" { bleam.server.schema.set_setting("tmdb_key", if d.tmdb_key == "-" { "" } else { d.tmdb_key.trim() })? }
+    if d.tmdb_key != "" {
+        bleam.server.schema.set_setting("tmdb_key", if d.tmdb_key == "-" { "" } else { d.tmdb_key.trim() })?
+        bleam.server.schema.set_setting("tmdb_problem", "")?
+        // A new key fills the libraries in right away.
+        if d.tmdb_key != "-" {
+            for r in sql"SELECT id FROM libraries WHERE kind <> 'videos' ORDER BY id".query_as<bleam.server.auth.Id>()? { hub.with({ mut s => s.request_scan(r.id) }) }
+        }
+    }
     bleam.server.wire.json(settings()?)
 }
 

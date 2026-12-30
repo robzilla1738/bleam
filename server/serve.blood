@@ -21,7 +21,7 @@ priv const RESCAN: i64 = 15 * 60 * SECOND
 
 /// Runs until standard input closes, which is how the parent process says to stop.
 pub fn run(o: Options) needs {
-    sql.Db, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks
+    http.Client, sql.Db, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks
 } fails { bleam.server.auth.Refused, sql.Error, std.sys.IoError } {
     let key = bleam.server.schema.setting("key")?
     if key == "" {
@@ -107,7 +107,7 @@ priv fn sweep(now: i64) needs { sql.Db } fails { sql.Error } {
     let _ = sql"DELETE FROM shares WHERE expires_at < ${now - 30 * day}".exec()?
 }
 
-priv fn scanner(data: str, hub: std.sync.Mutex<bleam.server.hub.State>) needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+priv fn scanner(data: str, hub: std.sync.Mutex<bleam.server.hub.State>) needs { http.Client, sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
     while !hub.with({ mut s => s.stopping }) {
         let next = hub.with({ mut s =>
             if s.queue.len() == 0 { Option<i64>.None } else {
@@ -119,9 +119,22 @@ priv fn scanner(data: str, hub: std.sync.Mutex<bleam.server.hub.State>) needs { 
         })
         if next is .Some(id) {
             bleam.server.scan.library(id, bleam.server.scan.Setup { data: data.clone() }, hub) catch { e => std.sys.Stdio.eprintln("scan: $e") }
+            look_up(id, data, hub) catch { e => std.sys.Stdio.eprintln("lookup: $e") }
             hub.with({ mut s => s.scans.retain({ r => r.library != id }) })
         } else { std.time.sleep(std.time.millis(400)) }
     }
+}
+
+/// Asks The Movie Database about what's missing, and remembers for the settings page if that failed.
+priv fn look_up(id: i64, data: str, hub: std.sync.Mutex<bleam.server.hub.State>) needs { http.Client, sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process } fails { sql.Error } {
+    let key = bleam.server.schema.setting("tmdb_key")?
+    if key == "" { return }
+    let said = ""
+    bleam.server.lookup.library(id, data, key, hub) catch {
+        bleam.server.lookup.Stopped.Said { message } => { said = message.clone() },
+        e => fail e,
+    }
+    if bleam.server.schema.setting("tmdb_problem")? != said { bleam.server.schema.set_setting("tmdb_problem", said)? }
 }
 
 priv fn greet(o: Options, site: bleam.server.routes.Site) needs { std.sys.Fs, std.sys.Stdio } {
