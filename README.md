@@ -14,6 +14,12 @@ Your own films, shows and music, on every screen. Circulate is a media server yo
 
 **Put things in order.** Films that belong to a series are gathered into collections by themselves, from the details beside them or from The Movie Database. Everyone can make playlists of films, episodes or songs, arrange them, and play them through or shuffled.
 
+**Watch together.** Open a film as a room and send its link. Everyone in it sees the same moment, wherever they are, and anyone can pause it for all.
+
+**Go from one screen to another.** Your phone is a remote for what plays on your TV. A film can go on somewhere else from where it is, and a title can be started on any device that has Circulate open.
+
+**Let an agent do it.** Circulate has an MCP server built in, so Claude or another agent can find something to watch and put it on, keep your playlists, or look after the whole server. You decide how far each one may go. [Letting an agent in](docs/AGENTS.md) says how.
+
 **Share.** Invite people with a link and choose which libraries they see, up to which age, and whether they may download. Send one title or album to someone without an account, with a link that ends when you say. See who is watching or listening, on what and how it reaches them, and stop it if you need to.
 
 **Start without typing.** The Apple apps list the servers on your network by name. A TV then shows a short code: confirm it on your phone and the TV is in.
@@ -21,10 +27,9 @@ Your own films, shows and music, on every screen. Circulate is a media server yo
 | | |
 |---|---|
 | ![A film's page](docs/images/title.jpg) | ![A library](docs/images/library.jpg) |
+| ![A film playing](docs/images/player.jpg) | ![A song playing, with its words beside it](docs/images/music.jpg) |
 
-![A song playing, with its words beside it](docs/images/music.jpg)
-
-![Circulate on a phone: home, a film and a library](docs/images/phone.jpg)
+![Circulate on a phone: home, a film, and a remote for what plays on the TV](docs/images/phone.jpg)
 
 ![Circulate on a TV: a white line shows which poster has focus](docs/images/tv.jpg)
 
@@ -50,7 +55,7 @@ The first person to open it names the server and becomes its owner. To look arou
 ## Before you rely on it
 
 - **Blood is young.** The language calls itself pre-alpha, and its cryptography and TLS haven't been audited. Circulate itself speaks plain HTTP. To reach it from outside your home, put it behind a proxy with HTTPS such as Caddy, or use a private network such as Tailscale.
-- **The Apple apps haven't been on an Apple device yet.** They build for iPhone, iPad and Apple TV, and their code has been run on Linux against a stand-in for UIKit. Xcode's own build and a real screen may still turn something up.
+- **The Apple apps haven't been on a real device yet.** They build for iPhone, iPad and Apple TV. The iPhone app has run in Apple's simulator, and both have run on Linux against a stand-in for UIKit. A real screen may still turn something up.
 - **ffmpeg does the media work.** Circulate decides what to do and speaks to players; ffmpeg reads, repackages and converts.
 - **Not every line is Blood.** A web page can't start without JavaScript, so `web/static/shim.js` (about 400 lines) passes events and changes between the browser and the app. The build scripts are shell.
 - **Looking up details is off until you add a key.** With a key from The Movie Database, Circulate sends your titles' names and years there. This product uses the TMDB API but is not endorsed or certified by TMDB.
@@ -70,4 +75,4 @@ One app, written once, decides everything about what is on screen. Small hosts s
 
 `scripts/check.sh` runs the tests, the linter and a search for unused code, as GitHub does for each change.
 
-The typeface is [Archivo](https://github.com/Omnibus-Type/Archivo), under the SIL Open Font License. `vendor/objc` comes from the Blood project, under the MIT licence.
+The typefaces are [Archivo](https://github.com/Omnibus-Type/Archivo) and OpenMono, which Anomaly built on [Iosevka](https://github.com/be5invis/Iosevka) for Blood. Both are under the SIL Open Font License. `vendor/objc` comes from the Blood project, under the MIT licence.

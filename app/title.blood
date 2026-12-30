@@ -107,6 +107,9 @@ priv fn play_button(mut v: stage.Ui<Msg>, a: App, l: Look, d: circulate.api.Deta
     }
 }
 
+/// What marking a title does.
+fn seen_word(c: circulate.api.Card) -> str { if c.watched { "Mark as not watched" } else { "Mark as watched" } }
+
 /// What else can be done with a title.
 priv fn others(mut v: stage.Ui<Msg>, a: App, l: Look, d: circulate.api.Detail) {
     let c = d.card
@@ -116,7 +119,12 @@ priv fn others(mut v: stage.Ui<Msg>, a: App, l: Look, d: circulate.api.Detail) {
     square(mut v, l, "playlist", "Add to a playlist", .Open(.Gather(c.clone())))
     if playable(d) is .Some(p) { if a.room_with(c.id) is .None { square(mut v, l, "people", "Watch together", .Together(p.id, p.position)) } }
     if a.reaches() { square(mut v, l, "screen", "Play on another device", .Open(.PlayOn(c.clone()))) }
-    square(mut v, l, "seen", if c.watched { "Mark as not watched" } else { "Mark as watched" }, .Watched(c.id, !c.watched), c.watched)
+    if l.form is .Phone {
+        // The rest is in there, so that these stay in one row.
+        square(mut v, l, "more", "More", .Open(.More(c.id)))
+        return
+    }
+    square(mut v, l, "seen", seen_word(c), .Watched(c.id, !c.watched), c.watched)
     if l.form != .Tv {
         if a.owner() { square(mut v, l, "share", "Share with a link", .Open(.Share(c.id))) }
         if a.owner() || (match a.me { .Some(u) => u.can_download, .None => false }) { square(mut v, l, "more", "More", .Open(.More(c.id))) }

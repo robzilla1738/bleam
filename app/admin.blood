@@ -327,10 +327,11 @@ priv fn panel(mut v: stage.Ui<Msg>, a: App, l: Look) {
                 if is_music(d.card.kind) {
                     act(mut v, l, "next", "Play next", .PlayMusic(id, .Next))
                     act(mut v, l, "queue", "Add to the queue", .PlayMusic(id, .Last))
-                    // Wide pages have a button for it.
-                    if a.owner() && d.card.kind == "album" && l.form is .Phone { act(mut v, l, "share", "Share with a link", .Open(.Share(id))) }
-                }
-                for f in d.files { act(mut v, l, "download", if d.files.len() > 1 { "Download ${f.name}" } else { "Download, ${size(f.size)}" }, .Fetch(f.id)) }
+                } else if l.form is .Phone { act(mut v, l, "seen", seen_word(d.card), .Watched(id, !d.card.watched)) }
+                // Wide pages have buttons for these.
+                if a.owner() && l.form is .Phone && (!is_music(d.card.kind) || d.card.kind == "album") { act(mut v, l, "share", "Share with a link", .Open(.Share(id))) }
+                let fetches = match a.me { .Some(u) => u.owner || u.can_download, .None => false }
+                if fetches { for f in d.files { act(mut v, l, "download", if d.files.len() > 1 { "Download ${f.name}" } else { "Download, ${size(f.size)}" }, .Fetch(f.id)) } }
                 if a.owner() {
                     act(mut v, l, "edit", "Edit details", .Open(.Edit(id)))
                     act(mut v, l, "refresh", "Look for new details", .Refresh(id))

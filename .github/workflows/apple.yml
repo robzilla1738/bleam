@@ -1,7 +1,7 @@
 name: Apple apps
 on:
   push:
-    paths: ["apple/**", "app/**", "stage/**", "api/**", "page/**", "server/**", "vendor/**", "scripts/**", "workspace.blood", "blood.lock", ".github/workflows/apple.yml"]
+    paths: ["apple/**", "app/**", "stage/**", "api/**", "page/**", "server/**", "vendor/**", "scripts/**", "workspace.blood", "package.lock", ".github/workflows/apple.yml"]
   workflow_dispatch:
 permissions:
   contents: read

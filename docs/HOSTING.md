@@ -55,6 +55,7 @@ A song in a format a device can't play is converted once, and the copy is kept f
 
 ```
 circulate serve [--data DIR] [--web DIR] [--host IP] [--port N]
+circulate mcp --server ADDRESS [--key K]  connect an agent that starts its servers itself
 circulate password NAME [--data DIR]     set a new password for someone who forgot theirs
 circulate inspect FILE                   what Circulate finds in a media file
 circulate demo DIR                       a small generated library to try things with
@@ -116,7 +117,7 @@ Circulate speaks plain HTTP, and it trusts that whatever is in front of it handl
 
   Run Circulate with `--host 127.0.0.1` so only the proxy can reach it.
 
-Then set *Address for links* in the server's settings, so invitations and shared titles start with the right address.
+Then set *Address for links* in the server's settings, so invitations, shared titles and agents get the right address.
 
 ## Converting video
 

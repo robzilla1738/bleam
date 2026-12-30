@@ -59,4 +59,10 @@ The first time a film or an episode plays, `strip` also makes small pictures of 
 
 Everything a person may see goes through a `Lens`, which knows their libraries and their age limit. No query for titles runs without one.
 
+**Rooms** (`rooms`). People who watch together agree on one clock: the server says where the film is and whether it runs, and each app keeps its own player there, a little faster or slower when it is slightly off, with a jump when it is far off. The room waits for someone whose film isn't ready.
+
+**Screens** (`screens`). Every open app keeps a request with the server. It is answered as soon as another device or an agent wants something of the app, or when one of them shows something else. The app says what it shows whenever that is more than time passing, and which orders it had heard by then, so whoever gave one learns what came of it.
+
+**Agents** (`agents`, `routes/agents`, `routes/door`, `bridge`). `/mcp` speaks the Model Context Protocol with Blood's own `mcp` package. A tool is a name, its arguments and how far a key must reach to use it. Using one makes the same request an app would make, in the name of the key's owner, and goes through the same checks, so there is no second set of rules to keep right. An agent that only knows the address is let in with OAuth 2.1. Its question travels in the link its person opens, signed by the server, so nothing is kept for strangers.
+
 **Ages** (`ages`) turns the marks titles carry (PG-13, 12A, FSK 16, TV-MA) into an age, once, whenever a library was scanned. An episode has its show's. Until a title's age is known, someone with a limit doesn't see it.
