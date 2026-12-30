@@ -297,6 +297,8 @@ extern service Ui {
     @objc_class("MPRemoteCommandCenter") fn commands_cls() -> objc.ObjcClass;
     @objc("playerItemWithURL:") fn item(c: objc.ObjcClass, url: Obj) -> Obj;
     @objc("replaceCurrentItemWithPlayerItem:") fn set_item(p: Obj, i: Option<Obj>);
+    @objc("setAppliesMediaSelectionCriteriaAutomatically:") fn set_choosy(p: Obj, on: bool);
+    @objc("setAllowedSubtitleOptionLanguages:") fn set_languages(c: Obj, a: Obj);
     @objc("currentItem") fn current_item(p: Obj) -> Option<Obj>;
     @objc("play") fn play(p: Obj);
     @objc("pause") fn pause(p: Obj);
