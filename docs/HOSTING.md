@@ -1,0 +1,84 @@
+# Hosting Bleam
+
+## Folders and file names
+
+Give each library its own folder. A library holds films, shows or home videos.
+
+```
+Films/
+  Night Ferry (2020)/
+    Night Ferry (2020).mkv
+    Night Ferry (2020).en.srt
+    poster.jpg
+    fanart.jpg
+  Glasshouse (2024).mp4
+Shows/
+  Harbour Lights (2021)/
+    Season 01/
+      Harbour Lights - S01E01 - The Keeper.mkv
+```
+
+Common release names work too. What Bleam uses, in this order:
+
+1. `.nfo` files beside the video, as Kodi and Jellyfin write them.
+2. The file's and folder's names. Adding `{tmdb-603}` to a name says exactly which title it is.
+3. The Movie Database, if you added a key in the server's settings. It only fills gaps.
+
+Pictures called `poster`, `folder` or `cover`, and `fanart`, `backdrop` or `background`, are used when the folder holds one title. `<video name>-poster.jpg` always is. Next comes a cover inside the video file. Without any of these, Bleam takes a frame from the film and draws a poster.
+
+You can also correct a title, its year and its description on its own page.
+
+## The command
+
+```
+bleam serve [--data DIR] [--web DIR] [--host IP] [--port N]
+bleam password NAME [--data DIR]     set a new password for someone who forgot theirs
+bleam inspect FILE                   what Bleam finds in a media file
+bleam demo DIR                       a small generated library to try things with
+```
+
+The port is 8420 unless you say otherwise. Accounts, history and pictures live in the data folder: `~/.local/share/bleam`, or `~/Library/Application Support/Bleam` on a Mac. Back that folder up. Bleam never writes to your media folders.
+
+To install it, copy `build/bleam` and the folder `build/web` to one place, side by side.
+
+## Keeping it running on Linux
+
+`/etc/systemd/system/bleam.service`:
+
+```ini
+[Unit]
+Description=Bleam media server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=bleam
+ExecStart=/opt/bleam/bleam serve --data /var/lib/bleam
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Then run `sudo systemctl enable --now bleam`. The user it runs as needs to be able to read your media.
+
+## Reaching it from outside
+
+Bleam speaks plain HTTP, and it trusts that whatever is in front of it handles HTTPS. Two good ways:
+
+- **A private network** such as Tailscale. Nothing is open to the internet, and each device you add can reach the server by name.
+- **A proxy with HTTPS** such as Caddy. This is its whole configuration:
+
+  ```
+  films.example.com {
+      reverse_proxy localhost:8420
+  }
+  ```
+
+  Run Bleam with `--host 127.0.0.1` so only the proxy can reach it.
+
+Then set *Address for links* in the server's settings, so invitations and shared titles start with the right address.
+
+## Converting video
+
+Bleam uses a Mac's, NVIDIA's or Intel's video encoder when ffmpeg can reach one, and the processor otherwise. If a server is slow, lower *Convert video to at most* in its settings. Files that play as they are aren't affected.

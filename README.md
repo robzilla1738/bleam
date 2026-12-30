@@ -1,1 +1,64 @@
-# bleam
+# Bleam
+
+Your own films and shows, on every screen. Bleam is a media server you run at home, with apps for the web, iPhone, iPad and Apple TV. All of it is written in [Blood](https://blood-lang.org) 0.0.27.
+
+![Bleam's home page: a film's picture fills the screen, with things to continue below](docs/images/home.jpg)
+
+## What it does
+
+**Host libraries.** Point Bleam at folders of films, shows and home videos. It reads titles, years and episode numbers from file names, uses the NFO files and pictures you already have, and looks for changes on its own. Titles without a poster get one drawn for them, in colours taken from the film.
+
+**Watch anywhere.** A device gets the original file whenever it can play it. If only the container or the sound is a problem, the picture is passed on untouched. Everything else is converted while you watch. Subtitles, several audio tracks, chapters, skipping intros and the next episode are all there, and every device knows where you stopped.
+
+**Share.** Invite people with a link and choose which libraries they see and whether they may download. Send one title to someone without an account, with a link that ends when you say. See who is watching, on what and how it reaches them, and stop it if you need to.
+
+**Sign in without typing.** A TV shows a short code. Confirm it on your phone and the TV is in.
+
+| | |
+|---|---|
+| ![A film's page](docs/images/title.jpg) | ![A library](docs/images/library.jpg) |
+
+![Bleam on a phone: home, a film and a library](docs/images/phone.jpg)
+
+## Start a server
+
+You need [Blood 0.0.27](https://blood-lang.org) and ffmpeg.
+
+```sh
+scripts/build.sh          # makes build/bleam and build/web
+build/bleam serve         # then open http://localhost:8420
+```
+
+The first person to open it names the server and becomes its owner. To look around without any films of your own, `build/bleam demo DIR` makes a small library of generated ones.
+
+[Hosting Bleam](docs/HOSTING.md) covers folders and file names, keeping it running, and reaching it from outside.
+
+## Run the apps
+
+**Web.** Any current browser, at the server's address.
+
+**iPhone, iPad and Apple TV.** You need a Mac with Xcode. Open `apple/Bleam.xcodeproj`, choose your team under Signing, and run *Bleam* or *Bleam TV* on your device. For a simulator without opening Xcode, run `scripts/apple.sh ios-sim` or `scripts/apple.sh tvos-sim`. The apps need iOS or tvOS 17.4.
+
+## Before you rely on it
+
+- **Blood is young.** The language calls itself pre-alpha, and its cryptography and TLS haven't been audited. Bleam itself speaks plain HTTP. To reach it from outside your home, put it behind a proxy with HTTPS such as Caddy, or use a private network such as Tailscale.
+- **ffmpeg does the media work.** Bleam decides what to do and speaks to players; ffmpeg reads, repackages and converts.
+- **Not every line is Blood.** A web page can't start without JavaScript, so `web/static/shim.js` (about 360 lines) passes events and changes between the browser and the app. The build scripts are shell.
+- **Looking up details is off until you add a key.** With a key from The Movie Database, Bleam sends your titles' names and years there. This product uses the TMDB API but is not endorsed or certified by TMDB.
+
+## How it's built
+
+One app, written once, decides everything about what is on screen. Small hosts show it with a browser's elements or UIKit's views. [Architecture](docs/ARCHITECTURE.md) explains the parts.
+
+| Folder | What's in it |
+|---|---|
+| `server` | Accounts, libraries, scanning, sharing and streaming |
+| `app` | The app everyone sees: its state, pages and player |
+| `stage` | The toolkit the app draws with: layout, styles, focus |
+| `web`, `page` | The browser host, compiled to WebAssembly |
+| `apple` | The iPhone, iPad and Apple TV host |
+| `api` | What the server and the app say to each other |
+
+Run the tests with `blood test .` in a package's folder.
+
+The typeface is [Archivo](https://github.com/Omnibus-Type/Archivo), under the SIL Open Font License. `vendor/objc` comes from the Blood project, under the MIT licence.
