@@ -53,4 +53,6 @@ The first time a title plays, `strip` also makes small pictures of it for seekin
 
 **Collections and playlists** (`catalog/collections`) are the same thing: a collection belongs to the server and a playlist to a person. Films join a collection when their NFO file or The Movie Database names the series they're from.
 
-Everything a person may see goes through a `Lens`, which knows their libraries. No query for titles runs without one.
+Everything a person may see goes through a `Lens`, which knows their libraries and their age limit. No query for titles runs without one.
+
+**Ages** (`ages`) turns the marks titles carry (PG-13, 12A, FSK 16, TV-MA) into an age, once, whenever a library was scanned. An episode has its show's. Until a title's age is known, someone with a limit doesn't see it.

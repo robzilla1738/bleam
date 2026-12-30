@@ -68,19 +68,20 @@ fn State.act(mut s: State, fx: Vec<bleam.app.Effect>) {
             .Send { id, method, url, token, body } => s.tell("fetch", ["$id", method.clone(), url.clone(), token.clone(), body.clone()]),
             .Save { key, value } => s.tell("save", [key.clone(), value.clone()]),
             .Path { path, push } => s.tell("path", [path.clone(), if push { "1" } else { "0" }]),
-            .Load { url, mime, start, hls, title, detail, art, volume, .. } => {
+            .Load { url, mime, start, hls, title, detail, art, volume, speed } => {
                 s.generation += 1
                 s.reel = .None
                 s.url = url.clone()
                 s.mime = mime.clone()
                 s.start = start
                 s.waiting = -1
-                s.tell("load", [if hls && !s.app.env.caps.hls { "" } else { url.clone() }, "$start", "$volume", title.clone(), detail.clone(), art.clone()])
+                s.tell("load", [if hls && !s.app.env.caps.hls { "" } else { url.clone() }, "$start", "$volume", "$speed", title.clone(), detail.clone(), art.clone()])
                 if hls && !s.app.env.caps.hls { s.tell("fetch", ["${REEL + s.generation * 2}", "GET", url.clone(), "", ""]) }
             },
             .Run => s.tell("play", []), .Hold => s.tell("pause", []),
             .SeekTo(at) => s.tell("seek", ["$at"]),
             .Volume(n) => s.tell("volume", ["$n"]),
+            .Speed(n) => s.tell("speed", ["$n"]),
             .Unload => {
                 s.generation += 1
                 s.reel = .None
@@ -278,7 +279,10 @@ pub fn boot(settings: [u8]) -> u64 needs { Page } {
         origin: setting(all, "origin"), path: setting(all, "path"), now: whole(setting(all, "now"), 0),
         caps: bleam.api.Caps { containers: words(setting(all, "containers")), video: words(setting(all, "video")), audio: words(setting(all, "audio")), hls: setting(all, "hls") == "1", max_height: 0 },
     }
-    let saved = bleam.app.Saved { server: "", token: setting(all, "token"), quality: whole(setting(all, "quality"), 0), volume: whole(setting(all, "volume"), 100), captions: setting(all, "captions") }
+    let saved = bleam.app.Saved {
+        token: setting(all, "token"), quality: whole(setting(all, "quality"), 0), volume: whole(setting(all, "volume"), 100),
+        captions: setting(all, "captions"), caption_size: whole(setting(all, "caption_size"), 100),
+    }
     let begun = bleam.app.start(env, saved)
     let s = State { app: begun.0.clone(), screen: stage.Screen.new<bleam.app.Msg>(), out: "", reel: .None, url: "", mime: "", start: 0, generation: 0, waiting: -1, title: "", cursor: true }
     s.act(begun.1)

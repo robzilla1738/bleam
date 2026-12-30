@@ -8,7 +8,7 @@ namespace bleam.apple
 fn ms(t: CmTime) -> i64 { if (t.flags & 1) == 0 || t.timescale == 0 { 0 } else { t.value * 1_000 / t.timescale.to_i64() } }
 fn moment(at: i64) -> CmTime { CmTime { value: at, timescale: 1_000, flags: 1, epoch: 0 } }
 
-fn State.load(mut s: State, address: str, start: i64, title: str, detail: str, art: str, volume: i64) needs { Ui, objc.Runtime, objc.ClassRuntime, std.Unsafe } {
+fn State.load(mut s: State, address: str, start: i64, title: str, detail: str, volume: i64, speed: i64) needs { Ui, objc.Runtime, objc.ClassRuntime, std.Unsafe } {
     // The captions are Bleam's own, so this asks for the picture without the player's list of them.
     let .Some(u) = url(address.replace("/index.m3u8", "/video.m3u8")) else { return }
     let p = match s.player {
@@ -34,10 +34,13 @@ fn State.load(mut s: State, address: str, start: i64, title: str, detail: str, a
     if tv { Ui.set_metadata(item, array([note("comn/title", ns(title)), note("itsk/%A9st3", ns(detail))])) }
     Ui.set_item(p, .Some(item))
     Ui.set_volume(p, volume.to_f32() / 100.0)
+    Ui.set_pace(p, speed.to_f32() / 100.0)
     if tv && s.theatre is .None {
         let c = Ui.retain(make(Ui.theatre_cls()))
         Ui.set_player(c, .Some(p))
         Ui.set_languages(c, array([]))
+        // Bleam offers the speeds, so that they last into the next episode.
+        if Ui.responds(c, sel(c"setSpeeds:")) { Ui.set_speeds(c, array([])) }
         if Ui.delegate(Ui.app(Ui.app_cls())) is .Some(h) { Ui.set_delegate(c, .Some(h)) }
         s.theatre = .Some(c)
         s.menus = ""
@@ -77,6 +80,14 @@ fn State.seek(mut s: State, at: i64) needs { Ui } {
     // Until it gets there the player still says where it was.
     s.quiet = s.ticks + 2
     Ui.seek(p, moment(at), moment(0), moment(0))
+}
+
+/// Plays faster or slower. A film that is paused keeps the speed for when it goes on.
+fn State.pace(mut s: State, n: i64) needs { Ui } {
+    let .Some(p) = s.player else { return }
+    Ui.set_pace(p, n.to_f32() / 100.0)
+    if Ui.going(p) != 0 { Ui.set_rate(p, n.to_f32() / 100.0) }
+    s.announce(s.said == "playing")
 }
 
 fn State.unload(mut s: State) needs { Ui } {
@@ -161,7 +172,7 @@ fn State.announce(s: State, going: bool) needs { Ui } {
     let p = s.app.playing[0]
     Ui.set_now_playing(Ui.center(Ui.now_playing_cls()), .Some(dict([
         ("title", ns(s.film)), ("artist", ns(s.about)), ("playbackDuration", number(p.info.duration.to_f64() / 1_000.0)),
-        ("MPNowPlayingInfoPropertyElapsedPlaybackTime", number(p.position.to_f64() / 1_000.0)), ("MPNowPlayingInfoPropertyPlaybackRate", number(if going { 1.0 } else { 0.0 })),
+        ("MPNowPlayingInfoPropertyElapsedPlaybackTime", number(p.position.to_f64() / 1_000.0)), ("MPNowPlayingInfoPropertyPlaybackRate", number(if going { p.speed.to_f64() / 100.0 } else { 0.0 })),
     ])))
 }
 
@@ -172,6 +183,8 @@ priv const AUDIO: i64 = 2
 priv const QUALITY: i64 = 3
 priv const SKIP: i64 = 4
 priv const NEXT: i64 = 5
+priv const SIZE: i64 = 6
+priv const SPEED: i64 = 7
 
 /// Keeps the system's player showing the app's choices, offers and captions.
 fn State.sync_theatre(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
@@ -184,19 +197,24 @@ fn State.sync_theatre(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime,
         return
     }
     let words = if p.captions >= 0 { bleam.app.caption(p) } else { "" }
-    if words != s.words {
+    let percent = s.app.saved.caption_size
+    if words != s.words || percent != s.letters {
         s.words = words.clone()
-        if Ui.overlay(c) is .Some(v) { s.caption(v, words) }
+        s.letters = percent
+        if Ui.overlay(c) is .Some(v) { s.caption(v, words, percent) }
     }
     let skip = bleam.app.skippable(p)
     let next = bleam.app.next_due(p)
-    let menus = "${p.info.session}/${p.captions}/${p.info.audio}/${p.info.quality}/${match skip { .Some(x) => x.0.clone(), .None => "" }}/$next"
+    let menus = "${p.info.session}/${p.speed}/$percent/${p.captions}/${p.info.audio}/${p.info.quality}/${match skip { .Some(x) => x.0.clone(), .None => "" }}/$next"
     if menus == s.menus { return }
     s.menus = menus
     let all: Vec<Obj> = []
     if p.info.subtitles.len() > 0 {
         let some: Vec<Obj> = [choice("Off", p.captions < 0, CAPTIONS, -1)]
         for t in p.info.subtitles { some.push(choice(t.label, t.index == p.captions, CAPTIONS, t.index)) }
+        let sizes: Vec<Obj> = []
+        for x in bleam.app.caption_sizes() { sizes.push(choice(x.1, x.0 == percent, SIZE, x.0)) }
+        some.push(menu("Size", "textformat.size", sizes))
         all.push(menu("Captions", "captions.bubble", some))
     }
     if p.info.audio_tracks.len() > 1 {
@@ -204,6 +222,9 @@ fn State.sync_theatre(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime,
         for t in p.info.audio_tracks { some.push(choice(t.label, t.index == p.info.audio, AUDIO, t.index)) }
         all.push(menu("Sound", "waveform", some))
     }
+    let paces: Vec<Obj> = []
+    for n in bleam.app.speeds() { paces.push(choice(bleam.app.speed_name(n), n == p.speed, SPEED, n)) }
+    all.push(menu("Speed", "gauge.with.needle", paces))
     let some: Vec<Obj> = []
     for q in p.info.qualities { some.push(choice(bleam.app.quality_name(q), q == p.info.quality, QUALITY, q)) }
     all.push(menu("Quality", "slider.horizontal.3", some))
@@ -216,7 +237,7 @@ fn State.sync_theatre(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime,
 fn menu(title: str, icon: str, items: Vec<Obj>) -> Obj needs { Ui } { Ui.menu(Ui.menu_cls(), ns(title), Ui.symbol(Ui.image_cls(), ns(icon)), .None, 0, array(items)) }
 
 fn choice(title: str, on: bool, what: i64, n: i64) -> Obj needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
-    let b = Ui.on_choice({ _ => with(match what { CAPTIONS => .Captions(n), AUDIO => .Audio(n), QUALITY => .Quality(n), SKIP => .Seek(n), _ => .Next }) })
+    let b = Ui.on_choice({ _ => with(match what { CAPTIONS => .Captions(n), AUDIO => .Audio(n), QUALITY => .Quality(n), SKIP => .Seek(n), SIZE => .CaptionSize(n), SPEED => .Speed(n), _ => .Next }) })
     let a = Ui.action(Ui.action_cls(), ns(title), .None, .None, b)
     objc.block_release(move b)
     Ui.set_state(a, if on { 1 } else { 0 })
@@ -224,11 +245,11 @@ fn choice(title: str, on: bool, what: i64, n: i64) -> Obj needs { Ui, objc.Runti
 }
 
 /// Bleam's captions, set the same way as everywhere else.
-fn State.caption(mut s: State, over: Obj, words: str) needs { Ui } {
+fn State.caption(mut s: State, over: Obj, words: str, percent: i64) needs { Ui } {
     let all = Ui.subviews(over)
     for i in 0..Ui.count(all) { Ui.remove(Ui.item_at(all, i)) }
     if words == "" { return }
-    let t = stage.Type { size: 42.0, weight: 550, leading: 1.34, align: .Center, color: stage.hex(0xf5f7f8) }
+    let t = stage.Type { size: 42.0 * percent.to_f32() / 100.0, weight: 550, leading: 1.34, align: .Center, color: stage.hex(0xf5f7f8) }
     let size = s.shelf.size(words, t, 1_440.0)
     let w = size.0.to_f64() + 44.0
     let h = size.1.to_f64() + 18.0

@@ -113,6 +113,7 @@ priv fn people(mut v: stage.Ui<Msg>, a: App, l: Look) {
                     for x in a.libraries { if u.libraries.contains(x.id) { names.push(x.name.clone()) } }
                     if names.len() == 0 { "Sees ${count(u.libraries.len().to_i64(), "library", "libraries")}" } else { "Sees ${std.text.join(names, ", ")}" }
                 }
+                if u.max_age >= 0 { sees.push(" up to age ${u.max_age}") }
                 line(mut v, l, u.name, if u.last_seen > 0 { "$sees. Here ${ago(u.last_seen, a.env.now)}" } else { sees }, { mut v => face(mut v, u.name, u.hue, 40.0) }) { mut v =>
                     if !u.owner { button(mut v, l, .Plain, "", "Change", .Open(.Access(u.id))) }
                 }
@@ -277,11 +278,14 @@ priv fn panel(mut v: stage.Ui<Msg>, a: App, l: Look) {
                 button(mut v, l, .Bright, "link", "Copy link", .CopyText(url.clone()))
             }
         },
-        .Edit(_) => {
+        .Edit(id) => {
             panel_title(mut v, l, "Edit details", "Bleam keeps what you write here when it next looks through your files.")
             entry(mut v, l, "Title", .Title, a.forms.title, "", .Text, true)
             entry(mut v, l, "Year", .Year, a.forms.year, "", .Number)
             entry(mut v, l, "Description", .Overview, a.forms.overview, "", .Long)
+            // Episodes go by their show's.
+            let single = match a.title(id) { .Some(d) => d.card.show == 0, .None => false }
+            if single { entry(mut v, l, "Age mark", .Rating, a.forms.rating, "PG-13, 12 or FSK 16") }
             panel_end(mut v, a, l, "Save")
         },
         .Library(id) => library_panel(mut v, a, l, id),
@@ -289,6 +293,7 @@ priv fn panel(mut v: stage.Ui<Msg>, a: App, l: Look) {
             panel_title(mut v, l, "Invite someone", "They make their own account from a link that works once.")
             entry(mut v, l, "Who is it for?", .Note, a.forms.note, "Optional, they see it too", .Text, true)
             access(mut v, a, l)
+            ages(mut v, a, l)
             days(mut v, a, l)
             panel_end(mut v, a, l, "Make an invitation")
         },
@@ -297,6 +302,7 @@ priv fn panel(mut v: stage.Ui<Msg>, a: App, l: Look) {
             for u in a.people { if u.id == id { name = u.name.clone() } }
             panel_title(mut v, l, name, "")
             access(mut v, a, l)
+            ages(mut v, a, l)
             tick(mut v, l, "Can download files", a.forms.download, .Set(.Download, !a.forms.download))
             panel_end(mut v, a, l, "Save")
             v.stack(stage.Style { h: .Px(1.0), fill: .Flat(l.hair) }) { _ => }
@@ -337,6 +343,31 @@ priv fn panel(mut v: stage.Ui<Msg>, a: App, l: Look) {
             }
         },
         _ => {},
+    }
+}
+
+/// What an age limit lets through, by the marks people know.
+priv fn lets(age: i64) -> str {
+    match age {
+        7 => "Such as G, TV-Y7, U and FSK 6.",
+        10 => "Such as PG and TV-PG, and everything below.",
+        13 => "Such as PG-13, 12A and FSK 12, and everything below.",
+        16 => "Such as TV-14, 15 and FSK 16, and everything below.",
+        _ => "",
+    }
+}
+
+/// How old the titles someone sees may be meant for.
+priv fn ages(mut v: stage.Ui<Msg>, a: App, l: Look) {
+    v.col(stage.Style { gap: 9.0 }) { mut v =>
+        v.text("Titles for", stage.Type { weight: 600, ..l.small() })
+        v.row(stage.Style { gap: 8.0, wrap: true }) { mut v =>
+            for n in [-1i64, 7, 10, 13, 16] { choice(mut v, l, if n < 0 { "Any age" } else { "Up to $n" }, a.forms.max_age == n, .MaxAge(n)) }
+        }
+        if a.forms.max_age >= 0 {
+            v.text("${lets(a.forms.max_age)} Anything else stays out of sight, in search too.", l.small())
+            tick(mut v, l, "Show titles without an age mark", a.forms.unrated, .Set(.Unrated, !a.forms.unrated))
+        }
     }
 }
 

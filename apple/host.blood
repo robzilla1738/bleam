@@ -44,6 +44,8 @@ struct State {
     /// What the TV player's menus and captions show, to tell when they change.
     menus: str
     words: str
+    /// The size those captions were set in.
+    letters: i64
     /// Until this tick the player still says where it was before a jump.
     quiet: u64
     film: str
@@ -161,11 +163,12 @@ fn State.act(mut s: State, fx: Vec<bleam.app.Effect>) needs { Ui, objc.Runtime, 
             .Send { id, method, url, token, body } => s.fetch(id, Ask { method: method.clone(), address: url.clone(), token: token.clone(), body: body.clone() }),
             .Save { key, value } => if key == "token" { save_token(value) } else { save(key, value) },
             .Path { .. } => {},
-            .Load { url, start, title, detail, art, volume, .. } => s.load(url, start, title, detail, art, volume),
+            .Load { url, start, title, detail, volume, speed, .. } => s.load(url, start, title, detail, volume, speed),
             .Run => if s.player is .Some(p) { Ui.play(p) },
             .Hold => if s.player is .Some(p) { Ui.pause(p) },
             .SeekTo(at) => s.seek(at),
             .Volume(n) => if s.player is .Some(p) { Ui.set_volume(p, n.to_f32() / 100.0) },
+            .Speed(n) => s.pace(n),
             .Unload => s.unload(),
             .FullScreen(on) => s.turn(on),
             .Copy(t) => if class_named(c"UIPasteboard") is .Some(c) { Ui.set_string(Ui.pasteboard(c), ns(t)) },

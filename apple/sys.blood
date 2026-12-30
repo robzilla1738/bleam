@@ -313,6 +313,10 @@ extern service Ui {
     @objc("play") fn play(p: Obj);
     @objc("pause") fn pause(p: Obj);
     @objc("setVolume:") fn set_volume(p: Obj, n: f32);
+    @objc("setRate:") fn set_rate(p: Obj, n: f32);
+    @objc("setDefaultRate:") fn set_pace(p: Obj, n: f32);
+    @objc("setSpeeds:") fn set_speeds(c: Obj, a: Obj);
+    @objc("respondsToSelector:") fn responds(o: Obj, s: objc.ObjcSel) -> bool;
     @objc("currentTime") fn time(p: Obj) -> CmTime;
     @objc("timeControlStatus") fn going(p: Obj) -> i64;
     @objc("seekToTime:toleranceBefore:toleranceAfter:") fn seek(p: Obj, move t: CmTime, move a: CmTime, move b: CmTime);

@@ -4,17 +4,18 @@ test "accounts: sign in, sessions and access" {
     provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
         let _ = sql.migrate(bleam.server.schema.migrations())?
         let _ = sql"INSERT INTO libraries(id, name, kind, paths, created_at) VALUES(7, 'Films', 'movies', '[]', 0), (8, 'Private', 'movies', '[]', 0)".exec()?
-        let owner = create_user(" Ada ", "correct horse", true, [])?
-        let guest = create_user("Bo", "battery staple", false, [7])?
+        let owner = create_user(" Ada ", "correct horse", true)?
+        let guest = create_user("Bo", "battery staple", false)?
+        let _ = sql"INSERT INTO access(user, library) VALUES(${guest.id}, 7)".exec()?
         assert owner.name == "Ada" && owner.owner && !guest.owner
         assert sign_in("ADA", "correct horse")?.id == owner.id
         let bad1: Option<Person> = try sign_in("ada", "wrong password")
         assert bad1 is .None
         let bad2: Option<Person> = try sign_in("nobody", "correct horse")
         assert bad2 is .None
-        let bad3: Option<Person> = try create_user("ADA", "another one", false, [])
+        let bad3: Option<Person> = try create_user("ADA", "another one", false)
         assert bad3 is .None
-        let bad4: Option<Person> = try create_user("Cy", "short", false, [])
+        let bad4: Option<Person> = try create_user("Cy", "short", false)
         assert bad4 is .None
         let secret = open_session(guest.id, "Living room TV")?
         let who = caller(secret)?

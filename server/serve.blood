@@ -33,6 +33,7 @@ pub fn run(o: Options) needs {
         label = "bleam-${bleam.server.auth.token()?[0..8]}"
         bleam.server.schema.set_setting("label", label)?
     }
+    bleam.server.ages.grade()?
     for dir in ["art", "cache/art", "cache/subtitles", "cache/play", "cache/strips"] { std.sys.Fs.make_dir_all("${o.data}/$dir")? }
     // Pieces of playbacks from before a restart are of no use to anyone.
     for e in std.sys.Fs.list("${o.data}/cache/play")? { std.sys.Fs.remove_tree("${o.data}/cache/play/${e.name}") ?? () }
@@ -128,6 +129,7 @@ priv fn scanner(data: str, hub: std.sync.Mutex<bleam.server.hub.State>) needs { 
         if next is .Some(id) {
             bleam.server.scan.library(id, bleam.server.scan.Setup { data: data.clone() }, hub) catch { e => std.sys.Stdio.eprintln("scan: $e") }
             look_up(id, data, hub) catch { e => std.sys.Stdio.eprintln("lookup: $e") }
+            bleam.server.ages.grade() catch { e => std.sys.Stdio.eprintln("ages: $e") }
             hub.with({ mut s => s.scans.retain({ r => r.library != id }) })
         } else { std.time.sleep(std.time.millis(400)) }
     }

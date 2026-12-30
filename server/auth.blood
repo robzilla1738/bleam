@@ -15,6 +15,10 @@ pub struct Person {
     pub owner: bool
     pub hue: i64
     pub can_download: bool
+    /// The oldest age a title may be meant for, or -1 for all of them.
+    pub max_age: i64 = -1
+    /// Whether titles without an age count as suitable, for someone with a limit.
+    pub unrated: bool = false
 }
 
 /// Argon2id, OWASP's second profile: 19 MiB, two passes, one lane.
@@ -72,7 +76,7 @@ pub fn check_name(name: str) -> str fails { Refused } {
     n
 }
 
-pub fn create_user(name: str, password: str, owner: bool, libraries: Vec<i64>) -> Person
+pub fn create_user(name: str, password: str, owner: bool) -> Person
     needs { sql.Db, std.sys.Clock, std.sys.Random } fails { Refused, sql.Error }
 {
     let clean = check_name(name)?
@@ -81,14 +85,12 @@ pub fn create_user(name: str, password: str, owner: bool, libraries: Vec<i64>) -
     let hue = (random(2)?[0].to_i64() * 360) / 256
     let key = name_key(clean)
     let at = bleam.server.schema.now()
-    let user = sql"INSERT INTO users(name, name_key, password, owner, hue, can_download, created_at)
+    sql"INSERT INTO users(name, name_key, password, owner, hue, can_download, created_at)
         VALUES($clean, $key, $hashed, $owner, $hue, $owner, $at)
-        RETURNING id, name, owner, hue, can_download".returning_one<Person>() catch {
+        RETURNING id, name, owner, hue, can_download, max_age, unrated".returning_one<Person>() catch {
         sql.Error.UniqueViolation => fail no(409, "Someone already uses that name."),
         e => fail e,
     }
-    for lib in libraries { let _ = sql"INSERT OR IGNORE INTO access(user, library) VALUES(${user.id}, $lib)".exec()? }
-    user
 }
 
 @derive(sql.Row)
@@ -112,7 +114,7 @@ pub fn sign_in(name: str, password: str) -> Person needs { sql.Db, std.sys.Rando
 }
 
 pub fn person(id: i64) -> Person needs { sql.Db } fails { sql.Error } {
-    sql"SELECT id, name, owner, hue, can_download FROM users WHERE id = $id".query_one<Person>()?
+    sql"SELECT id, name, owner, hue, can_download, max_age, unrated FROM users WHERE id = $id".query_one<Person>()?
 }
 
 /// Opens a session on `device` and returns its token.
@@ -128,7 +130,7 @@ pub fn open_session(user: i64, device: str) -> str needs { sql.Db, std.sys.Clock
 }
 
 @derive(sql.Row)
-priv struct Seen { session: i64, seen_at: i64, id: i64, name: str, owner: bool, hue: i64, can_download: bool, device: str }
+priv struct Seen { session: i64, seen_at: i64, id: i64, device: str }
 
 /// A signed-in request: who, and on what.
 @derive(Eq, Show)
@@ -138,8 +140,8 @@ pub struct Caller { pub person: Person, pub session: i64, pub device: str }
 pub fn caller(secret: str) -> Caller needs { sql.Db, std.sys.Clock } fails { Refused, sql.Error } {
     if secret == "" { fail no(401, "Sign in to continue.") }
     let hash = digest(secret)
-    let row = sql"SELECT s.id AS session, s.seen_at, s.device, u.id, u.name, u.owner, u.hue, u.can_download
-        FROM sessions s JOIN users u ON u.id = s.user WHERE s.token_hash = $hash".query_opt<Seen>()?
+    let row = sql"SELECT s.id AS session, s.seen_at, s.device, s.user AS id
+        FROM sessions s WHERE s.token_hash = $hash".query_opt<Seen>()?
     let .Some(r) = row else { fail no(401, "Sign in to continue.") }
     let at = bleam.server.schema.now()
     // Once a minute is precise enough, and keeps reads from becoming writes.
@@ -147,10 +149,7 @@ pub fn caller(secret: str) -> Caller needs { sql.Db, std.sys.Clock } fails { Ref
         let _ = sql"UPDATE sessions SET seen_at = $at WHERE id = ${r.session}".exec()?
         let _ = sql"UPDATE users SET last_seen = $at WHERE id = ${r.id}".exec()?
     }
-    Caller {
-        person: Person { id: r.id, name: r.name.clone(), owner: r.owner, hue: r.hue, can_download: r.can_download },
-        session: r.session, device: r.device.clone(),
-    }
+    Caller { person: person(r.id)?, session: r.session, device: r.device.clone() }
 }
 
 /// The libraries `p` may open. Owners see all of them.

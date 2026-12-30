@@ -89,7 +89,7 @@ pub fn open(o: Opening, data: str, tools: bleam.server.convert.Tools, hub: std.s
         audio: plan.audio_index, audio_tracks, subtitles: subtitles.clone(), chapters: bleam.server.catalog.chapters_of(p), next: o.next.clone(),
         strip: match strip { .Some(j) => .Some(bleam.server.strip.describe(j, "/play/$id/strip-")), .None => .None },
     }
-    let _ = sql"INSERT INTO history(session, user, item, device, mode, started_at) VALUES($id, ${o.user}, ${card.id}, ${o.device}, ${plan.mode}, $now)".exec()?
+    let _ = sql"INSERT INTO viewings(session, user, item, device, mode, started_at) VALUES($id, NULLIF(${o.user}, 0), ${card.id}, ${o.device}, ${plan.mode}, $now)".exec()?
     let play = bleam.server.hub.Play {
         id, user: o.user, user_name: o.user_name.clone(), hue: o.hue, device: o.device.clone(), item: card.id, card: card.clone(),
         file: o.file.id, path, probe: p, plan, bounds, subtitles, started_at: now, seen: now, position: start, state: "playing",

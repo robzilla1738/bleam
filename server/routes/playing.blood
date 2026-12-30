@@ -117,7 +117,7 @@ priv fn progress(ask: bleam.server.wire.Ask, hub: std.sync.Mutex<bleam.server.hu
         if hub.with({ mut s => s.halted.contains(r.session) }) { fail bleam.server.auth.no(410, "The server's owner stopped this.") }
         fail bleam.server.auth.no(404, "This playback has ended.")
     }
-    let _ = sql"UPDATE history SET watched_ms = ${w.watched} WHERE session = ${r.session}".exec()?
+    let _ = sql"UPDATE viewings SET watched_ms = ${w.watched} WHERE session = ${r.session}".exec()?
     if w.user > 0 { remember(w.user, w.item, r.position, w.credits, now)? }
     bleam.server.wire.json(bleam.api.Noted { strips: if w.strip == "" { 0 } else { bleam.server.strip.ready(w.strip) } })
 }

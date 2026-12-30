@@ -14,17 +14,24 @@ priv fn info(site: Site) -> bleam.api.ServerInfo needs { sql.Db } fails { sql.Er
     bleam.api.ServerInfo { name: server_name()?, version: bleam.api.VERSION, needs_setup: users.n == 0, ffmpeg: site.tools.ffmpeg, address: bleam.server.schema.setting("public_url")? }
 }
 
-@derive(sql.Row)
-priv struct UserRow { id: i64, name: str, owner: bool, hue: i64, created_at: i64, last_seen: i64, can_download: bool }
+@derive(sql.Row, Copy)
+priv struct Known { created_at: i64, last_seen: i64 }
 
 priv fn user(id: i64) -> bleam.api.User needs { sql.Db } fails { bleam.server.auth.Refused, sql.Error } {
-    let row = sql"SELECT id, name, owner, hue, created_at, last_seen, can_download FROM users WHERE id = $id".query_opt<UserRow>()?
-    let .Some(r) = row else { fail bleam.server.auth.no(404, "That person isn't on this server.") }
-    let who = bleam.server.auth.Person { id: r.id, name: r.name.clone(), owner: r.owner, hue: r.hue, can_download: r.can_download }
+    let row = sql"SELECT created_at, last_seen FROM users WHERE id = $id".query_opt<Known>()?
+    let .Some(k) = row else { fail bleam.server.auth.no(404, "That person isn't on this server.") }
+    let who = bleam.server.auth.person(id)?
     bleam.api.User {
-        id: r.id, name: r.name.clone(), owner: r.owner, hue: r.hue.to_u32(), created_at: r.created_at, last_seen: r.last_seen,
-        libraries: bleam.server.auth.libraries(who)?, can_download: r.can_download,
+        id, name: who.name.clone(), owner: who.owner, hue: who.hue.to_u32(), created_at: k.created_at, last_seen: k.last_seen,
+        libraries: bleam.server.auth.libraries(who)?, can_download: who.can_download, max_age: who.max_age, unrated: who.unrated,
     }
+}
+
+/// Sets what someone may see and take along.
+priv fn allow(id: i64, d: bleam.api.AccessDraft) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"DELETE FROM access WHERE user = $id".exec()?
+    for lib in d.libraries { let _ = sql"INSERT OR IGNORE INTO access(user, library) SELECT $id, id FROM libraries WHERE id = $lib".exec()? }
+    let _ = sql"UPDATE users SET can_download = ${d.can_download}, max_age = ${d.max_age}, unrated = ${d.unrated} WHERE id = $id".exec()?
 }
 
 priv fn session(id: i64, device: str, site: Site) -> bleam.api.Session
@@ -38,7 +45,7 @@ priv fn setup(ask: bleam.server.wire.Ask, site: Site) -> bleam.server.wire.Answe
 {
     let d = body<bleam.api.Setup>(ask)?
     if !info(site)?.needs_setup { fail bleam.server.auth.no(409, "This server already has an owner.") }
-    let who = bleam.server.auth.create_user(d.name, d.password, true, [])?
+    let who = bleam.server.auth.create_user(d.name, d.password, true)?
     // Two people may race through setup. The first account is the owner; a second one is undone.
     let owners = sql"SELECT count(*) AS n FROM users WHERE owner = 1 AND id < ${who.id}".query_one<Count>()?
     if owners.n > 0 {
@@ -148,11 +155,11 @@ priv fn approve(ask: bleam.server.wire.Ask, me: bleam.server.auth.Caller, hub: s
 }
 
 @derive(sql.Row)
-priv struct InviteRow { code: str, note: str, libraries: str, created_at: i64, expires_at: i64, used_by: str }
+priv struct InviteRow { code: str, note: str, libraries: str, max_age: i64, unrated: bool, created_at: i64, expires_at: i64, used_by: str }
 
 priv fn invite(r: InviteRow) -> bleam.api.Invite {
     bleam.api.Invite {
-        code: r.code.clone(), note: r.note.clone(), libraries: std.json.decode<Vec<i64>>(r.libraries) ?? [],
+        code: r.code.clone(), note: r.note.clone(), libraries: std.json.decode<Vec<i64>>(r.libraries) ?? [], max_age: r.max_age, unrated: r.unrated,
         created_at: r.created_at, expires_at: r.expires_at, used_by: r.used_by.clone(),
     }
 }
@@ -166,21 +173,22 @@ priv fn invites(ask: bleam.server.wire.Ask) -> bleam.server.wire.Answer
         let code = bleam.server.auth.code(10)?
         let libs = std.json.encode(d.libraries)
         let days = if d.days < 1 { 7 } else if d.days > 90 { 90 } else { d.days }
-        let _ = sql"INSERT INTO invites(code, note, libraries, created_at, expires_at) VALUES($code, ${d.note}, $libs, $now, ${now + days * DAY})".exec()?
+        let _ = sql"INSERT INTO invites(code, note, libraries, max_age, unrated, created_at, expires_at)
+            VALUES($code, ${d.note}, $libs, ${d.max_age}, ${d.unrated}, $now, ${now + days * DAY})".exec()?
     }
     if ask.method is .Delete {
         let code = seg(ask, 2)
         let _ = sql"DELETE FROM invites WHERE code = $code".exec()?
     }
     let out: Vec<bleam.api.Invite> = []
-    for r in sql"SELECT code, note, libraries, created_at, expires_at, used_by FROM invites ORDER BY created_at DESC, rowid DESC LIMIT 100".query_as<InviteRow>()? { out.push(invite(r)) }
+    for r in sql"SELECT code, note, libraries, max_age, unrated, created_at, expires_at, used_by FROM invites ORDER BY created_at DESC, rowid DESC LIMIT 100".query_as<InviteRow>()? { out.push(invite(r)) }
     bleam.server.wire.json(bleam.api.Invites { invites: out })
 }
 
 priv fn open_invite(code: str) -> bleam.api.Invite needs { sql.Db, std.sys.Clock } fails { bleam.server.auth.Refused, sql.Error } {
     let clean = std.text.ascii_upper_str(code.trim()).clone()
     let now = bleam.server.schema.now()
-    let row = sql"SELECT code, note, libraries, created_at, expires_at, used_by FROM invites WHERE code = $clean AND used_by = '' AND expires_at > $now".query_opt<InviteRow>()?
+    let row = sql"SELECT code, note, libraries, max_age, unrated, created_at, expires_at, used_by FROM invites WHERE code = $clean AND used_by = '' AND expires_at > $now".query_opt<InviteRow>()?
     let .Some(r) = row else { fail bleam.server.auth.no(404, "This invitation was used or has expired. Ask for a new one.") }
     invite(r)
 }
@@ -203,12 +211,13 @@ priv fn join(ask: bleam.server.wire.Ask, site: Site) -> bleam.server.wire.Answer
     // Claim the invitation first, so it can't be used twice at once.
     let claimed = sql"UPDATE invites SET used_by = $name WHERE code = ${i.code} AND used_by = '' RETURNING rowid AS id".returning_opt<bleam.server.auth.Id>()?
     if claimed is .None { fail bleam.server.auth.no(404, "This invitation was used or has expired. Ask for a new one.") }
-    let who = bleam.server.auth.create_user(name, d.password, false, i.libraries) catch {
+    let who = bleam.server.auth.create_user(name, d.password, false) catch {
         bleam.server.auth.Refused { status, message } => {
             let _ = sql"UPDATE invites SET used_by = '' WHERE code = ${i.code}".exec()?
             fail bleam.server.auth.no(status, message)
         },
         e => fail e,
     }
+    allow(who.id, bleam.api.AccessDraft { libraries: i.libraries, can_download: false, max_age: i.max_age, unrated: i.unrated })?
     bleam.server.wire.json(session(who.id, d.device, site)?)
 }

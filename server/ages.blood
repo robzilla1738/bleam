@@ -1,0 +1,47 @@
+/// How old someone should be for a title, from the many marks films and shows carry.
+namespace bleam.server.ages
+
+/// No mark, or one that says nothing about age.
+pub const UNRATED: i64 = -1
+
+/// The age a mark such as `PG-13`, `TV-14`, `FSK 16` or `Rated R for language` stands for.
+///
+/// Marks that only advise, such as PG, get the age their makers name as a guide.
+pub fn age(mark: str) -> i64 {
+    let m = std.text.upper(mark.trim())
+    // `DE:16` and `US:TV-14` name the country first.
+    if m.contains(":") { m = m.split(":")[m.split(":").len() - 1].clone() }
+    for before in ["RATED ", "FSK", "PEGI"] { if m.starts_with(before) { m = m[before.len()..].trim().clone() } }
+    let word = m.split(" ")[0].clone()
+    match word {
+        "G" | "TV-G" | "TV-Y" | "U" | "UC" | "ATP" | "AL" | "TP" | "L" | "BTL" | "E" | "TOUS" => return 0,
+        "TV-Y7" | "TV-Y7-FV" => return 7,
+        "PG" | "TV-PG" => return 8,
+        "PG-13" => return 13,
+        "TV-14" => return 14,
+        "M" | "MA" | "MA15+" | "MA-15+" => return 15,
+        "R" => return 17,
+        "TV-MA" | "NC-17" | "X" | "A" | "R18+" | "R18" | "X18+" => return 18,
+        _ => {},
+    }
+    // Most of the world writes the age itself: `12`, `12A`, `16+`, `-18`.
+    let n = UNRATED
+    for b in std.bytes.of_str(word) {
+        if b >= 48 && b <= 57 { n = (if n < 0 { 0 } else { n * 10 }) + b.to_i64() - 48 } else if n >= 0 || (b != 43 && b != 45) { break }
+        if n > 21 { return UNRATED }
+    }
+    n
+}
+
+@derive(sql.Row)
+priv struct Mark { rating: str }
+
+/// Works out the age of every title whose mark is new or changed. Seasons and episodes go by their show.
+pub fn grade() needs { sql.Db } fails { sql.Error } {
+    for r in sql"SELECT DISTINCT rating FROM items WHERE show = 0".query_as<Mark>()? {
+        let n = age(r.rating)
+        let _ = sql"UPDATE items SET age = $n WHERE show = 0 AND rating = ${r.rating} AND age <> $n".exec()?
+    }
+    let _ = sql"UPDATE items SET age = COALESCE((SELECT s.age FROM items s WHERE s.id = items.show), $UNRATED)
+        WHERE show > 0 AND age <> COALESCE((SELECT s.age FROM items s WHERE s.id = items.show), $UNRATED)".exec()?
+}

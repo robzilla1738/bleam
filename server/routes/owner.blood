@@ -21,7 +21,7 @@ priv fn activity(hub: std.sync.Mutex<bleam.server.hub.State>) -> bleam.server.wi
     })
     let scans = hub.with({ mut s => s.scans.clone() })
     let since = bleam.server.schema.now() - 7 * DAY
-    let week = sql"SELECT count(*) AS plays, COALESCE(sum(watched_ms), 0) AS ms FROM history WHERE started_at > $since".query_one<Week>()?
+    let week = sql"SELECT count(*) AS plays, COALESCE(sum(watched_ms), 0) AS ms FROM viewings WHERE started_at > $since".query_one<Week>()?
     let have = sql"SELECT (SELECT count(*) FROM items WHERE kind IN ('movie', 'show', 'video')) AS titles, (SELECT COALESCE(sum(size), 0) FROM files) AS bytes".query_one<Holdings>()?
     bleam.server.wire.json(bleam.api.Activity {
         playing, scans, plays_week: week.plays, hours_week: week.ms.to_f64() / 3_600_000.0, titles: have.titles, bytes: have.bytes,

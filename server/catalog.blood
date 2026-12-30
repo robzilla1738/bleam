@@ -1,7 +1,7 @@
 /// Reads the catalogue for one person: shelves, grids, details and search.
 ///
-/// Every query here is limited to the libraries in the [[Lens]], so nothing a person can't open
-/// leaks through a shelf, a count or a search.
+/// Every query here is limited by [[visible]], so nothing a person can't open leaks through a shelf, a
+/// count or a search.
 namespace bleam.server.catalog
 
 /// Whose eyes the catalogue is read through.
@@ -10,6 +10,9 @@ pub struct Lens {
     pub libraries: Vec<i64>
     /// Whether this is the server's owner.
     pub owner: bool = false
+    /// The oldest age a title may be meant for, or -1 for all, and whether one without an age counts as suitable.
+    pub max_age: i64 = -1
+    pub unrated: bool = false
     /// Signs artwork addresses.
     pub key: str
 }
@@ -38,6 +41,20 @@ pub struct Row {
     pub show_title: str
     pub show_poster: str
     pub show_wide: str
+}
+
+/// How a signed-in person sees the catalogue.
+pub fn lens(who: bleam.server.auth.Person, key: str) -> Lens needs { sql.Db } fails { sql.Error } {
+    Lens { user: who.id, libraries: bleam.server.auth.libraries(who)?, owner: who.owner, max_age: if who.owner { -1 } else { who.max_age }, unrated: who.unrated, key: key.clone() }
+}
+
+/// The condition that an item `i` is in one of this person's libraries and suits their age.
+pub fn visible(lens: Lens) -> sql.Query {
+    if lens.libraries.len() == 0 { return sql.frag("0") }
+    let place = sql"i.library IN ${sql.list(lens.libraries)}"
+    if lens.max_age < 0 { return place }
+    let least: i64 = if lens.unrated { bleam.server.ages.UNRATED } else { 0 }
+    sql"($place AND i.age BETWEEN $least AND ${lens.max_age})"
 }
 
 /// The columns of [[Row]], for `items i` joined with this person's `plays p` and the show `s`.
@@ -91,9 +108,8 @@ priv fn cards(key: str, rows: Vec<Row>) -> Vec<bleam.api.Card> {
 
 /// One item this person may see, or a 404.
 pub fn item(lens: Lens, id: i64) -> Row needs { sql.Db } fails { bleam.server.auth.Refused, sql.Error } {
-    let row = sql"SELECT ${columns(lens.user)} FROM ${tables(lens.user)} WHERE i.id = $id".query_opt<Row>()?
+    let row = sql"SELECT ${columns(lens.user)} FROM ${tables(lens.user)} WHERE i.id = $id AND ${visible(lens)}".query_opt<Row>()?
     let .Some(r) = row else { fail bleam.server.auth.no(404, "That title isn't here any more.") }
-    if !lens.libraries.contains(r.library) { fail bleam.server.auth.no(404, "That title isn't here any more.") }
     r
 }
 
@@ -108,19 +124,19 @@ pub fn home(lens: Lens) -> bleam.api.Home needs { sql.Db, std.sys.Clock } fails 
     add(mut shelves, "hero", "", "hero", featured(lens)?)
     add(mut shelves, "continue", "Continue watching", "wide", continuing(lens)?)
     let saved = sql"SELECT ${columns(lens.user)} FROM ${tables(lens.user)} JOIN watchlist w ON w.item = i.id AND w.user = ${lens.user}
-        WHERE i.library IN ${sql.list(lens.libraries)} ORDER BY w.added_at DESC LIMIT 24".query_as<Row>()?
+        WHERE ${visible(lens)} ORDER BY w.added_at DESC LIMIT 24".query_as<Row>()?
     add(mut shelves, "list", "Your list", "poster", cards(lens.key, saved))
     for lib in sql"SELECT id, name, kind FROM libraries WHERE id IN ${sql.list(lens.libraries)} ORDER BY id".query_as<Shelfable>()? {
         let kind = top_kind(lib.kind)
         let style = if kind == "video" { "wide" } else { "poster" }
-        let rows = sql"SELECT ${columns(lens.user)} FROM ${tables(lens.user)} WHERE i.library = ${lib.id} AND i.kind = $kind
+        let rows = sql"SELECT ${columns(lens.user)} FROM ${tables(lens.user)} WHERE i.library = ${lib.id} AND i.kind = $kind AND ${visible(lens)}
             ORDER BY i.added_at DESC, i.id DESC LIMIT 20".query_as<Row>()?
         add(mut shelves, "library-${lib.id}", "New in ${lib.name}", style, cards(lens.key, rows))
     }
     for g in busy_genres(lens)? {
         let rows = sql"SELECT ${columns(lens.user)} FROM genres g JOIN items i ON i.id = g.item LEFT JOIN plays p ON p.item = i.id AND p.user = ${lens.user}
             LEFT JOIN items s ON s.id = i.show AND i.show > 0
-            WHERE g.name = $g AND i.library IN ${sql.list(lens.libraries)} AND i.kind IN ('movie', 'show')
+            WHERE g.name = $g AND ${visible(lens)} AND i.kind IN ('movie', 'show')
             ORDER BY COALESCE(p.watched, 0), i.score DESC, i.id LIMIT 20".query_as<Row>()?
         add(mut shelves, "genre-$g", g, "poster", cards(lens.key, rows))
     }
@@ -139,7 +155,7 @@ pub fn top_kind(library_kind: str) -> str {
 /// Recent films and shows with a picture, unwatched ones first.
 priv fn featured(lens: Lens) -> Vec<bleam.api.Card> needs { sql.Db } fails { sql.Error } {
     let rows = sql"SELECT ${columns(lens.user)} FROM ${tables(lens.user)}
-        WHERE i.library IN ${sql.list(lens.libraries)} AND i.kind IN ('movie', 'show') AND i.wide <> ''
+        WHERE ${visible(lens)} AND i.kind IN ('movie', 'show') AND i.wide <> ''
         ORDER BY COALESCE(p.watched, 0), i.added_at DESC, i.id DESC LIMIT 6".query_as<Row>()?
     cards(lens.key, rows)
 }
@@ -150,7 +166,7 @@ priv struct Recent { item: i64, show: i64, watched: bool, updated_at: i64 }
 /// What to resume: films left partway, and one episode for each show in progress.
 priv fn continuing(lens: Lens) -> Vec<bleam.api.Card> needs { sql.Db } fails { sql.Error } {
     let recent = sql"SELECT p.item, i.show, p.watched, p.updated_at FROM plays p JOIN items i ON i.id = p.item
-        WHERE p.user = ${lens.user} AND i.library IN ${sql.list(lens.libraries)} AND (p.watched = 1 OR p.position > 0)
+        WHERE p.user = ${lens.user} AND ${visible(lens)} AND (p.watched = 1 OR p.position > 0)
         ORDER BY p.updated_at DESC LIMIT 300".query_as<Recent>()?
     let out: Vec<bleam.api.Card> = []
     let shows: Vec<i64> = []
@@ -204,7 +220,7 @@ priv fn names(rows: Vec<Name>) -> Vec<str> {
 /// Three genres worth a shelf, changing each day.
 priv fn busy_genres(lens: Lens) -> Vec<str> needs { sql.Db, std.sys.Clock } fails { sql.Error } {
     let all = names(sql"SELECT g.name AS name FROM genres g JOIN items i ON i.id = g.item
-        WHERE i.library IN ${sql.list(lens.libraries)} AND i.kind IN ('movie', 'show')
+        WHERE ${visible(lens)} AND i.kind IN ('movie', 'show')
         GROUP BY g.name HAVING count(*) >= 3 ORDER BY count(*) DESC, g.name LIMIT 12".query_as<Name>()?)
     let day = (bleam.server.schema.now() / 86_400_000).to_u64()
     let out: Vec<str> = []
@@ -243,17 +259,17 @@ pub fn library(lens: Lens, id: i64, kind: str, f: Filter) -> bleam.api.Page need
     }
     let limit = if f.limit < 1 { 1 } else if f.limit > 200 { 200 } else { f.limit }
     let total = sql"SELECT count(*) AS n FROM items i LEFT JOIN plays p ON p.item = i.id AND p.user = ${lens.user}
-        WHERE i.library = $id AND i.kind = $top$genre$fresh".query_one<Count>()?
-    let rows = sql"SELECT ${columns(lens.user)} FROM ${tables(lens.user)} WHERE i.library = $id AND i.kind = $top$genre$fresh
+        WHERE i.library = $id AND i.kind = $top AND ${visible(lens)}$genre$fresh".query_one<Count>()?
+    let rows = sql"SELECT ${columns(lens.user)} FROM ${tables(lens.user)} WHERE i.library = $id AND i.kind = $top AND ${visible(lens)}$genre$fresh
         ORDER BY $order LIMIT $limit OFFSET ${f.offset}".query_as<Row>()?
-    let genres = names(sql"SELECT DISTINCT g.name AS name FROM genres g JOIN items i ON i.id = g.item WHERE i.library = $id AND i.kind = $top ORDER BY g.name".query_as<Name>()?)
+    let genres = names(sql"SELECT DISTINCT g.name AS name FROM genres g JOIN items i ON i.id = g.item WHERE i.library = $id AND i.kind = $top AND ${visible(lens)} ORDER BY g.name".query_as<Name>()?)
     bleam.api.Page { items: cards(lens.key, rows), total: total.n, genres }
 }
 
 pub fn watchlist(lens: Lens) -> bleam.api.Page needs { sql.Db } fails { sql.Error } {
     if lens.libraries.len() == 0 { return bleam.api.Page { items: [], total: 0, genres: [] } }
     let rows = sql"SELECT ${columns(lens.user)} FROM ${tables(lens.user)} JOIN watchlist w ON w.item = i.id AND w.user = ${lens.user}
-        WHERE i.library IN ${sql.list(lens.libraries)} ORDER BY w.added_at DESC LIMIT 500".query_as<Row>()?
+        WHERE ${visible(lens)} ORDER BY w.added_at DESC LIMIT 500".query_as<Row>()?
     let items = cards(lens.key, rows)
     bleam.api.Page { total: items.len().to_i64(), items, genres: [] }
 }
@@ -334,7 +350,7 @@ priv fn first_unwatched(lens: Lens, season: i64) -> Option<bleam.api.Card> needs
 /// Titles that share the most genres.
 priv fn like(lens: Lens, id: i64, kind: str) -> Vec<bleam.api.Card> needs { sql.Db } fails { sql.Error } {
     let ids = sql"SELECT b.item AS id FROM genres a JOIN genres b ON b.name = a.name AND b.item <> a.item JOIN items i ON i.id = b.item
-        WHERE a.item = $id AND i.kind = $kind AND i.library IN ${sql.list(lens.libraries)}
+        WHERE a.item = $id AND i.kind = $kind AND ${visible(lens)}
         GROUP BY b.item ORDER BY count(*) DESC, max(i.score) DESC, b.item LIMIT 14".query_as<bleam.server.auth.Id>()?
     let out: Vec<bleam.api.Card> = []
     for r in ids { out.push(one(lens, r.id)?) }
@@ -371,7 +387,7 @@ pub fn search(lens: Lens, query: str) -> bleam.api.Results needs { sql.Db } fail
     let shelves: Vec<bleam.api.Shelf> = []
     let wanted = words(query)
     if wanted.len() == 0 || lens.libraries.len() == 0 { return bleam.api.Results { shelves } }
-    let all = sql"SELECT id, kind, title, year FROM items WHERE library IN ${sql.list(lens.libraries)} AND kind <> 'season'".query_as<Findable>()?
+    let all = sql"SELECT id, kind, title, year FROM items i WHERE ${visible(lens)} AND i.kind <> 'season'".query_as<Findable>()?
     for group in [("movie", "Films", "poster"), ("show", "Shows", "poster"), ("episode", "Episodes", "wide"), ("video", "Videos", "wide")] {
         let hits: Vec<Hit> = []
         for r in all {
@@ -386,9 +402,9 @@ pub fn search(lens: Lens, query: str) -> bleam.api.Results needs { sql.Db } fail
     }
     let like = "%${std.text.join(wanted, "%")}%"
     let people = names(sql"SELECT DISTINCT c.name AS name FROM credits c JOIN items i ON i.id = c.item
-        WHERE i.library IN ${sql.list(lens.libraries)} AND c.name LIKE $like LIMIT 4".query_as<Name>()?)
+        WHERE ${visible(lens)} AND c.name LIKE $like LIMIT 4".query_as<Name>()?)
     for who in people {
-        let rows = sql"SELECT ${columns(lens.user)} FROM ${tables(lens.user)} WHERE i.library IN ${sql.list(lens.libraries)} AND i.kind IN ('movie', 'show')
+        let rows = sql"SELECT ${columns(lens.user)} FROM ${tables(lens.user)} WHERE ${visible(lens)} AND i.kind IN ('movie', 'show')
             AND EXISTS (SELECT 1 FROM credits c WHERE c.item = i.id AND c.name = $who) ORDER BY i.year DESC LIMIT 24".query_as<Row>()?
         add(mut shelves, "person-$who", "With $who", "poster", cards(lens.key, rows))
     }

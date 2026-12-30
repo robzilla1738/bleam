@@ -1,0 +1,53 @@
+/// What someone watched, newest first, and taking things out of it.
+namespace bleam.app
+
+pub fn history(mut v: stage.Ui<Msg>, a: App, l: Look) {
+    let more: Option<Msg> = match a.history { .Ready(h) => if h.more { .Some(.Earlier) } else { .None }, _ => .None }
+    leaf(mut v, a, l, path_of(.History), more) { mut v =>
+        page_title(mut v, l, "History", "Only you can see this.")
+        column(mut v, l) { mut v =>
+            match a.history {
+                .Waiting => pending(mut v, l),
+                .Failed(why) => blank(mut v, l, "warning", "Your history isn't here", why, .Some(("Try again", Msg.Retry))),
+                .Ready(h) => {
+                    if h.entries.len() == 0 {
+                        blank(mut v, l, "history", "Nothing yet", "What you watch for more than a minute shows up here.", .None)
+                        return
+                    }
+                    v.col(stage.Style { gap: (if l.form is .Tv { 20.0f32 } else { 8.0f32 }) * l.k }) { mut v =>
+                        for i in 0..h.entries.len() { viewing(mut v, a, l, h.entries[i], i == 0) }
+                    }
+                    if h.more { v.row(stage.Style { justify: .Center, pad: stage.all(12.0 * l.k) }) { mut v => spinner(mut v, 24.0 * l.k, l.faint) } }
+                    v.row(stage.Style {}) { mut v =>
+                        button(mut v, l, .Quiet, "", "Clear all of it", .Open(.Confirm {
+                            title: "Clear your history?", text: "Titles stay marked as watched, and you keep your place in each.", yes: "Clear it", then: .DropViewing(0),
+                        }))
+                    }
+                },
+            }
+        }
+        v.gap(l.foot())
+    }
+}
+
+priv fn viewing(mut v: stage.Ui<Msg>, a: App, l: Look, x: bleam.api.Viewing, focus: bool) {
+    let c = x.item
+    let o = of(l, c)
+    let small = l.form is .Phone
+    v.keyed("h${x.id}")
+    v.row(stage.Style { gap: 10.0 * l.k, align: .Center, enter: .Fade }) { mut v =>
+        v.tap(stage.Tap { send: .Go(.Title(c.id)), label: c.title.clone(), focus }, stage.Style {
+            grow: 1.0, gap: 16.0 * l.k, pad: stage.all(8.0 * l.k), radius: 14.0 * l.k, align: .Center, hover: .Fill(l.ink.fade(0.07)), ease: 140,
+        }) { mut v =>
+            // Where they are in it now says nothing about that evening.
+            frame(mut v, a, o, bleam.api.Card { position: 0, watched: false, unwatched: 0, ..c.clone() }, (if small { 112.0f32 } else { 156.0f32 }) * l.k, false)
+            v.col(stage.Style { grow: 1.0, gap: 3.0 }) { mut v =>
+                v.text(if c.show_title != "" { c.show_title } else { c.title }, one_line(l.strong()))
+                if c.show_title != "" { v.text("${place(c)} · ${c.title}", one_line(l.small())) }
+                v.text("On ${x.device}, ${ago(x.at, a.env.now)}", one_line(tinted(l.small(), l.faint)))
+            }
+            if !small { v.text(length(x.watched), stage.Type { tabular: true, ..one_line(tinted(l.small(), l.soft)) }) }
+        }
+        round(mut v, l, "close", "Take ${c.title} out of your history", .Sure(.DropViewing(x.id)))
+    }
+}

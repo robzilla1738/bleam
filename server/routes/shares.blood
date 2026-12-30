@@ -47,10 +47,10 @@ priv fn open_share(token: str, item: i64, site: Site) -> (ShareRow, bleam.server
     // A shared show covers its seasons and episodes, and nothing else.
     let lib = sql"SELECT library AS id FROM items WHERE id = $want AND (id = ${r.item} OR parent = ${r.item} OR show = ${r.item})".query_opt<bleam.server.auth.Id>()?
     let .Some(l) = lib else { fail bleam.server.auth.no(404, "This link doesn't include that title.") }
-    // Whoever made the link must still be allowed to open the title.
-    let from = bleam.server.auth.person(r.user)?
-    if !bleam.server.auth.libraries(from)?.contains(l.id) { fail bleam.server.auth.no(404, "This link has expired or was withdrawn.") }
-    (r.clone(), bleam.server.catalog.Lens { user: 0, libraries: [l.id], key: site.key.clone() }, want)
+    // The link shows no more than whoever made it may open today.
+    let from = bleam.server.catalog.lens(bleam.server.auth.person(r.user)?, site.key)?
+    if !from.libraries.contains(l.id) { fail bleam.server.auth.no(404, "This link has expired or was withdrawn.") }
+    (r.clone(), bleam.server.catalog.Lens { user: 0, libraries: [l.id], owner: false, ..from }, want)
 }
 
 priv fn shared(ask: bleam.server.wire.Ask, site: Site) -> bleam.server.wire.Answer

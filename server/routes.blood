@@ -74,7 +74,7 @@ priv fn api(ask: bleam.server.wire.Ask, site: Site, hub: std.sync.Mutex<bleam.se
         _ => {},
     }
     let me = bleam.server.auth.caller(ask.token)?
-    let lens = bleam.server.catalog.Lens { user: me.person.id, libraries: bleam.server.auth.libraries(me.person)?, owner: me.person.owner, key: site.key.clone() }
+    let lens = bleam.server.catalog.lens(me.person, site.key)?
     let id = ask.id(2)
     let sub = seg(ask, 3)
     match what {
@@ -91,6 +91,13 @@ priv fn api(ask: bleam.server.wire.Ask, site: Site, hub: std.sync.Mutex<bleam.se
         },
         "POST link" => approve(ask, me, hub)?,
         "GET home" => bleam.server.wire.json(bleam.server.catalog.home(lens)?),
+        "GET history" => bleam.server.wire.json(bleam.server.catalog.history(lens, ask.number("before", 0))?),
+        "DELETE history" => {
+            // Only the bare address means all of it.
+            if ask.path.len() > 2 && id < 1 { fail missing() }
+            bleam.server.catalog.forget(lens, if ask.path.len() > 2 { id } else { 0 })?
+            bleam.server.wire.done()
+        },
         "GET list" => bleam.server.wire.json(bleam.server.catalog.watchlist(lens)?),
         "GET collections" => if id > 0 { bleam.server.wire.json(bleam.server.catalog.collection(lens, id)?) } else { bleam.server.wire.json(bleam.server.catalog.collections(lens)?) },
         "POST collections" => change_collection(ask, lens, id, sub)?,
@@ -100,7 +107,7 @@ priv fn api(ask: bleam.server.wire.Ask, site: Site, hub: std.sync.Mutex<bleam.se
             bleam.server.wire.done()
         },
         "GET search" => bleam.server.wire.json(bleam.server.catalog.search(lens, ask.param("q"))?),
-        "GET libraries" => if id > 0 && sub == "items" { grid(ask, lens, id)? } else { libraries(me.person, hub)? },
+        "GET libraries" => if id > 0 && sub == "items" { grid(ask, lens, id)? } else { libraries(lens, hub)? },
         "GET items" => bleam.server.wire.json(bleam.server.catalog.detail(lens, id)?),
         "POST items" => act(ask, me, lens, site, hub, id, sub)?,
         "PUT items" => {
@@ -134,8 +141,8 @@ priv fn admin(ask: bleam.server.wire.Ask, what: str, me: bleam.server.auth.Calle
         "POST libraries" => if id > 0 {
             hub.with({ mut s => s.request_scan(id) })
             bleam.server.wire.done()
-        } else { save_library(ask, 0, me, hub)? },
-        "PUT libraries" => save_library(ask, id, me, hub)?,
+        } else { save_library(ask, 0, me, site, hub)? },
+        "PUT libraries" => save_library(ask, id, me, site, hub)?,
         "DELETE libraries" => {
             let _ = sql"DELETE FROM libraries WHERE id = $id".exec()?
             bleam.server.wire.done()
@@ -156,9 +163,7 @@ priv fn admin(ask: bleam.server.wire.Ask, what: str, me: bleam.server.auth.Calle
         },
         "PUT people" => {
             let d = body<bleam.api.AccessDraft>(ask)?
-            let _ = sql"DELETE FROM access WHERE user = $id".exec()?
-            for lib in d.libraries { let _ = sql"INSERT OR IGNORE INTO access(user, library) SELECT $id, id FROM libraries WHERE id = $lib".exec()? }
-            let _ = sql"UPDATE users SET can_download = ${d.can_download} WHERE id = $id".exec()?
+            sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } { allow(id, d)? } }?
             bleam.server.wire.json(user(id)?)
         },
         "POST people" => {

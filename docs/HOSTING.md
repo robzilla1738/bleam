@@ -72,6 +72,12 @@ The Apple apps list servers by name, so nobody has to type an address on a TV. F
 
 Typing the address always works. A server started with `--host 127.0.0.1` doesn't announce itself, and *Apps on your network* in its settings turns this off for any other.
 
+## Limiting what someone sees
+
+When you invite someone, or later under People, choose the libraries they can open and the ages their titles may be meant for. Titles above that age don't show up anywhere for them, search and shared collections included.
+
+Bleam reads the age from the mark in a title's details, such as PG-13, TV-14, 12A or FSK 16. Marks that only advise count as the age their makers suggest: PG is 8, for example. Home videos and other titles without a mark stay hidden from someone with a limit, unless you turn on "Show titles without an age mark". You can give a title its mark yourself with Edit details on its page.
+
 ## Reaching it from outside
 
 Bleam speaks plain HTTP, and it trusts that whatever is in front of it handles HTTPS. Two good ways:

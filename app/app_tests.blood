@@ -299,3 +299,59 @@ test "going to another server ends the session here first" {
     for f in fx { if f is .Send { id, .. } { let _ = a.step(.Reply { id, status: 200, body: "{}" }) } }
     assert a.page() == .Connect
 }
+
+test "a speed lasts into the next episode, and ends with the player" {
+    let a = signed_in()
+    let play = a.step(.Play(4))
+    let _ = answer(mut a, play, "/api/play", 200, play_info(.Some(card(5, "Two"))))
+    assert a.step(.Speed(150)).contains(Effect.Speed(150))
+    assert a.step(.Key(">")).contains(Effect.Speed(200)) && a.step(.Key(">")).contains(Effect.Speed(200))
+    let on = a.step(.Next)
+    let fx = answer(mut a, on, "/api/play", 200, play_info(.None))
+    let kept = false
+    for f in fx { if f is .Load { speed: 200, .. } { kept = true } }
+    assert kept
+    let _ = a.step(.Leave)
+    let again = a.step(.Play(4))
+    let _ = answer(mut a, again, "/api/play", 200, play_info(.None))
+    assert a.playing[0].speed == 100
+}
+
+test "history grows as it is read, and an entry leaves at once" {
+    let a = signed_in()
+    let entry = viewing_of(9)
+    let first = a.step(.Go(.History))
+    let _ = answer(mut a, first, "/api/history", 200, std.json.encode(bleam.api.History { entries: [entry.clone(), viewing_of(7)], more: true }))
+    let more = a.step(.Earlier)
+    // Asked for once, however often the end of the page comes into sight.
+    assert sends(more, "/api/history?before=7") && a.step(.Earlier).len() == 0
+    let _ = answer(mut a, more, "/api/history?before=7", 200, std.json.encode(bleam.api.History { entries: [viewing_of(3)], more: false }))
+    assert past(a) == [9, 7, 3] && a.step(.Earlier).len() == 0
+    let drop = a.step(.Sure(.DropViewing(7)))
+    assert past(a) == [9, 3] && sends(drop, "/api/history/7")
+    // Refused: what the server has comes back.
+    let back = answer(mut a, drop, "/api/history/7", 0, "")
+    assert sends(back, "/api/history")
+}
+
+priv fn viewing_of(id: i64) -> bleam.api.Viewing { bleam.api.Viewing { id, item: card(id, "Film $id"), device: "TV", at: 900_000, watched: 300_000 } }
+
+priv fn past(a: App) -> Vec<i64> {
+    let ids: Vec<i64> = []
+    if a.history is .Ready(h) { for e in h.entries { ids.push(e.id) } }
+    ids
+}
+
+test "an age limit is shown as it is and sent as chosen" {
+    let a = signed_in()
+    let fx = a.step(.Go(.Server(.People)))
+    let bo = bleam.api.User { id: 2, name: "Bo", owner: false, max_age: 13, unrated: true, ..user() }
+    let _ = answer(mut a, fx, "/api/people", 200, std.json.encode(bleam.api.People { people: [user(), bo] }))
+    let _ = a.step(.Open(.Access(2)))
+    assert a.forms.max_age == 13 && a.forms.unrated
+    let _ = a.step(.MaxAge(7))
+    let _ = a.step(.Set(.Unrated, false))
+    let body = ""
+    for f in a.step(.Submit) { if f is .Send { body: b, .. } { body = b.clone() } }
+    assert body.contains("\"max_age\":7") && body.contains("\"unrated\":false")
+}

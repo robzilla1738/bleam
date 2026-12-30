@@ -11,7 +11,7 @@ pub fn start(env: Env, saved: Saved) -> (App, Vec<Effect>) {
     let a = App {
         env: env.clone(), saved: saved.clone(), info: .None, nearby: [], browsing: false, me: .None, pages: [.Start], forms: Forms {}, sheet: .None, toast: .None,
         playing: [], queue: [], turn: 0, opening: false, scrolled: false, resume: -1, home: .Waiting, hero: 0, hero_since: env.now, libraries: [], grids: [], titles: [],
-        title_error: "", results: .Waiting, list: .Waiting, collections: [], opened: [], arranging: false, shared: .Waiting, welcome: .Waiting, pair: .None, activity: .None, people: [],
+        title_error: "", results: .Waiting, list: .Waiting, collections: [], opened: [], history: .Waiting, arranging: false, shared: .Waiting, welcome: .Waiting, pair: .None, activity: .None, people: [],
         invites: [], shares: [], settings: .None, devices: [], folder: .None, requests: [], next_request: 1, dirty: true,
     }
     let fx: Vec<Effect> = []
@@ -56,7 +56,7 @@ pub fn App.picture(a: App, path: str, points: f32) -> str {
 
 pub fn path_of(p: Page) -> str {
     match p {
-        .Library(id) => "/library/$id", .Title(id) => "/title/$id", .Search => "/search", .List => "/list", .You => "/you",
+        .Library(id) => "/library/$id", .Title(id) => "/title/$id", .Search => "/search", .List => "/list", .You => "/you", .History => "/history",
         .Collections => "/collections", .Collection(id) => "/collection/$id",
         .Join(code) => "/join/$code", .Shared(token) => "/s/$token",
         .Server(t) => match t { .Activity => "/server", .Libraries => "/server/libraries", .People => "/server/people", .Sharing => "/server/sharing", .Settings => "/server/settings" },
@@ -71,7 +71,7 @@ pub fn page_of(path: str) -> Page {
     let id = if parts.len() > 1 { std.num.parse_i64(parts[1]) ?? 0 } else { 0 }
     let word = if parts.len() > 1 { parts[1].clone() } else { "" }
     match parts[0] {
-        "library" => .Library(id), "title" => .Title(id), "search" => .Search, "list" => .List, "you" | "link" => .You,
+        "library" => .Library(id), "title" => .Title(id), "search" => .Search, "list" => .List, "you" | "link" => .You, "history" => .History,
         "collections" => .Collections, "collection" => .Collection(id),
         "join" => .Join(word), "s" => .Shared(word),
         "server" => .Server(match word { "libraries" => .Libraries, "people" => .People, "sharing" => .Sharing, "settings" => .Settings, _ => .Activity }),
@@ -118,6 +118,7 @@ fn App.visit(mut a: App, mut fx: Vec<Effect>, p: Page) {
             a.ask(mut fx, .Collections, "GET", "/api/collections", "")
         },
         .Search => {},
+        .History => a.ask(mut fx, .History(0), "GET", "/api/history", ""),
         .You => a.ask(mut fx, .Devices, "GET", "/api/devices", ""),
         .Shared(token) => a.ask(mut fx, .Shared(token.clone()), "GET", "/api/shared/$token", ""),
         .Join(code) => if code != "" {
@@ -156,9 +157,11 @@ fn App.back(mut a: App, mut fx: Vec<Effect>) -> bool {
     }
     if a.pages.len() < 2 {
         if a.me is .Some(_) && a.page() != .Home {
-            a.pages = [.Home]
-            a.visit(mut fx, .Home)
-            fx.push(.Path { path: "/", push: false })
+            // Opened by its address: back leads to where its page belongs.
+            let up: Page = if a.page() is .History { .You } else { .Home }
+            a.pages = [up.clone()]
+            fx.push(.Path { path: path_of(up), push: false })
+            a.visit(mut fx, up)
             return true
         }
         return false
@@ -185,6 +188,7 @@ fn App.forget(mut a: App, mut fx: Vec<Effect>) {
     a.me = .None
     a.home = .Waiting
     a.list = .Waiting
+    a.history = .Waiting
     a.libraries = []
     a.collections = []
     a.opened = []
@@ -288,15 +292,16 @@ fn App.begin(mut a: App, mut fx: Vec<Effect>, given: bleam.api.PlayInfo, shared:
     let lost = if a.on() { a.playing[0].lost } else { 0 }
     let muted = if a.on() { a.playing[0].muted } else { false }
     let full = if a.on() { a.playing[0].full } else { false }
+    let speed = if a.on() { a.playing[0].speed } else { 100 }
     let captions: i64 = -1
     for s in info.subtitles { if captions < 0 && (s.default || (a.saved.captions != "" && s.language == a.saved.captions)) { captions = s.index } }
     let c = info.item
     let art = if c.wide != "" { a.picture(c.wide, 1_280.0) } else { "" }
     fx.push(.Load {
         url: "${a.saved.server}${info.url}", mime: info.mime.clone(), start, hls: info.mode != "direct", title: if c.show_title != "" { c.show_title.clone() } else { c.title.clone() },
-        detail: if c.show_title != "" { "${place(c)} · ${c.title}" } else if c.year > 0 { "${c.year}" } else { "" }, art, chapters: info.chapters.clone(), volume: if muted { 0 } else { a.saved.volume },
+        detail: if c.show_title != "" { "${place(c)} · ${c.title}" } else if c.year > 0 { "${c.year}" } else { "" }, art, volume: if muted { 0 } else { a.saved.volume }, speed,
     })
-    a.playing = [Playing { info: info.clone(), position: start, buffered: start, captions, muted, full, shared: shared.clone(), shown_until: a.env.now + LINGER, reported: a.env.now, lost }]
+    a.playing = [Playing { info: info.clone(), position: start, buffered: start, captions, muted, speed, full, shared: shared.clone(), shown_until: a.env.now + LINGER, reported: a.env.now, lost }]
     if captions >= 0 { a.fetch_cues(mut fx, captions) }
     if !(a.page() is .Player) { a.pages.push(.Player) }
 }
@@ -374,7 +379,7 @@ fn App.put(mut a: App, b: Box, text: str) {
     match b {
         .Address => a.forms.address = t, .ServerName => a.forms.server_name = t, .Name => a.forms.name = t, .Password => a.forms.password = t,
         .NewPassword => a.forms.new_password = t, .Code => a.forms.code = t, .Query => a.forms.query = t, .Note => a.forms.note = t, .Path => a.forms.path = t,
-        .LibraryName => a.forms.library_name = t, .Title => a.forms.title = t, .Year => a.forms.year = t, .Overview => a.forms.overview = t,
+        .LibraryName => a.forms.library_name = t, .Title => a.forms.title = t, .Year => a.forms.year = t, .Overview => a.forms.overview = t, .Rating => a.forms.rating = t,
         .PublicUrl => a.forms.public_url = t, .TmdbKey => a.forms.tmdb_key = t,
     }
 }
@@ -388,6 +393,7 @@ fn App.open(mut a: App, mut fx: Vec<Effect>, s: Sheet) {
             a.forms.title = d.card.title.clone()
             a.forms.year = if d.card.year > 0 { "${d.card.year}" } else { "" }
             a.forms.overview = d.overview.clone()
+            a.forms.rating = d.rating.clone()
         },
         .Gather(_) => {
             a.forms.kind = "playlist"
@@ -402,7 +408,12 @@ fn App.open(mut a: App, mut fx: Vec<Effect>, s: Sheet) {
             a.ask(mut fx, .Folders, "GET", "/api/folders", "")
         },
         .Invite => for l in a.libraries { a.forms.picked.push(l.id) },
-        .Access(id) => for u in a.people { if u.id == id { a.forms.picked = u.libraries.clone(); a.forms.download = u.can_download } },
+        .Access(id) => for u in a.people { if u.id == id {
+            a.forms.picked = u.libraries.clone()
+            a.forms.download = u.can_download
+            a.forms.max_age = u.max_age
+            a.forms.unrated = u.unrated
+        } },
         _ => {},
     }
     if (s is .Invite | .Access(_)) && a.libraries.len() == 0 { a.ask(mut fx, .Libraries, "GET", "/api/libraries", "") }
@@ -439,7 +450,7 @@ fn App.submit(mut a: App, mut fx: Vec<Effect>) {
     let sheet = a.sheet.clone()
     match sheet {
         .Share(id) => a.send_form(mut fx, .ShareMade, "POST", "/api/shares", std.json.encode(bleam.api.ShareDraft { item: id, days: f.days, max_views: f.plays })),
-        .Edit(id) => a.send_form(mut fx, .Edited(id), "PUT", "/api/items/$id", std.json.encode(bleam.api.ItemDraft { title: f.title, year: std.num.parse_i64(f.year.trim()) ?? 0, overview: f.overview })),
+        .Edit(id) => a.send_form(mut fx, .Edited(id), "PUT", "/api/items/$id", std.json.encode(bleam.api.ItemDraft { title: f.title, year: std.num.parse_i64(f.year.trim()) ?? 0, overview: f.overview, rating: .Some(f.rating) })),
         .Library(id) => {
             let paths = f.paths
             if f.path.trim() != "" { paths.push(f.path.trim()) }
@@ -451,8 +462,12 @@ fn App.submit(mut a: App, mut fx: Vec<Effect>) {
             let d = std.json.encode(bleam.api.CollectionDraft { kind: f.kind, title: f.title, overview: f.overview })
             if id > 0 { a.send_form(mut fx, .CollectionSaved, "PUT", "/api/collections/$id", d) } else { a.send_form(mut fx, .CollectionMade, "POST", "/api/collections", d) }
         },
-        .Invite => a.send_form(mut fx, .InviteMade, "POST", "/api/invites", std.json.encode(bleam.api.InviteDraft { note: f.note, libraries: f.picked, days: f.days })),
-        .Access(id) => a.send_form(mut fx, .PersonSaved, "PUT", "/api/people/$id", std.json.encode(bleam.api.AccessDraft { libraries: f.picked, can_download: f.download })),
+        .Invite => a.send_form(mut fx, .InviteMade, "POST", "/api/invites", std.json.encode(bleam.api.InviteDraft {
+            note: f.note, libraries: f.picked, days: f.days, max_age: f.max_age, unrated: f.unrated,
+        })),
+        .Access(id) => a.send_form(mut fx, .PersonSaved, "PUT", "/api/people/$id", std.json.encode(bleam.api.AccessDraft {
+            libraries: f.picked, can_download: f.download, max_age: f.max_age, unrated: f.unrated,
+        })),
         .Reset(id) => a.send_form(mut fx, .PasswordReset, "POST", "/api/people/$id", std.json.encode(bleam.api.PasswordChange { current: "", password: f.new_password })),
         _ => {
             let page = a.page()

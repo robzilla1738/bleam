@@ -128,3 +128,70 @@ test "playlists over the wire: made, filled, put in order and deleted" {
         assert ask("DELETE /api/collections/$id", bo, "").status == 200 && ask("GET /api/collections/$id", bo, "").status == 404
     }
 }
+
+test "an age limit hides what is meant for older people, everywhere" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        stock()?
+        let ada = owned()
+        let bo = joined(ada)
+        let _ = sql"UPDATE items SET rating = CASE id WHEN 10 THEN 'G' WHEN 11 THEN 'R' ELSE '' END, wide = 'x', score = 5".exec()?
+        let _ = sql"INSERT INTO genres(item, name) SELECT id, 'Drama' FROM items".exec()?
+        bleam.server.ages.grade()?
+        assert ask("PUT /api/people/2", ada, "{\"libraries\":[1,2],\"can_download\":false,\"max_age\":9}").status == 200
+        assert ask("GET /api/items/10", bo, "").status == 200 && ask("GET /api/items/11", bo, "").status == 404 && ask("GET /api/items/12", bo, "").status == 404
+        let leaks: Vec<str> = []
+        for place in ["GET /api/home", "GET /api/libraries/1/items", "GET /api/search?q=eleven", "GET /api/items/10", "GET /api/collections"] {
+            if ask(place, bo, "").text.contains("Eleven Lanterns") { leaks.push(place.clone()) }
+        }
+        assert leaks == [] && ask("GET /api/libraries/1/items", ada, "").text.contains("Eleven Lanterns")
+        assert ask("GET /api/libraries", bo, "").text.contains("\"count\":1")
+        let play = "\"caps\":{\"containers\":[],\"video\":[],\"audio\":[],\"hls\":false,\"max_height\":0},\"quality\":0,\"audio\":-1}"
+        // The film that suits them is only missing its file, and the other one doesn't exist for them.
+        assert ask("POST /api/play", bo, "{\"item\":11,$play").text.contains("isn't here any more")
+        assert !ask("POST /api/play", bo, "{\"item\":10,$play").text.contains("isn't here any more")
+        // A link they made before goes dark along with the title.
+        let _ = sql"INSERT INTO shares(token, item, user, created_at, expires_at, max_views) VALUES('sh', 11, 2, 0, 9000000000000, 0), ('ok', 10, 2, 0, 9000000000000, 0)".exec()?
+        assert ask("GET /api/shared/sh", "", "").status == 404 && ask("GET /api/shared/ok", "", "").status == 200
+        // Titles that say nothing about age are the owner's call.
+        assert ask("PUT /api/people/2", ada, "{\"libraries\":[1,2],\"can_download\":false,\"max_age\":9,\"unrated\":true}").status == 200
+        assert ask("GET /api/items/12", bo, "").status == 200 && ask("GET /api/items/11", bo, "").status == 404
+        // The owner can give a title its mark.
+        assert ask("PUT /api/items/12", ada, "{\"title\":\"Night Ferry\",\"year\":2020,\"overview\":\"\",\"rating\":\"FSK 16\"}").status == 200
+        assert ask("GET /api/items/12", bo, "").status == 404
+    }
+}
+
+test "an invitation carries its age limit to the new account" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        stock()?
+        let ada = owned()
+        let made = ask("POST /api/invites", ada, "{\"note\":\"\",\"libraries\":[1],\"days\":7,\"max_age\":6}").is<bleam.api.Invites>()
+        let code = match made { .Some(i) => i.invites[0].code.clone(), .None => "" }
+        let s = ask("POST /api/join", "", "{\"code\":\"$code\",\"name\":\"Cy\",\"password\":\"battery staple\"}").is<bleam.api.Session>()
+        let nobody: Vec<i64> = []
+        let got: (i64, bool, Vec<i64>) = match s { .Some(x) => (x.user.max_age, x.user.unrated, x.user.libraries.clone()), .None => (0, true, nobody) }
+        assert got.0 == 6 && !got.1 && got.2 == [1]
+    }
+}
+
+test "history is its owner's own, and can be forgotten" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        stock()?
+        let ada = owned()
+        let bo = joined(ada)
+        let _ = sql"INSERT INTO viewings(session, user, item, device, mode, started_at, watched_ms) VALUES
+            ('a', 1, 10, 'Laptop', 'direct', 1, 900000), ('b', 2, 10, 'TV', 'direct', 2, 900000), ('c', 2, 11, 'TV', 'direct', 3, 900000), ('d', 2, 11, 'TV', 'direct', 4, 1000)".exec()?
+        let ids: Vec<i64> = []
+        if ask("GET /api/history", bo, "").is<bleam.api.History>() is .Some(h) { for e in h.entries { ids.push(e.id) } }
+        // Newest first, theirs alone, and without what was only looked into.
+        assert ids == [3, 2]
+        // Nobody can take an entry out of someone else's.
+        assert ask("DELETE /api/history/1", bo, "").status == 200 && ask("GET /api/history", ada, "").text.contains("Laptop")
+        assert ask("DELETE /api/history/x", bo, "").status == 404
+        assert ask("DELETE /api/history/3", bo, "").status == 200 && !ask("GET /api/history", bo, "").text.contains("Eleven")
+        assert ask("DELETE /api/history", bo, "").status == 200 && ask("GET /api/history", bo, "").text.contains("\"entries\":[]")
+        // Removing someone takes their history along.
+        let _ = sql"INSERT INTO viewings(session, user, item, device, mode, started_at, watched_ms) VALUES('e', 2, 10, 'TV', 'direct', 5, 900000)".exec()?
+        assert ask("DELETE /api/people/2", ada, "").status == 200 && sql"SELECT count(*) FROM viewings WHERE user = 2".scalar<i64>()? == 0
+    }
+}

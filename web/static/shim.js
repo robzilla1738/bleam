@@ -153,9 +153,10 @@ const run = {
   download([url]) { const a = $('a'); a.href = url; a.download = ''; a.click() },
 
   // The player.
-  load([url, start, volume, title, artist, art]) {
+  load([url, start, volume, speed, title, artist, art]) {
     close()
     video.volume = volume / 100
+    video.defaultPlaybackRate = speed / 100
     begin = start / 1000
     if (url) { video.src = url; video.currentTime = begin }
     roll()
@@ -169,6 +170,8 @@ const run = {
   pause() { video.pause() },
   seek([ms]) { video.currentTime = ms / 1000; at() },
   volume([n]) { video.volume = n / 100 },
+  // Loading a film puts the rate back to the default one.
+  speed([n]) { video.playbackRate = video.defaultPlaybackRate = n / 100 },
   unload() { close(); video.pause(); video.removeAttribute('src'); video.load() },
   full([on]) {
     if (on === '1') document.documentElement.requestFullscreen ? document.documentElement.requestFullscreen().catch(() => {}) : video.webkitEnterFullscreen?.()
@@ -358,7 +361,7 @@ const [width, height] = measure(), kept = k => { try { return localStorage.getIt
 const inset = side => { const d = $('div'); d.style.cssText = `position:fixed;height:env(safe-area-inset-${side})`; document.body.append(d); const n = d.offsetHeight; d.remove(); return n }
 const settings = {
   width, height, top: inset('top'), bottom: inset('bottom'), scale: devicePixelRatio * zoom, touch: matchMedia('(pointer: coarse)').matches ? 1 : 0, tv: tv ? 1 : 0, name: name(),
-  origin: location.origin, path: location.pathname, now: Date.now(), ...caps(), token: kept('token'), quality: kept('quality') || 0, volume: kept('volume') || 100, captions: kept('captions'),
+  origin: location.origin, path: location.pathname, now: Date.now(), ...caps(), token: kept('token'), quality: kept('quality') || 0, volume: kept('volume') || 100, captions: kept('captions'), caption_size: kept('caption_size') || 100,
 }
 inside = true
 app = lend(Object.entries(settings).map(([k, v]) => `${k}=${String(v).replace(/\n/g, ' ')}`).join('\n'), (p, n) => wasm.bleam_start(p, n))

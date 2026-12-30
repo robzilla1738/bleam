@@ -166,6 +166,20 @@ pub fn column(mut v: stage.Ui<Msg>, l: Look, f: (mut stage.Ui<Msg>) -> ()) {
     v.col(stage.Style { pad: stage.sides(l.gutter, 0.0), max_w: 860.0 * l.k + l.gutter * 2.0, w: .Full, gap: 44.0 * l.k }) { mut v => f(mut v) }
 }
 
+/// A way to another page, with a word about what is there.
+priv fn door(mut v: stage.Ui<Msg>, l: Look, icon: str, title: str, about: str, send: Msg) {
+    v.tap(stage.Tap { send: send.clone(), label: title.clone() }, stage.Style {
+        pad: stage.all(18.0 * l.k), gap: 14.0 * l.k, radius: 16.0 * l.k, align: .Center, fill: .Flat(l.ink.fade(0.07)), hover: .Glow, ease: 140,
+    }) { mut v =>
+        v.icon(icon, 22.0 * l.k, l.tint)
+        v.col(stage.Style { grow: 1.0, gap: 2.0 }) { mut v =>
+            v.text(title, l.strong())
+            v.text(about, l.small())
+        }
+        v.icon("chevron-right", 16.0 * l.k, l.faint)
+    }
+}
+
 pub fn you(mut v: stage.Ui<Msg>, a: App, l: Look) {
     let .Some(u) = a.me else { return }
     leaf(mut v, a, l, "/you", .None) { mut v =>
@@ -178,15 +192,9 @@ pub fn you(mut v: stage.Ui<Msg>, a: App, l: Look) {
                     v.text(match a.info { .Some(i) => if u.owner { "Owner of ${i.name}" } else { "Watching from ${i.name}" }, .None => "" }, one_line(l.body()))
                 }
             }
-            if u.owner && l.form is .Phone {
-                v.tap(stage.Tap { send: .Go(.Server(.Activity)), label: "Manage the server" }, stage.Style { pad: stage.all(18.0), gap: 14.0, radius: 16.0, align: .Center, fill: .Flat(l.ink.fade(0.07)), hover: .Glow }) { mut v =>
-                    v.icon("server", 22.0, l.tint)
-                    v.col(stage.Style { grow: 1.0, gap: 2.0 }) { mut v =>
-                        v.text("Manage the server", l.strong())
-                        v.text("Libraries, people and links", l.small())
-                    }
-                    v.icon("chevron-right", 16.0, l.faint)
-                }
+            v.col(stage.Style { gap: 10.0 * l.k }) { mut v =>
+                if u.owner && l.form is .Phone { door(mut v, l, "server", "Manage the server", "Libraries, people and links", .Go(.Server(.Activity))) }
+                door(mut v, l, "history", "History", "What you watched, and when", .Go(.History))
             }
             section(mut v, l, "Playback quality", "Original plays your files untouched whenever this screen can. Choose less on a slow connection.") { mut v =>
                 v.row(stage.Style { gap: 8.0 * l.k, wrap: true }) { mut v => for q in [0i64, 2160, 1080, 720, 480] { choice(mut v, l, quality_name(q), a.saved.quality == q, .Quality(q)) } }

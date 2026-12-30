@@ -29,7 +29,7 @@ fn screen(mut v: stage.Ui<Msg>, a: App) {
                 .Connect => connect(mut v, a, l), .Setup => setup(mut v, a, l), .SignIn => sign_in(mut v, a, l), .Join(code) => join(mut v, a, l, code), .Pair => pair(mut v, a, l),
                 .Home => home(mut v, a, l), .Library(id) => library(mut v, a, l, id), .Title(id) => title(mut v, a, l, id), .Search => search(mut v, a, l), .List => list(mut v, a, l),
                 .Collections => collections(mut v, a, l), .Collection(id) => collection(mut v, a, l, id),
-                .You => you(mut v, a, l), .Server(t) => server(mut v, a, l, t), .Shared(token) => guest(mut v, a, l, token),
+                .You => you(mut v, a, l), .History => history(mut v, a, l), .Server(t) => server(mut v, a, l, t), .Shared(token) => guest(mut v, a, l, token),
                 .Player => player(mut v, a, l),
             }
         }
@@ -55,6 +55,7 @@ fn place_of(a: App, p: Page) -> Page {
             .Home
         },
         .Server(_) => .Server(.Activity),
+        .History => .You,
         _ => p.clone(),
     }
 }
@@ -127,7 +128,7 @@ priv fn tabs(mut v: stage.Ui<Msg>, a: App, l: Look, page: Page) {
         foot(mut v, l, "bookmark", "My list", at == .List, .Tab(.List))
         foot(mut v, l, "person", "You", at == .You || at is .Server(_), .Tab(.You))
     }
-    if (a.pages.len() > 1 || page is .Title(_) | .Collection(_)) && !(page is .Home | .Library(_) | .Search | .List | .Collections | .You) {
+    if (a.pages.len() > 1 || page is .Title(_) | .Collection(_) | .History) && !(page is .Home | .Library(_) | .Search | .List | .Collections | .You) {
         v.keyed("back")
         v.tap(stage.Tap { send: .Back, label: "Back" }, stage.Style { pin: .Some(stage.Pin { left: .Some(12.0), top: .Some(l.top + 8.0) }), w: .Px(40.0), h: .Px(40.0), radius: 20.0, align: .Center, justify: .Center, fill: .Flat(l.paper.fade(0.55)), blur: 16.0, enter: .Fade }) { mut v => v.icon("chevron-left", 18.0, l.ink) }
     } else if page is .Home {
@@ -163,7 +164,7 @@ pub fn App.name_of_page(a: App) -> str {
         .Library(id) => { let name = ""; for x in a.libraries { if x.id == id { name = x.name.clone() } }; name },
         .Title(id) => match a.title(id) { .Some(d) => if d.card.show_title != "" { "${d.card.show_title}, ${d.card.title}" } else { d.card.title.clone() }, .None => "" },
         .Search => "Search", .List => "My list", .Collections => "Collections",
-        .Collection(id) => match a.collection(id) { .Some(c) => c.title.clone(), .None => "" }, .You => "You", .Server(t) => tab_name(t),
+        .Collection(id) => match a.collection(id) { .Some(c) => c.title.clone(), .None => "" }, .You => "You", .History => "History", .Server(t) => tab_name(t),
         .Player => if a.on() { a.playing[0].info.item.title.clone() } else { "" },
         .Shared(_) => match a.shared { .Ready(s) => s.detail.card.title.clone(), _ => "" },
         _ => "",

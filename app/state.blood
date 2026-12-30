@@ -43,6 +43,8 @@ pub struct Saved {
     pub volume: i64 = 100
     /// The language of captions last chosen; empty when they were off.
     pub captions: str = ""
+    /// How large captions are, in parts of a hundred.
+    pub caption_size: i64 = 100
 }
 
 @derive(Eq, Show)
@@ -64,6 +66,7 @@ pub enum Page {
     /// A collection or a playlist.
     Collection(i64)
     You
+    History
     Server(Tab)
     Player
     Shared(str)
@@ -78,7 +81,7 @@ pub enum Load<T> { Waiting, Ready(T), Failed(str) }
 
 @derive(Eq, Show, Copy)
 pub enum Box {
-    Address, ServerName, Name, Password, NewPassword, Code, Query, Note, Path, LibraryName, Title, Year, Overview, PublicUrl, TmdbKey
+    Address, ServerName, Name, Password, NewPassword, Code, Query, Note, Path, LibraryName, Title, Year, Overview, Rating, PublicUrl, TmdbKey
 }
 
 /// Text being typed, one place for every form.
@@ -86,7 +89,7 @@ pub enum Box {
 pub struct Forms {
     pub address: str = "", pub server_name: str = "", pub name: str = "", pub password: str = "", pub new_password: str = ""
     pub code: str = "", pub query: str = "", pub note: str = "", pub path: str = "", pub library_name: str = ""
-    pub title: str = "", pub year: str = "", pub overview: str = "", pub public_url: str = "", pub tmdb_key: str = ""
+    pub title: str = "", pub year: str = "", pub overview: str = "", pub rating: str = "", pub public_url: str = "", pub tmdb_key: str = ""
     /// Choices next to that text.
     pub kind: str = "movies"
     pub paths: Vec<str> = []
@@ -94,6 +97,9 @@ pub struct Forms {
     pub days: i64 = 7
     pub plays: i64 = 0
     pub download: bool = false
+    /// The oldest age titles may be meant for, or -1 for any, and whether those without a mark count as suitable.
+    pub max_age: i64 = -1
+    pub unrated: bool = false
     pub height: i64 = 0
     pub strips: bool = true
     pub nearby: bool = true
@@ -125,7 +131,7 @@ pub enum Sheet {
 
 /// What to do once someone says they're sure.
 @derive(Eq, Show)
-pub enum Sure { DropLibrary(i64), DropCollection(i64), DropPerson(i64), SignOut, Elsewhere, DropDevice(i64), DropShare(str), DropInvite(str), StopPlay(str) }
+pub enum Sure { DropLibrary(i64), DropCollection(i64), DropPerson(i64), SignOut, Elsewhere, DropDevice(i64), DropShare(str), DropInvite(str), StopPlay(str), DropViewing(i64) }
 
 @derive(Eq, Show)
 pub struct Grid {
@@ -167,6 +173,8 @@ pub struct Playing {
     pub captions: i64 = -1
     pub cues: Vec<Cue> = []
     pub muted: bool = false
+    /// How fast it plays, in parts of a hundred.
+    pub speed: i64 = 100
     pub reported: i64 = 0
     /// The viewer waved away the next episode's card.
     pub stay: bool = false
@@ -181,7 +189,7 @@ pub struct Playing {
 
 /// What a form turns on and off.
 @derive(Eq, Show, Copy)
-pub enum Switch { Download, Strips, Nearby }
+pub enum Switch { Download, Unrated, Strips, Nearby }
 
 /// A server that answered on this network. `id` stays the same when its name or address changes.
 @derive(Eq, Show)
@@ -198,7 +206,7 @@ pub enum Want {
     Play, PlayShared(str), Report(str), Cues(i64)
     Marked(i64), Listed(i64), Edited(i64), Refreshed
     Shares, Shared(str), ShareMade, Invites, InviteMade, People, PersonSaved, Activity, Settings, SettingsSaved, Folders, LibrarySaved
-    Devices, PasswordChanged, PasswordReset, Approved, Download, Gone
+    History(i64), Forgotten, Devices, PasswordChanged, PasswordReset, Approved, Download, Gone
 }
 
 pub struct Request { pub id: u32, pub want: Want, pub retry: bool }
@@ -242,6 +250,7 @@ pub struct App {
     pub collections: Vec<bleam.api.Collection>
     /// Those whose pages were opened, with all their titles.
     pub opened: Vec<bleam.api.Collection>
+    pub history: Load<bleam.api.History>
     /// The titles of the collection on screen are being put in order.
     pub arranging: bool
     pub shared: Load<bleam.api.Shared>
@@ -285,6 +294,7 @@ pub enum Msg {
     Days(i64)
     Plays(i64)
     Height(i64)
+    MaxAge(i64)
     Set(Switch, bool)
     AddPath(str)
     DropPath(str)
@@ -304,6 +314,8 @@ pub enum Msg {
     SetGenre(i64, str)
     SetUnwatched(i64, bool)
     More(i64)
+    /// Older entries of the history.
+    Earlier
     Season(i64)
     Retry
     Forget
@@ -342,7 +354,9 @@ pub enum Msg {
     Mute
     Pull(Menu)
     Captions(i64)
+    CaptionSize(i64)
     Audio(i64)
+    Speed(i64)
     Next
     Stay
     Full
@@ -381,11 +395,13 @@ pub enum Effect {
     Save { key: str, value: str }
     /// Put a path in the address bar; `push` adds a step to the browser's history.
     Path { path: str, push: bool }
-    Load { url: str, mime: str, start: i64, hls: bool, title: str, detail: str, art: str, chapters: Vec<bleam.api.Chapter>, volume: i64 }
+    Load { url: str, mime: str, start: i64, hls: bool, title: str, detail: str, art: str, volume: i64, speed: i64 }
     Run
     Hold
     SeekTo(i64)
     Volume(i64)
+    /// How fast to play, in parts of a hundred.
+    Speed(i64)
     Unload
     FullScreen(bool)
     Copy(str)

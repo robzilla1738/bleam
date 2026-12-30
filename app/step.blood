@@ -49,7 +49,8 @@ fn App.take(mut a: App, msg: Msg) -> Vec<Effect> {
         .Days(n) => a.forms.days = n,
         .Plays(n) => a.forms.plays = n,
         .Height(n) => a.forms.height = n,
-        .Set(what, on) => match what { .Download => a.forms.download = on, .Strips => a.forms.strips = on, .Nearby => a.forms.nearby = on },
+        .MaxAge(n) => a.forms.max_age = n,
+        .Set(what, on) => match what { .Download => a.forms.download = on, .Unrated => a.forms.unrated = on, .Strips => a.forms.strips = on, .Nearby => a.forms.nearby = on },
         .AddPath(p) => {
             if !a.forms.paths.contains(p) { a.forms.paths.push(p.clone()) }
             if a.forms.library_name == "" { a.forms.library_name = p[(p.rfind("/") ?? 0) + 1..].clone() }
@@ -88,6 +89,10 @@ fn App.take(mut a: App, msg: Msg) -> Vec<Effect> {
             a.fill_grid(mut fx, id, true)
         },
         .More(id) => a.fill_grid(mut fx, id, false),
+        .Earlier => if a.history is .Ready(h) {
+            let last = if h.entries.len() > 0 { h.entries[h.entries.len() - 1].id } else { 0 }
+            if h.more && !a.waiting_for(.History(last)) { a.ask(mut fx, .History(last), "GET", "/api/history?before=$last", "") }
+        },
         // A season replaces the show in place: they are one page to the viewer.
         .Season(id) => {
             if a.page() is .Title(_) { a.drop_page() }
@@ -197,7 +202,13 @@ fn App.take(mut a: App, msg: Msg) -> Vec<Effect> {
             if away { a.playing[0].shown_until = 0 } else { a.wake() }
         },
         .Captions(i) => a.set_captions(mut fx, i),
+        .CaptionSize(n) => {
+            a.saved.caption_size = n
+            fx.push(.Save { key: "caption_size", value: "$n" })
+            a.wake()
+        },
         .Audio(i) => if a.on() { a.reopen(mut fx, i) },
+        .Speed(n) => a.set_speed(mut fx, n),
         .Next => a.play_next(mut fx),
         .Stay => if a.on() { a.playing[0].stay = true },
         .Full => if a.on() { fx.push(.FullScreen(!a.playing[0].full)) },
@@ -384,6 +395,13 @@ fn App.answered(mut a: App, mut fx: Vec<Effect>, want: Want, body: str) -> bool 
             a.libraries = l.libraries
             a.done("Looking for titles")
         },
+        .History(before) => {
+            let .Some(h) = read<bleam.api.History>(body) else { return false }
+            let entries: Vec<bleam.api.Viewing> = if before > 0 { match a.history { .Ready(old) => old.entries.clone(), _ => [] } } else { [] }
+            for e in h.entries { entries.push(e.clone()) }
+            a.history = .Ready(bleam.api.History { entries, more: h.more })
+        },
+        .Forgotten => a.dirty = false,
         .Devices => {
             let .Some(d) = read<bleam.api.Devices>(body) else { return false }
             a.devices = d.devices
@@ -480,6 +498,12 @@ fn App.failed(mut a: App, mut fx: Vec<Effect>, want: Want, status: i64, body: st
         },
         .Search(_) => a.results = .Failed(why),
         .List => a.list = .Failed(why),
+        .History(before) => if before == 0 && !(a.history is .Ready(_)) { a.history = .Failed(why) } else { a.say(why, true) },
+        // Show what the server still has.
+        .Forgotten => {
+            a.say(why, true)
+            a.ask(mut fx, .History(0), "GET", "/api/history", "")
+        },
         .Shared(_) => a.shared = .Failed(why),
         .Welcome(_) => a.welcome = .Failed(why),
         .Play | .PlayShared(_) => {
@@ -602,6 +626,14 @@ fn App.sure(mut a: App, mut fx: Vec<Effect>, s: Sure) {
         .DropShare(t) => a.ask(mut fx, .Shares, "DELETE", "/api/shares/$t", ""),
         .DropInvite(c) => a.ask(mut fx, .Invites, "DELETE", "/api/invites/$c", ""),
         .StopPlay(id) => a.ask(mut fx, .Gone, "DELETE", "/api/activity/$id", ""),
+        .DropViewing(id) => {
+            if a.history is .Ready(h) {
+                let left = h.clone()
+                if id == 0 { left = bleam.api.History { entries: [], more: false } } else { left.entries.retain({ e => e.id != id }) }
+                a.history = .Ready(left)
+            }
+            a.ask(mut fx, .Forgotten, "DELETE", if id == 0 { "/api/history" } else { "/api/history/$id" }, "")
+        },
         .SignOut => {
             a.ask(mut fx, .Report(""), "POST", "/api/sign-out", "")
             a.forget(mut fx)
@@ -629,6 +661,8 @@ fn App.key(mut a: App, mut fx: Vec<Effect>, k: str) {
                 a.set_captions(mut fx, if on { -1 } else { first })
             },
             "n" => a.play_next(mut fx),
+            "<" | "," => a.set_speed(mut fx, a.beside(-1)),
+            ">" | "." => a.set_speed(mut fx, a.beside(1)),
             "Escape" | "Backspace" => { let _ = a.back(mut fx) },
             _ => a.dirty = false,
         }
@@ -694,6 +728,24 @@ fn App.louder(mut a: App, mut fx: Vec<Effect>, by: i64) {
     if a.on() { a.playing[0].muted = false }
     fx.push(.Volume(a.saved.volume))
     fx.push(.Save { key: "volume", value: "${a.saved.volume}" })
+    a.wake()
+    a.dirty = true
+}
+
+/// The speeds the player offers, in parts of a hundred.
+pub fn speeds() -> Vec<i64> { [50, 75, 100, 125, 150, 200] }
+
+/// The speed before or after the one that is on.
+fn App.beside(a: App, by: i64) -> i64 {
+    let all = speeds()
+    let at = (all.find_index({ n => n == a.playing[0].speed }) ?? 2).to_i64() + by
+    if at < 0 || at >= all.len().to_i64() { a.playing[0].speed } else { all[at.to_u64()] }
+}
+
+fn App.set_speed(mut a: App, mut fx: Vec<Effect>, n: i64) {
+    if !a.on() { return }
+    a.playing[0].speed = n
+    fx.push(.Speed(n))
     a.wake()
     a.dirty = true
 }

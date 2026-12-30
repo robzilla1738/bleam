@@ -24,10 +24,8 @@ priv fn Group.shows(g: Group, lens: Lens, n: i64) -> bool { if g.found { n > 1 }
 
 /// A group with the titles this person can open, `most` of them.
 priv fn gather(lens: Lens, g: Group, most: u64) -> bleam.api.Collection needs { sql.Db } fails { sql.Error } {
-    let rows = if lens.libraries.len() == 0 { [] } else {
-        sql"SELECT ${columns(lens.user)} FROM ${tables(lens.user)} JOIN members m ON m.item = i.id
-            WHERE m.collection = ${g.id} AND i.library IN ${sql.list(lens.libraries)} ORDER BY m.ord, i.year, i.sort_title, i.id LIMIT $MOST".query_as<Row>()?
-    }
+    let rows = sql"SELECT ${columns(lens.user)} FROM ${tables(lens.user)} JOIN members m ON m.item = i.id
+        WHERE m.collection = ${g.id} AND ${visible(lens)} ORDER BY m.ord, i.year, i.sort_title, i.id LIMIT $MOST".query_as<Row>()?
     let duration: i64 = 0
     let items: Vec<bleam.api.Card> = []
     for r in rows {
