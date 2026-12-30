@@ -10,6 +10,9 @@ pub fn entry(mut v: stage.Ui<Msg>, l: Look, label: str, b: Box, value: str, hint
     })
 }
 
+/// How wide the narrowest of these pages is.
+const NARROW: f32 = 400.0
+
 /// A quiet page with one thing to do, lit from a projector in the corner.
 fn booth(mut v: stage.Ui<Msg>, l: Look, key: str, wide: f32, f: (mut stage.Ui<Msg>) -> ()) {
     v.scroll(key, stage.Style { w: .Full, h: .Full }, .None) { mut v =>
@@ -30,7 +33,8 @@ fn intro(mut v: stage.Ui<Msg>, l: Look, title: str, text: str) {
     wordmark(mut v, l, 34.0 * l.k)
     v.gap(6.0 * l.k)
     v.col(stage.Style { gap: 10.0 * l.k }) { mut v =>
-        v.text(title, l.display(if l.form is .Phone { 48.0 } else { 60.0 }))
+        let size: f32 = if l.form is .Phone { 48.0 } else { 60.0 }
+        v.text(title, l.title(title, size, (l.w - l.gutter * 2.0).min(NARROW * l.k)))
         if text != "" { v.text(text, l.body()) }
     }
 }

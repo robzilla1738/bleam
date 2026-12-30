@@ -86,6 +86,36 @@ pub fn Look.display(l: Look, size: f32) -> stage.Type {
     stage.Type { size: size * l.k, weight: 850, stretch: 62, leading: 0.94, color: l.ink, caps: true }
 }
 
+/// The same for `words` on lines `room` wide: no larger than `size`, and small enough to keep every word whole.
+pub fn Look.title(l: Look, words: str, size: f32, room: f32) -> stage.Type {
+    l.display(size.min(room / (l.k * longest(words).max(1.0))).max(24.0))
+}
+
+/// How wide the longest word is in the capitals titles are set in, as a multiple of their size.
+fn longest(words: str) -> f32 {
+    let widest: f32 = 0.0
+    let word: f32 = 0.0
+    for c in words.upper().chars() {
+        if c == ' ' {
+            word = 0.0
+        } else {
+            word += match c {
+                'I' | '\'' | '’' | '.' | ',' | ':' | '-' | '!' => 0.26f32,
+                'F' | 'L' | '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' => 0.44,
+                'E' | 'S' | 'T' | 'J' | 'Z' | 'P' | 'Y' | 'V' => 0.48,
+                'M' => 0.69,
+                'W' => 0.72,
+                'O' | 'Q' | 'G' | '&' => 0.55,
+                _ => 0.52,
+            }
+            widest = widest.max(word)
+        }
+        // A line may end after a hyphen, and between any two signs of a script that has no spaces.
+        if c == '-' || c >= '⺀' { word = 0.0 }
+    }
+    widest
+}
+
 /// Headings above shelves and sections.
 pub fn Look.heading(l: Look) -> stage.Type {
     let size: f32 = if l.form is .Phone { 18.0 } else { 20.0 }

@@ -419,3 +419,16 @@ test "a key for an agent shows once" {
     let _ = a.step(.Close)
     assert a.sheet == .None
 }
+
+test "a title's size keeps its longest word on one line" {
+    let a = signed_in()
+    let l = lit(a, 0, 0)
+    // As large as asked for when it fits, whatever the whole title takes.
+    assert l.title("The Long Way Home", 60.0, 360.0).size == 60.0 * l.k
+    let small = l.title("The Cartographer's Garden", 60.0, 360.0).size
+    assert small < 60.0 * l.k && small * longest("Cartographer's") <= 360.5
+    assert longest("Cartographer's Garden") == longest("Cartographer's")
+    assert longest("Half-light") < longest("Halflight")
+    // Without spaces between words, a line may end anywhere.
+    assert longest("千と千尋の神隠し") < 1.0
+}

@@ -91,7 +91,8 @@ priv fn hero(mut v: stage.Ui<Msg>, a: App, l: Look, items: Vec<vein.api.Card>) {
             v.keyed("words-${c.id}")
             v.col(stage.Style { gap: 12.0 * l.k, align: .Start, enter: .Rise, max_w: 720.0 * l.k }) { mut v =>
                 let size: f32 = match l.form { .Phone => 64.0, .Tv => 100.0, .Wide => (l.w * 0.086).clamp(72.0, 150.0) }
-                v.text(c.title, stage.Type { lines: 3, ..l.display(size) })
+                let room = (l.w - l.gutter * 2.0).min(720.0 * l.k)
+                v.text(c.title, stage.Type { lines: 3, ..l.title(c.title, size, room) })
                 facts(mut v, l, c, .None)
                 if l.form != .Phone {
                     v.text(c.overview, stage.Type { lines: 2, ..tinted(l.body(), l.ink.fade(0.82)) }, stage.Style { max_w: 560.0 * l.k })
@@ -244,7 +245,8 @@ pub fn page_title(mut v: stage.Ui<Msg>, l: Look, title: str, under: str) {
     v.col(stage.Style {
         pad: stage.edges(l.head() + (if l.form is .Phone { 4.0f32 } else { 22.0f32 }), l.gutter, 20.0 * l.k, l.gutter), gap: 6.0 * l.k,
     }) { mut v =>
-        v.text(title, stage.Type { lines: 2, ..l.display(if l.form is .Phone { 54.0 } else if l.form is .Tv { 72.0 } else { 84.0 }) })
+        let size: f32 = match l.form { .Phone => 54.0, .Tv => 72.0, .Wide => 84.0 }
+        v.text(title, stage.Type { lines: 2, ..l.title(title, size, l.w - l.gutter * 2.0) })
         if under != "" { v.text(under, l.body()) }
     }
 }

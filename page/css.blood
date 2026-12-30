@@ -31,8 +31,10 @@ fn align(a: stage.Align) -> str { match a { .Center => "center", .End => "right"
 
 /// Where a node is.
 pub fn frame_css<M>(n: stage.Node<M>) -> str {
-    // Tight lines leave the tails of letters outside their box; a little room keeps them from being cut off.
-    let tail = if n.kind is .Text && n.text_type.lines > 0 && n.text_type.leading < 1.25 { n.text_type.size * 0.2 } else { 0.0 }
+    // Tight lines leave the tails of letters outside their box; a little room keeps them from being cut off. Where
+    // more lines are left out, it ends above the capitals of the next one.
+    let tight = n.kind is .Text && n.text_type.lines > 0 && n.text_type.leading < 1.25
+    let tail = if !tight { 0.0f32 } else if n.text_type.lines == 1 { n.text_type.size * 0.2 } else { n.text_type.size * 0.1 }
     "left:${px(n.x)};top:${px(n.y)};width:${px(n.width)};height:${px(n.height + tail)};"
 }
 

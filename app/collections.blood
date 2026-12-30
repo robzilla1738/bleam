@@ -172,7 +172,7 @@ priv fn heading(mut v: stage.Ui<Msg>, a: App, l: Look, c: vein.api.Collection) {
         let size: f32 = match l.form { .Phone => l.w * 0.46, .Tv => 380.0, .Wide => (l.w * 0.21).clamp(180.0, 290.0) }
         bill(mut v, l, size, { mut v => mosaic(mut v, a, l, c, size) }) { mut v =>
             v.col(stage.Style { gap: 18.0 * l.k }) { mut v =>
-                naming(mut v, l, c)
+                naming(mut v, l, c, beside_picture(l, size))
                 handles(mut v, a, l, c)
             }
         }
@@ -183,18 +183,19 @@ priv fn heading(mut v: stage.Ui<Msg>, a: App, l: Look, c: vein.api.Collection) {
     v.stack(stage.Style { h: .Px(tall), clip: true }) { mut v =>
         if cover_card(c) is .Some(x) { backdrop(mut v, a, l, x, tall) }
         let foot = stage.Pin { left: .Some(l.gutter), right: .Some(l.gutter), bottom: .Some(0.0) }
-        v.stack(stage.Style { pin: .Some(foot), enter: .Rise }) { mut v => naming(mut v, l, c) }
+        v.stack(stage.Style { pin: .Some(foot), enter: .Rise }) { mut v => naming(mut v, l, c, l.w - l.gutter * 2.0) }
     }
     v.gap(18.0 * l.k)
     v.col(stage.Style { pad: stage.sides(l.gutter, 0.0) }) { mut v => handles(mut v, a, l, c) }
 }
 
 /// What it is, what it is called and how much is in it.
-priv fn naming(mut v: stage.Ui<Msg>, l: Look, c: vein.api.Collection) {
+priv fn naming(mut v: stage.Ui<Msg>, l: Look, c: vein.api.Collection, across: f32) {
     v.col(stage.Style { gap: 12.0 * l.k, align: .Start }) { mut v =>
         stamped(mut v, l, if c.kind == "playlist" { "Playlist" } else { "Collection" })
         let size: f32 = match l.form { .Phone => 56.0, .Tv => 92.0, .Wide => (l.w * 0.076).clamp(66.0, 124.0) }
-        v.text(c.title, stage.Type { lines: 3, ..l.display(size) }, stage.Style { max_w: 980.0 * l.k })
+        let room = across.min(980.0 * l.k)
+        v.text(c.title, stage.Type { lines: 3, ..l.title(c.title, size, room) }, stage.Style { max_w: room })
         v.text(holds(c), l.data())
     }
 }

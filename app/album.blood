@@ -210,7 +210,7 @@ pub fn record(mut v: stage.Ui<Msg>, a: App, l: Look, d: vein.api.Detail, token: 
         .Tv => 420.0,
         .Wide => (l.w * 0.25).clamp(200.0, 340.0),
     }
-    bill(mut v, l, size, { mut v => likeness(mut v, a, l, c, size) }) { mut v => heading_of(mut v, a, l, d, token) }
+    bill(mut v, l, size, { mut v => likeness(mut v, a, l, c, size) }) { mut v => heading_of(mut v, a, l, d, token, beside_picture(l, size)) }
     v.gap(30.0 * l.k)
     v.col(stage.Style { gap: 40.0 * l.k }) { mut v =>
         if album { sides(mut v, a, l, d, token) } else if d.tracks.len() > 0 {
@@ -271,21 +271,22 @@ pub fn bill(mut v: stage.Ui<Msg>, l: Look, size: f32, picture: (mut stage.Ui<Msg
     }
 }
 
+/// How wide the words of a `bill` are, with a picture `size` points wide.
+pub fn beside_picture(l: Look, size: f32) -> f32 { l.w - l.gutter * 2.0 - (if l.form is .Phone { 0.0f32 } else { size + 40.0 * l.k }) }
+
 /// An album's cover, or an artist's picture.
 priv fn likeness(mut v: stage.Ui<Msg>, a: App, l: Look, c: vein.api.Card, size: f32) {
     if c.kind == "artist" { portrait(mut v, a, l, c, size) } else { cover(mut v, a, l, c, size) }
 }
 
 /// A name, what is known about it, and what can be done with it.
-priv fn heading_of(mut v: stage.Ui<Msg>, a: App, l: Look, d: vein.api.Detail, token: str) {
+priv fn heading_of(mut v: stage.Ui<Msg>, a: App, l: Look, d: vein.api.Detail, token: str, across: f32) {
     let c = d.card
     let album = c.kind == "album"
     v.col(stage.Style { gap: 14.0 * l.k, align: .Start }) { mut v =>
-        v.text(
-            c.title,
-            stage.Type { lines: 3, ..l.display(match l.form { .Phone => 52.0, .Tv => 80.0, .Wide => (l.w * 0.070).clamp(56.0, 112.0) }) },
-            stage.Style { max_w: 900.0 * l.k },
-        )
+        let size: f32 = match l.form { .Phone => 52.0, .Tv => 80.0, .Wide => (l.w * 0.070).clamp(56.0, 112.0) }
+        let room = across.min(900.0 * l.k)
+        v.text(c.title, stage.Type { lines: 3, ..l.title(c.title, size, room) }, stage.Style { max_w: room })
         v.row(stage.Style { gap: 12.0 * l.k, align: .Center, wrap: true }) { mut v =>
             let t = l.data()
             if album {

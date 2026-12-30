@@ -46,13 +46,9 @@ pub fn detail(mut v: stage.Ui<Msg>, a: App, l: Look, d: vein.api.Detail, token: 
                     v.text(c.show_title, one_line(tinted(l.strong(), l.tint)))
                 }
             }
-            v.text(
-                c.title,
-                stage.Type {
-                    lines: 3, ..l.display(match l.form { .Phone => 60.0, .Tv => 100.0, .Wide => (l.w * 0.086).clamp(72.0, 150.0) }),
-                },
-                stage.Style { max_w: 980.0 * l.k },
-            )
+            let size: f32 = match l.form { .Phone => 60.0, .Tv => 100.0, .Wide => (l.w * 0.086).clamp(72.0, 150.0) }
+            let room = (l.w - l.gutter * 2.0).min(980.0 * l.k)
+            v.text(c.title, stage.Type { lines: 3, ..l.title(c.title, size, room) }, stage.Style { max_w: room })
             facts(mut v, l, c, .Some(d.clone()))
         }
     }
