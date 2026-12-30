@@ -25,7 +25,7 @@ fn State.browse(mut s: State, on: bool) needs { Ui } {
 pub fn met(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, browser: Option<Obj>, service: Option<Obj>, more: bool) {
     provide { Ui, objc.Runtime } {
         let here = (Ui.name_of(cmd) ?? "").contains("didFind")
-        Ui.later(Obj { raw: this.raw() }, if here { sel(c"met:") } else { sel(c"parted:") }, service, 0.0)
+        Ui.later(Obj { raw: this.raw() }, if here { sel(c"vein_met:") } else { sel(c"vein_parted:") }, service, 0.0)
     }
 }
 

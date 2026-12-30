@@ -330,19 +330,19 @@ fn State.build(mut s: State, n: stage.Node<vein.app.Msg>, host: Obj) -> (Obj, Ob
             }
             if n.slide is .Some(_) {
                 let g = Ui.autorelease(Ui.init_gesture(
-                    Ui.alloc(class_named(c"UILongPressGestureRecognizer") ?? Ui.tap_cls()), host, sel(c"slid:"),
+                    Ui.alloc(class_named(c"UILongPressGestureRecognizer") ?? Ui.tap_cls()), host, sel(c"vein_slid:"),
                 ))
                 Ui.set_path(g, number(0.0), ns("minimumPressDuration"))
                 Ui.add_gesture(v, g)
             } else if tv {
                 // On a TV the remote's button reaches whatever has focus as a press.
-                let g = Ui.autorelease(Ui.init_gesture(Ui.alloc(Ui.tap_cls()), host, sel(c"chosen:")))
+                let g = Ui.autorelease(Ui.init_gesture(Ui.alloc(Ui.tap_cls()), host, sel(c"vein_chosen:")))
                 Ui.set_presses(g, array([whole(4)]))
                 Ui.add_gesture(v, g)
             } else {
-                Ui.target(v, host, sel(c"tapped:"), 64)
-                Ui.target(v, host, sel(c"pressed:"), 17)
-                Ui.target(v, host, sel(c"lifted:"), 480)
+                Ui.target(v, host, sel(c"vein_tapped:"), 64)
+                Ui.target(v, host, sel(c"vein_pressed:"), 17)
+                Ui.target(v, host, sel(c"vein_lifted:"), 480)
             }
             (v, inner)
         },
@@ -373,7 +373,7 @@ fn State.build(mut s: State, n: stage.Node<vein.app.Msg>, host: Obj) -> (Obj, Ob
         .Field => {
             let v = make(if n.entry is .Long { Ui.long_cls() } else { class_named(c"VeinField") ?? Ui.field_cls() })
             Ui.set_delegate(v, .Some(host))
-            if !(n.entry is .Long) { Ui.target(v, host, sel(c"typed:"), 1 << 17) }
+            if !(n.entry is .Long) { Ui.target(v, host, sel(c"vein_typed:"), 1 << 17) }
             (v, v)
         },
         .Video => {

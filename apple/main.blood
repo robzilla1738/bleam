@@ -18,16 +18,16 @@ fn define() needs { Ui, objc.Runtime, objc.ClassRuntime, std.Unsafe } {
         for name in ["_state", "_letters", "_panel", "_focus", "_dark", "_turns"] { let _ = objc.add_ivar(mut b, name, 8, 8, objc.ENC_U64) }
         method(mut b, c"application:didFinishLaunchingWithOptions:", objc.Imp.from_c_fn(Ui.launched_cb()), "B@:@@")
         let heard = objc.Imp.from_c_fn(Ui.heard_cb())
-        for name in [c"tick:", c"tapped:", c"chosen:", c"pressed:", c"lifted:", c"slid:", c"typed:", c"back:", c"keys:", c"aside:",
-            c"arrived:", c"nowhere:", c"ended:", c"interrupted:", c"awake:", c"asleep:", c"refit:",
-            c"met:", c"parted:", c"netServiceDidResolveAddress:", c"textViewDidChange:", c"scrollViewDidScroll:", c"playerViewControllerDidEndDismissalTransition:"] {
+        for name in [c"vein_tick:", c"vein_tapped:", c"vein_chosen:", c"vein_pressed:", c"vein_lifted:", c"vein_slid:", c"vein_typed:", c"vein_back:", c"vein_keys:", c"vein_aside:",
+            c"vein_arrived:", c"vein_nowhere:", c"vein_ended:", c"vein_interrupted:", c"vein_awake:", c"vein_asleep:", c"vein_refit:",
+            c"vein_met:", c"vein_parted:", c"netServiceDidResolveAddress:", c"textViewDidChange:", c"scrollViewDidScroll:", c"playerViewControllerDidEndDismissalTransition:"] {
                 method(mut b, name, heard, "v@:@")
             }
         for name in [c"netServiceBrowser:didFindService:moreComing:", c"netServiceBrowser:didRemoveService:moreComing:"] {
             method(mut b, name, objc.Imp.from_c_fn(Ui.met_cb()), "v@:@@B")
         }
         method(mut b, c"textFieldShouldReturn:", objc.Imp.from_c_fn(Ui.asked_cb()), "B@:@")
-        for name in [c"toggle:", c"play:", c"pause:", c"next:", c"previous:", c"forward:", c"backward:", c"move:"] {
+        for name in [c"vein_toggle:", c"vein_play:", c"vein_pause:", c"vein_next:", c"vein_previous:", c"vein_forward:", c"vein_backward:", c"vein_move:"] {
             method(mut b, name, objc.Imp.from_c_fn(Ui.command_cb()), "q@:@")
         }
         promise(mut b, "UIApplicationDelegate")
@@ -143,39 +143,39 @@ fn open(scene: Obj) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRunti
 
     // The way back: the remote's button, or a finger from the left edge.
     let back = Ui.init_gesture(
-        Ui.alloc(if tv { Ui.tap_cls() } else { class_named(c"UIScreenEdgePanGestureRecognizer") ?? Ui.tap_cls() }), host, sel(c"back:"),
+        Ui.alloc(if tv { Ui.tap_cls() } else { class_named(c"UIScreenEdgePanGestureRecognizer") ?? Ui.tap_cls() }), host, sel(c"vein_back:"),
     )
     if tv { Ui.set_presses(back, array([whole(5)])) } else { Ui.set_edges(back, 2) }
     Ui.add_gesture(ground, back)
     if tv {
         s.menu = .Some(back)
         // The remote's own button for playing and pausing, while the system's player isn't there to take it.
-        let toggle = Ui.init_gesture(Ui.alloc(Ui.tap_cls()), host, sel(c"toggle:"))
+        let toggle = Ui.init_gesture(Ui.alloc(Ui.tap_cls()), host, sel(c"vein_toggle:"))
         Ui.set_presses(toggle, array([whole(4)]))
         Ui.add_gesture(ground, toggle)
     } else {
         // Touching anything but a field puts the keyboard away.
-        let aside = Ui.init_gesture(Ui.alloc(Ui.tap_cls()), host, sel(c"aside:"))
+        let aside = Ui.init_gesture(Ui.alloc(Ui.tap_cls()), host, sel(c"vein_aside:"))
         Ui.set_greedy(aside, false)
         Ui.add_gesture(ground, aside)
     }
 
     let news = Ui.center(Ui.news_cls())
-    Ui.observe(news, host, sel(c"ended:"), ns("AVPlayerItemDidPlayToEndTimeNotification"), .None)
-    Ui.observe(news, host, sel(c"awake:"), ns("UIApplicationDidBecomeActiveNotification"), .None)
-    Ui.observe(news, host, sel(c"asleep:"), ns("UIApplicationDidEnterBackgroundNotification"), .None)
-    Ui.observe(news, host, sel(c"interrupted:"), ns("AVAudioSessionInterruptionNotification"), .None)
+    Ui.observe(news, host, sel(c"vein_ended:"), ns("AVPlayerItemDidPlayToEndTimeNotification"), .None)
+    Ui.observe(news, host, sel(c"vein_awake:"), ns("UIApplicationDidBecomeActiveNotification"), .None)
+    Ui.observe(news, host, sel(c"vein_asleep:"), ns("UIApplicationDidEnterBackgroundNotification"), .None)
+    Ui.observe(news, host, sel(c"vein_interrupted:"), ns("AVAudioSessionInterruptionNotification"), .None)
     let commands = Ui.commands(Ui.commands_cls())
     for c in [Ui.forward_command(commands), Ui.backward_command(commands)] { Ui.set_intervals(c, array([number(10.0)])) }
     for c in [
-        (Ui.toggle_command(commands), c"toggle:"), (Ui.play_command(commands), c"play:"), (Ui.pause_command(commands), c"pause:"),
-        (Ui.next_command(commands), c"next:"),
-        (Ui.previous_command(commands), c"previous:"), (Ui.forward_command(commands), c"forward:"),
-        (Ui.backward_command(commands), c"backward:"), (Ui.move_command(commands), c"move:"),
+        (Ui.toggle_command(commands), c"vein_toggle:"), (Ui.play_command(commands), c"vein_play:"), (Ui.pause_command(commands), c"vein_pause:"),
+        (Ui.next_command(commands), c"vein_next:"),
+        (Ui.previous_command(commands), c"vein_previous:"), (Ui.forward_command(commands), c"vein_forward:"),
+        (Ui.backward_command(commands), c"vein_backward:"), (Ui.move_command(commands), c"vein_move:"),
     ] { Ui.command_target(c.0, host, sel(c.1)) }
     if !tv {
-        Ui.observe(news, host, sel(c"keys:"), ns("UIKeyboardWillChangeFrameNotification"), .None)
-        Ui.observe(news, host, sel(c"keys:"), ns("UIKeyboardWillHideNotification"), .None)
+        Ui.observe(news, host, sel(c"vein_keys:"), ns("UIKeyboardWillChangeFrameNotification"), .None)
+        Ui.observe(news, host, sel(c"vein_keys:"), ns("UIKeyboardWillHideNotification"), .None)
     }
     match std.hot.try_box_new<Shelf>(Shelf { fonts: std.Map.new<str, Obj>(), sizes: std.Map.new<str, (f32, f32)>() }) {
         .Ok(h) => keep(host, "_letters", h), .Err(_) => {}
@@ -187,7 +187,7 @@ fn open(scene: Obj) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRunti
         s.draw()
         true
     })
-    let _ = Ui.every(Ui.timer_cls(), 0.25, host, sel(c"tick:"), .None, true)
+    let _ = Ui.every(Ui.timer_cls(), 0.25, host, sel(c"vein_tick:"), .None, true)
     Ui.set_root(window, root)
     Ui.show(window)
 }
@@ -202,7 +202,7 @@ pub fn laid_out(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel) {
                 true
             }) ?? false
             // Busy: ask again once it's done.
-            if !done { if Ui.delegate(Ui.app(Ui.app_cls())) is .Some(h) { Ui.later(h, sel(c"refit:"), .None, 0.02) } }
+            if !done { if Ui.delegate(Ui.app(Ui.app_cls())) is .Some(h) { Ui.later(h, sel(c"vein_refit:"), .None, 0.02) } }
         }
     }
 }

@@ -133,7 +133,7 @@ struct Ask { method: str, address: str, token: str, body: str }
 fn State.fetch(s: State, id: u32, a: Ask) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
     let .Some(u) = url(a.address) else {
         // An address that can't be one gets the same answer as one where nobody is home, a moment later.
-        if Ui.delegate(Ui.app(Ui.app_cls())) is .Some(h) { Ui.later(h, sel(c"nowhere:"), .Some(whole(id.to_i64())), 0.05) }
+        if Ui.delegate(Ui.app(Ui.app_cls())) is .Some(h) { Ui.later(h, sel(c"vein_nowhere:"), .Some(whole(id.to_i64())), 0.05) }
         return
     }
     let r = Ui.request(Ui.request_cls(), u)
@@ -168,7 +168,7 @@ fn State.request_picture(s: State, id: u32, address: str) needs { Ui, objc.Runti
         let note = array([whole(id.to_i64()), key])
         if data is .Some(d) { if Ui.image(Ui.image_cls(), d) is .Some(i) { Ui.push(note, Ui.ready(i) ?? i) } }
         Ui.release(key)
-        Ui.on_main(host, sel(c"arrived:"), .Some(note), false)
+        Ui.on_main(host, sel(c"vein_arrived:"), .Some(note), false)
     })
     Ui.resume(Ui.task(s.gallery, Ui.request(Ui.request_cls(), u), b))
     objc.once_block_release(move b)
@@ -271,6 +271,10 @@ fn with(m: vein.app.Msg) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.Block
     })
 }
 
+/// What the app's own actions start with. Apple's classes declare plain names such as `move:` already, and
+/// the system goes by their signatures: a lock screen command then refuses the action, and the app stops.
+const OURS: str = "vein_"
+
 /// A selector a control or a notification sends to the app's delegate.
 @c_fn("vein_heard")
 pub fn heard(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, arg: Option<Obj>) {
@@ -281,7 +285,8 @@ pub fn heard(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, arg: Option<Obj>) {
                 if Ui.delegate(Ui.app(Ui.app_cls())) is .Some(h) { Ui.on_main(h, cmd, arg, false) }
                 return
             }
-            let name = Ui.name_of(cmd) ?? ""
+            let called = Ui.name_of(cmd) ?? ""
+            let name = if called.starts_with(OURS) { called[OURS.len()..].clone() } else { called.clone() }
             let done = std.hot.try_with_box_mut<State, bool>(kept("_state"), { mut s =>
                 s.hear(name, arg)
                 true
@@ -524,5 +529,5 @@ fn State.known(s: State, raw: u64) -> bool {
 }
 
 fn State.refit_soon(s: State) needs { Ui, objc.Runtime } {
-    if Ui.delegate(Ui.app(Ui.app_cls())) is .Some(h) { Ui.later(h, sel(c"refit:"), .None, 0.02) }
+    if Ui.delegate(Ui.app(Ui.app_cls())) is .Some(h) { Ui.later(h, sel(c"vein_refit:"), .None, 0.02) }
 }
