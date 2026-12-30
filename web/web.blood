@@ -315,6 +315,7 @@ pub const REPLY: u32 = 7
 pub const TICK: u32 = 8
 pub const RESIZE: u32 = 9
 pub const WENT: u32 = 10
+pub const SEEN: u32 = 16
 pub const MOVED: u32 = 11
 pub const AT: u32 = 12
 pub const STATE: u32 = 13
@@ -348,6 +349,7 @@ fn State.happened(mut s: State, kind: u32, id: u32, x: f64, y: f64, text: str) -
         REPLY => return if id >= REEL { s.playlist(id, x.to_i64(), text) } else { s.step(.Reply { id, status: x.to_i64(), body: text.clone() }) },
         TICK => return s.step(.Tick(x.to_i64())),
         RESIZE => return s.step(.Resize { width: x.to_f32(), height: y.to_f32(), top: s.app.env.top, bottom: s.app.env.bottom }),
+        SEEN => return s.step(.Seen(x > 0.0)),
         WENT => return s.step(.Went(text.clone())),
         MOVED => return s.step(.Moved),
         AT => {

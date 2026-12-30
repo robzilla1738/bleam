@@ -75,6 +75,7 @@ priv fn controls(mut v: stage.Ui<Msg>, a: App, l: Look, p: Playing) {
             }
             if a.sociable() {
                 if a.together.len() > 0 { faces(mut v, a.together[0].room, 30.0 * l.k) }
+                if a.reaches() { tool(mut v, l, "screen", "Continue on another device", .Pull(.Screens), SMALL_TOOL, p.menu is .Screens) }
                 tool(mut v, l, "people", "Watch together", .Pull(.Together), SMALL_TOOL, p.menu is .Together || a.together.len() > 0)
             }
         }
@@ -118,9 +119,13 @@ priv fn controls(mut v: stage.Ui<Msg>, a: App, l: Look, p: Playing) {
 /// The button that plays and pauses. `busy` shows that something else is about to play.
 pub fn big_play(mut v: stage.Ui<Msg>, l: Look, p: Playing, size: f32, busy: bool) {
     let going = p.phase is .Playing | .Waiting
-    v.tap(stage.Tap { send: .Toggle, label: if going { "Pause" } else { "Play" }, focus: l.form is .Tv }, stage.Style { w: .Px(size), h: .Px(size), align: .Center, justify: .Center, hover: .Glow }) { mut v =>
+    big_button(mut v, l, if busy { "spinner" } else if going { "pause" } else { "play" }, if going { "Pause" } else { "Play" }, .Toggle, size)
+}
+
+fn big_button(mut v: stage.Ui<Msg>, l: Look, icon: str, label: str, send: Msg, size: f32) {
+    v.tap(stage.Tap { send: send.clone(), label: label.clone(), focus: l.form is .Tv }, stage.Style { w: .Px(size), h: .Px(size), align: .Center, justify: .Center, hover: .Glow }) { mut v =>
         ground(mut v, l.tint)
-        v.icon(if busy { "spinner" } else if going { "pause" } else { "play" }, size * 0.44, l.on_tint())
+        v.icon(icon, size * 0.44, l.on_tint())
     }
 }
 
@@ -141,18 +146,14 @@ pub fn scrubber(mut v: stage.Ui<Msg>, a: App, l: Look, p: Playing, wide: f32) {
     let style = stage.Style { h: .Px(30.0), justify: .Center, hover: .Glow }
     v.keyed("scrubber")
     if l.form is .Tv {
-        v.stack(style) { mut v => rail(mut v, l, p, wide, 7.0) }
+        v.stack(style) { mut v => rail_of(mut v, l, p, wide, 7.0) }
         return
     }
     let held = p.drag >= 0
     let name = if p.info.item.kind == "track" { "Place in the song" } else { "Place in the film" }
     v.slider(name, Msg.Slide(0.0, .Held), style) { mut v =>
-        rail(mut v, l, p, wide, if held { 9.0 } else { 6.0 })
-        let knob: f32 = if held { 8.0 } else { 6.0 }
-        let left = (wide * share(p, if held { p.drag } else { p.position }) - knob / 2.0).clamp(0.0, wide - knob)
-        v.stack(stage.Style {
-            pin: .Some(stage.Pin { left: .Some(left) }), w: .Px(knob), h: .Px(if held { 24.0 } else { 18.0 }), fill: .Flat(l.tint), ease: 120, ghost: true,
-        }) { _ => }
+        rail_of(mut v, l, p, wide, if held { 9.0 } else { 6.0 })
+        knob(mut v, l, wide, share(p, if held { p.drag } else { p.position }), held)
         let there = if held { p.drag } else { p.peek }
         if there >= 0 { glimpse(mut v, a, l, p, there, wide) }
     }
@@ -161,18 +162,32 @@ pub fn scrubber(mut v: stage.Ui<Msg>, a: App, l: Look, p: Playing, wide: f32) {
 /// How much of what is on comes before `at`, from 0 to 1.
 priv fn share(p: Playing, at: i64) -> f32 { (at.to_f32() / p.info.duration.to_f32()).clamp(0.0, 1.0) }
 
-/// What has played and what is ready to, on one line with a gap where each chapter starts.
-priv fn rail(mut v: stage.Ui<Msg>, l: Look, p: Playing, wide: f32, thick: f32) {
+/// What a finger holds on a rail `wide` points long.
+fn knob(mut v: stage.Ui<Msg>, l: Look, wide: f32, at: f32, held: bool) {
+    let size: f32 = if held { 8.0 } else { 6.0 }
+    v.stack(stage.Style {
+        pin: .Some(stage.Pin { left: .Some((wide * at - size / 2.0).clamp(0.0, wide - size)) }), w: .Px(size), h: .Px(if held { 24.0 } else { 18.0 }), fill: .Flat(l.tint), ease: 120, ghost: true,
+    }) { _ => }
+}
+
+priv fn rail_of(mut v: stage.Ui<Msg>, l: Look, p: Playing, wide: f32, thick: f32) {
+    let starts: Vec<f32> = []
+    for c in p.info.chapters { if c.start > 1_000 { starts.push(share(p, c.start)) } }
+    rail(mut v, l, wide, thick, share(p, if p.drag >= 0 { p.drag } else { p.position }), share(p, p.buffered), starts)
+}
+
+/// What has played and what is ready to, on one line with a gap where each chapter starts. All of them are from 0 to 1.
+fn rail(mut v: stage.Ui<Msg>, l: Look, wide: f32, thick: f32, played: f32, ready: f32, starts: Vec<f32>) {
     let ends = stage.Pin { left: .Some(0.0), right: .Some(0.0) }
     let part = stage.Pin { left: .Some(0.0), top: .Some(0.0), bottom: .Some(0.0) }
     v.stack(stage.Style { pin: .Some(ends), h: .Px(thick), clip: true, fill: .Flat(DARK.fade(0.50)), ease: 120, ghost: true }) { mut v =>
         v.stack(stage.Style { pin: stage.cover(), fill: hatch(l) }) { _ => }
-        v.stack(stage.Style { pin: .Some(part), w: .Px(wide * share(p, p.buffered)), fill: .Flat(l.ink.fade(0.30)) }) { _ => }
-        v.stack(stage.Style { pin: .Some(part), w: .Px(wide * share(p, if p.drag >= 0 { p.drag } else { p.position })), fill: .Flat(l.tint) }) { _ => }
-        for c in p.info.chapters { if c.start > 1_000 {
-            let gap = stage.Pin { left: .Some(wide * share(p, c.start) - 1.0), top: .Some(0.0), bottom: .Some(0.0) }
+        v.stack(stage.Style { pin: .Some(part), w: .Px(wide * ready), fill: .Flat(l.ink.fade(0.30)) }) { _ => }
+        v.stack(stage.Style { pin: .Some(part), w: .Px(wide * played), fill: .Flat(l.tint) }) { _ => }
+        for at in starts {
+            let gap = stage.Pin { left: .Some(wide * at - 1.0), top: .Some(0.0), bottom: .Some(0.0) }
             v.stack(stage.Style { pin: .Some(gap), w: .Px(2.5), fill: .Flat(DARK.fade(0.9)) }) { _ => }
-        } }
+        }
     }
 }
 
@@ -250,7 +265,7 @@ priv fn menu(mut v: stage.Ui<Msg>, a: App, l: Look, p: Playing) {
     let right: Option<f32> = .Some(if phone { 12.0 } else { l.gutter })
     v.keyed("menu")
     v.col(stage.Style {
-        pin: .Some(if p.menu is .Together { stage.Pin { left, right, top: .Some(l.top + 70.0) } } else { stage.Pin { left, right, bottom: .Some(above) } }),
+        pin: .Some(if p.menu is .Together | .Screens { stage.Pin { left, right, top: .Some(l.top + 70.0) } } else { stage.Pin { left, right, bottom: .Some(above) } }),
         w: if phone { .Auto } else { .Px(376.0) }, max_h: l.h - 190.0, fill: .Flat(l.panel.fade(0.97)), border: 1.0, line: l.hair, shadow: .Deep, enter: .Rise, clip: true,
     }) { mut v => v.scroll("menu-body", stage.Style { w: .Full }, .None) { mut v => v.col(stage.Style { pad: stage.all(8.0), gap: 2.0 }) { mut v =>
         match p.menu {
@@ -270,12 +285,13 @@ priv fn menu(mut v: stage.Ui<Msg>, a: App, l: Look, p: Playing) {
                 v.col(stage.Style { pad: stage.sides(14.0, 10.0) }) { mut v => v.text(p.info.reason, tinted(l.small(), l.faint)) }
             },
             .Together => room_menu(mut v, a, l),
+            .Screens => screens_menu(mut v, a, l),
             .None => {},
         }
     } } }
 }
 
-priv fn option(mut v: stage.Ui<Msg>, l: Look, label: str, about: str, on: bool, send: Msg) {
+fn option(mut v: stage.Ui<Msg>, l: Look, label: str, about: str, on: bool, send: Msg) {
     v.tap(stage.Tap { send: send.clone(), label: label.clone(), on }, stage.Style { pad: stage.sides(14.0, 10.0), gap: 12.0, align: .Center, hover: .Fill(l.ink.fade(0.10)), ease: 100 }) { mut v =>
         v.col(stage.Style { grow: 1.0, gap: 1.0 }) { mut v =>
             v.text(label, one_line(tinted(l.strong(), if on { l.tint } else { l.ink })))

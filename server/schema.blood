@@ -131,6 +131,8 @@ pub fn migrations() -> Vec<sql.Migration> {
             """ },
         // An album's `parent` and `show` are its artist, a track's are its album. A track's `season` is its disc.
         sql.Migration { version: 8, name: "music", up: "ALTER TABLE items ADD COLUMN artist TEXT NOT NULL DEFAULT '';" },
+        // A session with `agent` belongs to a program that acts for someone, and says what it may do.
+        sql.Migration { version: 9, name: "agents", up: "ALTER TABLE sessions ADD COLUMN agent TEXT NOT NULL DEFAULT '';" },
     ]
 }
 

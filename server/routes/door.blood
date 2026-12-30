@@ -1,0 +1,227 @@
+/// Letting an agent in without anyone copying a key: OAuth 2.1, as far as the Model Context Protocol needs it.
+///
+/// The agent knows this server's address and nothing else. It introduces itself, sends its person's browser
+/// here, and that person decides in the app how far it may go. What the browser takes back is a code that works
+/// once, and only for the agent that asked.
+namespace circulate.server.routes
+
+/// What an agent said about itself. It is signed and handed back as its `client_id`, so nothing has to be kept
+/// for programs that only ever introduce themselves.
+@derive(std.Json)
+priv struct Card { name: str, back: Vec<str> }
+
+@derive(std.Json)
+priv struct Introduction { client_name: str = "", redirect_uris: Vec<str> }
+
+@derive(std.Json)
+priv struct Introduced {
+    client_id: str, client_name: str, redirect_uris: Vec<str>, token_endpoint_auth_method: str, grant_types: Vec<str>, response_types: Vec<str>
+}
+
+@derive(std.Json)
+priv struct AboutTools { resource: str, resource_name: str, authorization_servers: Vec<str>, scopes_supported: Vec<str>, bearer_methods_supported: Vec<str> }
+
+@derive(std.Json)
+priv struct AboutDoor {
+    issuer: str, authorization_endpoint: str, token_endpoint: str, registration_endpoint: str, scopes_supported: Vec<str>, response_types_supported: Vec<str>
+    grant_types_supported: Vec<str>, code_challenge_methods_supported: Vec<str>, token_endpoint_auth_methods_supported: Vec<str>
+    authorization_response_iss_parameter_supported: bool
+}
+
+@derive(std.Json)
+priv struct Granted { access_token: str, token_type: str, scope: str }
+
+/// An agent's question while it waits for its person's answer. It travels in the address of the page that asks,
+/// sealed, so strangers can't fill the server with questions.
+@derive(std.Json)
+priv struct Question { name: str, back: str, state: str, challenge: str, client: str, reach: str, at: i64 }
+
+/// How long a question waits for an answer, and an answer for the agent to pick it up.
+priv const PATIENCE: i64 = 900_000
+priv const PICKUP: i64 = 120_000
+
+/// A refusal in OAuth's own words, which programs look for.
+@derive(std.Json)
+priv struct Denied { error: str, error_description: str }
+
+priv fn denied(error: str, about: str) -> circulate.server.wire.Answer {
+    circulate.server.wire.Answer { status: 400, content: .Text(std.json.encode(Denied { error: error.clone(), error_description: about.clone() })) }
+}
+
+/// `/.well-known/…` and `/oauth/…`.
+priv fn door(ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.server.wire.Answer
+    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error }
+{
+    if ask.method is .Options { return open_to_pages(circulate.server.wire.Answer { status: 204, content: .Empty }) }
+    let here = origin(ask)
+    let reaches: Vec<str> = []
+    for i in 0..circulate.server.agents.REACHES.len() { reaches.push(circulate.server.agents.REACHES[i].word()) }
+    let what = "${if ask.method is .Post { "POST" } else { "GET" }} ${seg(ask, 1)}"
+    let a = match what {
+        "GET oauth-protected-resource" => circulate.server.wire.json(AboutTools {
+            resource: "$here/mcp", resource_name: server_name()?, authorization_servers: [here.clone()], scopes_supported: reaches, bearer_methods_supported: ["header"],
+        }),
+        "GET oauth-authorization-server" => circulate.server.wire.json(AboutDoor {
+            issuer: here.clone(), authorization_endpoint: "$here/oauth/authorize", token_endpoint: "$here/oauth/token", registration_endpoint: "$here/oauth/register",
+            scopes_supported: reaches, response_types_supported: ["code"], grant_types_supported: ["authorization_code"], code_challenge_methods_supported: ["S256"],
+            token_endpoint_auth_methods_supported: ["none"], authorization_response_iss_parameter_supported: true,
+        }),
+        "POST register" => introduce(ask, site),
+        "GET authorize" => return knock(ask, site),
+        "POST token" => trade(ask, hub)?,
+        _ => fail missing(),
+    }
+    open_to_pages(move a)
+}
+
+/// Whether a browser may be sent to `uri` with a code: a site that is encrypted, a program on the same computer,
+/// or an app with an address scheme of its own.
+priv fn goes_somewhere(uri: str) -> bool {
+    if uri.len() > 1_000 || uri.contains("#") { return false }
+    let u = std.url.parse(uri) catch { std.Malformed => return false }
+    match u.scheme {
+        "https" => true,
+        "http" => is_here(u.host),
+        "javascript" | "data" | "vbscript" | "file" | "blob" | "about" | "ws" | "wss" | "ftp" | "view-source" => false,
+        _ => uri.contains("://"),
+    }
+}
+
+priv fn is_here(host: str) -> bool { host == "localhost" || host == "127.0.0.1" || host == "[::1]" || host == "::1" }
+
+priv fn introduce(ask: circulate.server.wire.Ask, site: Site) -> circulate.server.wire.Answer {
+    let said = std.text.from_utf8_lossy(ask.body)
+    let d = std.json.decode<Introduction>(said) catch { std.json.Bad { .. } => return denied("invalid_client_metadata", "Send redirect_uris, and a client_name.") }
+    if d.redirect_uris.len() == 0 || d.redirect_uris.len() > 10 || !d.redirect_uris.all({ u => goes_somewhere(u) }) {
+        return denied("invalid_redirect_uri", "Use https addresses, addresses on this computer, or an app's own scheme.")
+    }
+    let name = d.client_name.trim()
+    if name == "" { name = "An agent" }
+    name = name[0..name.floor_char_boundary(if name.len() < 60 { name.len() } else { 60 })].clone()
+    circulate.server.wire.Answer { status: 201, ..circulate.server.wire.json(Introduced {
+        client_id: sealed("agent", std.json.encode(Card { name: name.clone(), back: d.redirect_uris.clone() }), site), client_name: name, redirect_uris: d.redirect_uris.clone(), token_endpoint_auth_method: "none",
+        grant_types: ["authorization_code"], response_types: ["code"],
+    }) }
+}
+
+/// `text` in a form that can travel through an address, and that only this server can have made. `kind` keeps one
+/// sort of paper from passing for another.
+priv fn sealed(kind: str, text: str, site: Site) -> str {
+    let body = std.enc.base64_str(std.bytes.of_str(text), .UrlNoPad)
+    "$body.${circulate.server.catalog.signature(site.key, "$kind/$body")}"
+}
+
+priv fn unsealed(kind: str, paper: str, site: Site) -> Option<str> {
+    let dot = paper.find(".") ?? 0
+    let body = paper[0..dot].clone()
+    if dot == 0 || !std.crypto.ct_eq(paper[dot + 1..], circulate.server.catalog.signature(site.key, "$kind/$body")) { return .None }
+    let raw = std.enc.base64_decode_vec(body, .UrlNoPad) catch { std.Malformed => return .None }
+    .Some(std.text.from_utf8_lossy(raw))
+}
+
+/// Who a `client_id` belongs to, if this server gave it out.
+priv fn introduced(id: str, site: Site) -> Option<Card> {
+    let .Some(text) = unsealed("agent", id, site) else { return .None }
+    let c: Option<Card> = try std.json.decode<Card>(text)
+    c
+}
+
+/// Whether `uri` is one the agent named. A program on the same computer may listen on any port.
+priv fn is_known(c: Card, uri: str) -> bool {
+    if c.back.contains(uri) { return true }
+    let u = std.url.parse(uri) catch { std.Malformed => return false }
+    if u.scheme != "http" || !is_here(u.host) { return false }
+    c.back.any({ b => match try std.url.parse(b) {
+        .Ok(k) => k.scheme == "http" && k.host == u.host && k.path == u.path && k.query == u.query,
+        .Err(_) => false,
+    } })
+}
+
+/// `/oauth/authorize`: an agent's person arrives. The question waits in the app, where they are signed in.
+priv fn knock(ask: circulate.server.wire.Ask, site: Site) -> circulate.server.wire.Answer needs { std.sys.Clock } {
+    // Until the agent and its address are known, nobody is sent anywhere.
+    let .Some(c) = introduced(ask.param("client_id"), site) else { return note("This agent isn't known here. Remove it where you added it, and add it again.") }
+    let back = ask.param("redirect_uri")
+    if back == "" && c.back.len() == 1 { back = c.back[0].clone() }
+    if !is_known(c, back) { return note("This agent asked to send you somewhere it didn't mention before, so this stops here.") }
+    let state = ask.param("state")
+    let challenge = ask.param("code_challenge")
+    if ask.param("response_type") != "code" || ask.param("code_challenge_method") != "S256" || challenge.len() != 43 {
+        return onward(with(back, [("error", "invalid_request"), ("error_description", "This server needs response_type=code and an S256 code_challenge."), ("state", state)]))
+    }
+    let reach = "manage"
+    let asked = ask.param("scope").split(" ")
+    if !asked.contains("manage") { if asked.contains("use") { reach = "use" } else if asked.contains("look") { reach = "look" } }
+    let q = Question { name: c.name.clone(), back, state, challenge, client: ask.param("client_id"), reach, at: circulate.server.schema.now() }
+    onward("/allow/${sealed("question", std.json.encode(q), site)}")
+}
+
+priv fn note(text: str) -> circulate.server.wire.Answer { circulate.server.wire.Answer { status: 400, mime: "text/plain; charset=utf-8", content: .Text(text.clone()) } }
+
+priv fn onward(to: str) -> circulate.server.wire.Answer { circulate.server.wire.Answer { status: 302, content: .Empty, headers: [("Location", to.clone())] } }
+
+/// `uri` with more parameters. Empty ones are left out.
+priv fn with(uri: str, more: Vec<(str, str)>) -> str {
+    let out = uri.clone()
+    for m in more {
+        if m.1 == "" { continue }
+        out.push(if out.contains("?") { "&" } else { "?" })
+        out.push("${m.0}=")
+        std.url.encode_component(mut out, m.1)
+    }
+    out
+}
+
+/// `/api/agents/knock/{question}`: who is asking, and what their person answers. The answer is where the browser
+/// goes next.
+priv fn answer_knock(ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.server.wire.Answer
+    needs { std.sys.Clock, std.sys.Random } fails { circulate.server.auth.Refused }
+{
+    let now = circulate.server.schema.now()
+    let read: Option<Question> = match unsealed("question", seg(ask, 3), site) { .Some(text) => try std.json.decode<Question>(text), .None => .None }
+    let .Some(q) = read else { fail missing() }
+    if now - q.at > PATIENCE { fail circulate.server.auth.no(410, "This agent isn't waiting any more. Start again from there.") }
+    let here = origin(ask)
+    match ask.method {
+        .Post => {
+            let d = body<circulate.api.Welcomed>(ask)?
+            let r = allowed(me.person, d.reach)?
+            let code = circulate.server.auth.token()?
+            let g = circulate.server.hub.Guest {
+                code: code.clone(), user: me.person.id, name: q.name.clone(), reach: r.word(), back: q.back.clone(), client: q.client.clone(), challenge: q.challenge.clone(), until: now + PICKUP,
+            }
+            hub.with({ mut s => s.guests.push(g.clone()) })
+            circulate.server.wire.json(circulate.api.Address { url: with(q.back, [("code", code), ("state", q.state.clone()), ("iss", here)]) })
+        },
+        .Delete => circulate.server.wire.json(circulate.api.Address { url: with(q.back, [("error", "access_denied"), ("state", q.state.clone()), ("iss", here)]) }),
+        _ => {
+            let u = std.url.parse(q.back) catch { _ => fail missing() }
+            let to = if is_here(u.host) { "a program on this computer" } else if u.scheme == "https" { u.host.clone() } else { "the ${u.scheme} app" }
+            circulate.server.wire.json(circulate.api.Knock { name: q.name.clone(), goes_to: to, reach: if q.reach == "manage" && !me.person.owner { "use" } else { q.reach.clone() } })
+        },
+    }
+}
+
+/// `/oauth/token`: the agent trades its code for a key.
+priv fn trade(ask: circulate.server.wire.Ask, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.server.wire.Answer
+    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error }
+{
+    // What a program fills in here is written like the end of an address.
+    let form = circulate.server.wire.Ask { query: std.text.from_utf8_lossy(ask.body), ..ask.clone() }
+    if form.param("grant_type") != "authorization_code" { return denied("unsupported_grant_type", "Trade in an authorization_code.") }
+    let code = form.param("code")
+    // A code works once, also when what comes with it is wrong.
+    let now = circulate.server.schema.now()
+    let found = hub.with({ mut s =>
+        let g = s.guests.find({ g => std.crypto.ct_eq(g.code, code) && g.until > now })
+        s.guests.retain({ g => g.code != code })
+        g
+    })
+    let .Some(g) = found else { return denied("invalid_grant", "This code was used or has expired.") }
+    let proof = std.enc.base64_str(std.crypto.sha256(form.param("code_verifier")), .UrlNoPad)
+    if !std.crypto.ct_eq(proof, g.challenge) || form.param("client_id") != g.client || (form.param("redirect_uri") != "" && form.param("redirect_uri") != g.back) {
+        return denied("invalid_grant", "This code belongs to another agent.")
+    }
+    let key = admit(circulate.server.auth.person(g.user)?, g.name, g.reach)?
+    circulate.server.wire.json(Granted { access_token: key, token_type: "Bearer", scope: g.reach.clone() })
+}

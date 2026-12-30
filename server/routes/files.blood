@@ -48,8 +48,8 @@ priv fn page(ask: circulate.server.wire.Ask, site: Site) -> circulate.server.wir
     if name.ends_with(".woff2") { a.cache = "public, max-age=31536000, immutable" }
     if name == "index.html" { a.headers.push(("Content-Security-Policy", POLICY)) }
     a.headers.push(("ETag", tag.clone()))
-    if ask.known == tag { return circulate.server.wire.Answer { status: 304, content: .Empty, ..a } }
-    if ask.gzip && (std.sys.Fs.exists("$path.gz") ?? false) {
+    if ask.header("If-None-Match") == tag { return circulate.server.wire.Answer { status: 304, content: .Empty, ..a } }
+    if ask.header("Accept-Encoding").contains("gzip") && (std.sys.Fs.exists("$path.gz") ?? false) {
         a.content = .File("$path.gz")
         a.headers.push(("Content-Encoding", "gzip"))
         a.headers.push(("Vary", "Accept-Encoding"))

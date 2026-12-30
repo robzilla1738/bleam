@@ -1,0 +1,188 @@
+namespace circulate.server.routes
+
+/// A key for an agent of whoever `token` belongs to.
+priv fn agent(token: str, reach: str) -> str needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
+    match ask("POST /api/agents", token, "{\"name\":\"Helper\",\"reach\":\"$reach\"}").is<circulate.api.AgentKey>() { .Some(k) => k.key.clone(), .None => "" }
+}
+
+/// What a tool answers: its text, or the reason it didn't, after a dash.
+priv fn tool(key: str, name: str, arguments: str) -> str needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
+    let hub = std.sync.Mutex.new(circulate.server.hub.State.new())
+    defer { let _ = std.sync.Mutex.into_inner(move hub) }
+    tool_of(hub, key, name, arguments)
+}
+
+priv fn tool_of(hub: std.sync.Mutex<circulate.server.hub.State>, key: str, name: str, arguments: str) -> str
+    needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio }
+{
+    let meta = "{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}}"
+    let r = ask_of(hub, "POST /mcp", key, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$name\",\"arguments\":$arguments,\"_meta\":$meta}}")
+    let v = std.json.Value.parse(r.text) catch { std.json.Bad { .. } => return "- ${r.status} ${r.text}" }
+    let .Some(result) = v.get_view("result") else { return "- ${r.status} ${r.text}" }
+    let text = match result.get_view("content") { .Some(c) => match c.at_view(0) { .Some(x) => match x.get_view("text") { .Some(t) => t.as_str() ?? "", .None => "" }, .None => "" }, .None => "" }
+    let bad = match result.get_view("isError") { .Some(b) => b.as_bool() ?? false, .None => false }
+    if bad { "- $text" } else { text }
+}
+
+test "an agent's key works at its own door only, and can be taken back" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        stock()?
+        let ada = owned()
+        assert ask("POST /mcp", "", "{}").status == 401 && ask("POST /mcp", "guess", "{}").status == 401
+        // A device's own token isn't an agent's key, and the other way round.
+        assert ask("POST /mcp", ada, "{}").status == 403
+        let key = agent(ada, "manage")
+        assert key.starts_with("circulate_") && ask("GET /api/home", key, "").status == 403 && ask("GET /mcp", key, "").status == 405
+        assert ask("POST /api/agents", ada, "{\"name\":\"\",\"reach\":\"look\"}").status == 400 && agent(ada, "everything") == ""
+        // It isn't one of someone's devices.
+        assert !ask("GET /api/devices", ada, "").text.contains("Helper")
+        let .Some(all) = ask("GET /api/agents", ada, "").is<circulate.api.Agents>() else { assert false; return }
+        assert all.agents.len() == 1 && all.agents[0].name == "Helper" && all.agents[0].reach == "manage"
+        assert tool(key, "server_status", "{}").contains("\"you\":\"Ada\"")
+        assert tool(key, "server_status", "{}").contains("\"you\":\"Ada\"")
+        let _ = ask("DELETE /api/devices/${all.agents[0].id}", ada, "")
+        assert tool(key, "server_status", "{}").contains("Ada")
+        let _ = ask("DELETE /api/agents/${all.agents[0].id}", ada, "")
+        assert tool(key, "server_status", "{}").starts_with("- 401")
+    }
+}
+
+test "a key goes as far as it was given, whoever's it is" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        stock()?
+        let ada = owned()
+        let bo = joined(ada)
+        assert agent(bo, "manage") == ""
+        let (look, uses, runs, bos) = (agent(ada, "look"), agent(ada, "use"), agent(ada, "manage"), agent(bo, "use"))
+        assert tool(look, "search", "{\"words\":\"moons\"}").contains("Paper Moons") && tool(look, "set_watched", "{\"title\":10,\"watched\":true}").starts_with("-")
+        assert tool(uses, "set_watched", "{\"title\":10,\"watched\":true}") == "{\"ok\":true}"
+        assert tool(uses, "get_title", "{\"title\":10}").contains("\"watched\":true")
+        // A key that may use things can't run the server, also when it is the owner's.
+        for name in ["list_people", "remove_library", "get_settings", "nothing"] { assert tool(uses, name, "{}").starts_with("-") }
+        assert !tool(uses, "server_status", "{}").contains("activity") && !tool(uses, "server_status", "{}").contains("\"paths\"")
+        assert tool(runs, "server_status", "{}").contains("activity") && tool(runs, "list_people", "{}").contains("\"Bo\"")
+        // Bo's agent sees what Bo sees.
+        assert tool(bos, "get_title", "{\"title\":10}").contains("Paper Moons") && tool(bos, "get_title", "{\"title\":12}").starts_with("-")
+        assert tool(bos, "browse_library", "{\"library\":2}").starts_with("-")
+        // Its keys stay out of reach for every agent.
+        assert !tool(runs, "list_devices", "{}").contains("Helper")
+    }
+}
+
+test "an agent runs the server the way its owner would" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        stock()?
+        let ada = owned()
+        let _ = joined(ada)
+        let key = agent(ada, "manage")
+        // What isn't mentioned stays as it was.
+        assert tool(key, "edit_title", "{\"title\":10,\"about\":\"Two moons, both paper.\"}").contains("Paper Moons")
+        assert tool(key, "set_access", "{\"person\":2,\"max_age\":12}").contains("\"max_age\":12")
+        let bo = tool(key, "list_people", "{}")
+        assert bo.contains("\"libraries\":[1]") && bo.contains("\"max_age\":12")
+        assert tool(key, "edit_title", "{\"title\":99,\"about\":\"Nothing\"}").contains("isn't here any more")
+        assert tool(key, "set_access", "{\"person\":9,\"max_age\":12}").contains("Nobody here")
+        assert tool(key, "change_settings", "{\"name\":\"Cellar\"}").contains("Cellar") && tool(key, "change_settings", "{\"nearby\":false}").contains("Cellar")
+        assert tool(key, "change_library", "{\"library\":2,\"name\":\"Night films\"}").contains("Night films")
+        assert tool(key, "invite", "{\"note\":\"Cy\",\"libraries\":[1]}").contains("\"link\":\"http://films.example.com/join/")
+        let share = tool(key, "share_title", "{\"title\":10,\"plays\":3}")
+        assert share.contains("\"link\":\"http://films.example.com/s/") && share.contains("\"max_plays\":3")
+        assert tool(key, "reset_password", "{\"person\":1,\"password\":\"another one\"}").starts_with("- Your person")
+        let list = tool(key, "create_playlist", "{\"name\":\"Tonight\",\"titles\":[10,11]}")
+        assert list.contains("Tonight") && tool(key, "take_from_collection", "{\"collection\":1,\"titles\":[10]}").contains("Eleven Lanterns")
+        assert !tool(key, "get_collection", "{\"collection\":1}").contains("Paper Moons")
+        assert tool(key, "delete_collection", "{\"collection\":1}").len() > 0 && !tool(key, "list_collections", "{}").contains("Tonight")
+        assert tool(key, "forget_history", "{}").starts_with("- Say which") && tool(key, "remove_person", "{\"person\":2}").len() > 0
+        assert !tool(key, "list_people", "{}").contains("\"Bo\"")
+    }
+}
+
+/// The value of `name` in an address.
+priv fn carried(url: str, name: str) -> str { std.url.query_param(url[(url.find("?") ?? 0) + 1..], name) ?? "" }
+
+test "an agent that only knows the address is let in by its person, once" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        stock()?
+        let ada = owned()
+        let bo = joined(ada)
+        let hub = std.sync.Mutex.new(circulate.server.hub.State.new())
+        defer { let _ = std.sync.Mutex.into_inner(move hub) }
+        // The refusal says where to begin.
+        let no = ask_of(hub, "POST /mcp", "", "{}")
+        assert no.headers.any({ h => h.0 == "WWW-Authenticate" && h.1.contains("http://films.example.com/.well-known/oauth-protected-resource") })
+        assert ask_of(hub, "GET /.well-known/oauth-protected-resource/mcp", "", "").text.contains("\"resource\":\"http://films.example.com/mcp\"")
+        assert ask_of(hub, "GET /.well-known/oauth-authorization-server", "", "").text.contains("\"code_challenge_methods_supported\":[\"S256\"]")
+        // It introduces itself, but not with an address that would run code or go anywhere unencrypted.
+        for bad in ["javascript:alert(1)", "http://agent.example/back", "data:text/html,x", "nonsense"] {
+            assert ask_of(hub, "POST /oauth/register", "", "{\"client_name\":\"X\",\"redirect_uris\":[\"$bad\"]}").status == 400
+        }
+        let card = ask_of(hub, "POST /oauth/register", "", "{\"client_name\":\"Helper\",\"redirect_uris\":[\"http://localhost:1000/back\",\"https://agent.example/back?a=b\"]}")
+        assert card.status == 201
+        let client = match std.json.Value.parse(card.text)?.get_view("client_id") { .Some(v) => v.as_str() ?? "", .None => "" }
+        let verifier = "a-long-secret-that-only-the-agent-knows-1234567890"
+        let challenge = std.enc.base64_str(std.crypto.sha256(verifier), .UrlNoPad)
+        let start = "GET /oauth/authorize?response_type=code&client_id=$client&state=s%201&code_challenge=$challenge&code_challenge_method=S256&scope=look%20use&redirect_uri="
+        // Nobody is sent to an address it didn't mention, but a program on this computer may use any port.
+        assert ask_of(hub, "${start}https%3A%2F%2Fevil.example%2Fback", "", "").status == 400
+        assert ask_of(hub, "${start}http%3A%2F%2Flocalhost%3A2000%2Fback", "", "").status == 302
+        let to = ask_of(hub, "${start}https%3A%2F%2Fagent.example%2Fback%3Fa%3Db", "", "").headers[0].1.clone()
+        assert to.starts_with("/allow/")
+        let question = to[7..].clone()
+        assert ask_of(hub, "GET /api/agents/knock/$question", "", "").status == 401 && ask_of(hub, "GET /api/agents/knock/x$question", bo, "").status == 404
+        let asked = ask_of(hub, "GET /api/agents/knock/$question", bo, "").text
+        assert asked.contains("\"name\":\"Helper\"") && asked.contains("\"goes_to\":\"agent.example\"") && asked.contains("\"reach\":\"use\"")
+        // Bo can't give away what Bo doesn't have.
+        assert ask_of(hub, "POST /api/agents/knock/$question", bo, "{\"reach\":\"manage\"}").status == 403
+        let .Some(yes) = ask_of(hub, "POST /api/agents/knock/$question", bo, "{\"reach\":\"look\"}").is<circulate.api.Address>() else { assert false; return }
+        assert yes.url.starts_with("https://agent.example/back?a=b&code=") && carried(yes.url, "state") == "s 1" && carried(yes.url, "iss") == "http://films.example.com"
+        let code = carried(yes.url, "code")
+        let form = "grant_type=authorization_code&code=$code&client_id=$client&redirect_uri=https%3A%2F%2Fagent.example%2Fback%3Fa%3Db"
+        let got = ask_of(hub, "POST /oauth/token", "", "$form&code_verifier=$verifier")
+        assert got.status == 200 && got.text.contains("\"scope\":\"look\"")
+        let key = match std.json.Value.parse(got.text)?.get_view("access_token") { .Some(v) => v.as_str() ?? "", .None => "" }
+        assert tool(key, "server_status", "{}").contains("\"you\":\"Bo\"") && tool(key, "set_watched", "{\"title\":10,\"watched\":true}").starts_with("-")
+        assert ask_of(hub, "POST /oauth/token", "", "$form&code_verifier=$verifier").status == 400
+        // Someone who saw the code can't use it, and trying spends it.
+        let .Some(again) = ask_of(hub, "POST /api/agents/knock/$question", bo, "{\"reach\":\"look\"}").is<circulate.api.Address>() else { assert false; return }
+        let seen = "grant_type=authorization_code&code=${carried(again.url, "code")}&client_id=$client&code_verifier"
+        assert ask_of(hub, "POST /oauth/token", "", "$seen=a-guess").status == 400 && ask_of(hub, "POST /oauth/token", "", "$seen=$verifier").status == 400
+        assert ask_of(hub, "DELETE /api/agents/knock/$question", bo, "").text.contains("error=access_denied")
+    }
+}
+
+/// Opens an app for whoever `token` belongs to, which did what it is told before it is told, so nobody waits.
+priv fn opened(hub: std.sync.Mutex<circulate.server.hub.State>, token: str, state: str) -> str
+    needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio }
+{
+    let .Some(s) = ask_of(hub, "POST /api/screens", token, "").is<circulate.api.Screens>() else { return "" }
+    let id = s.screens[s.screens.len() - 1].id.clone()
+    assert ask_of(hub, "PUT /api/screens/$id", token, "{\"item\":10,\"state\":\"$state\",\"position\":60000,\"rev\":99}").status == 200
+    id
+}
+
+test "an agent plays something on its person's own devices, and on nobody else's" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        stock()?
+        let ada = owned()
+        let bo = joined(ada)
+        let hub = std.sync.Mutex.new(circulate.server.hub.State.new())
+        defer { let _ = std.sync.Mutex.into_inner(move hub) }
+        let (look, uses) = (agent(ada, "look"), agent(ada, "use"))
+        let tv = opened(hub, ada, "playing")
+        let bos = opened(hub, bo, "paused")
+        let seen = tool_of(hub, look, "list_players", "{}")
+        assert seen.contains(tv) && !seen.contains(bos) && seen.contains("Paper Moons") && seen.contains("\"position\":\"0:01:00\"")
+        assert tool_of(hub, look, "control_player", "{\"player\":\"$tv\",\"action\":\"pause\"}").starts_with("-")
+        assert tool_of(hub, uses, "play_on", "{\"player\":\"$tv\",\"title\":11,\"from\":\"0:10\"}").contains("\"player\":{\"id\":\"$tv\"")
+        assert tool_of(hub, uses, "play_on", "{\"player\":\"$bos\",\"title\":11}").contains("isn't open") && ask_of(hub, "GET /api/screens/$bos?rev=0", ada, "").status == 404
+        assert tool_of(hub, uses, "play_on", "{\"player\":\"$tv\"}").starts_with("- Choose") && tool_of(hub, uses, "play_on", "{\"player\":\"$tv\",\"title\":99}").starts_with("-")
+        assert tool_of(hub, uses, "control_player", "{\"player\":\"$tv\",\"action\":\"seek\"}").contains("say \"to\" too")
+        assert !tool_of(hub, uses, "control_player", "{\"player\":\"$tv\",\"action\":\"seek\",\"to\":\"1:00\"}").starts_with("-")
+        // The TV hears all of it, in order.
+        let .Some(heard) = ask_of(hub, "GET /api/screens/$tv?rev=1", ada, "").is<circulate.api.Screens>() else { assert false; return }
+        assert heard.orders.len() == 2 && heard.orders[0].items[0].id == 11 && heard.orders[0].ask.position == 10_000 && heard.orders[0].from == "Helper"
+        assert heard.orders[1].ask.what == "seek" && heard.orders[1].ask.position == 60_000
+        let room = tool_of(hub, uses, "watch_together", "{\"title\":10,\"players\":[\"$tv\"]}")
+        assert room.contains("\"link\":\"http://films.example.com/together/") && ask_of(hub, "GET /api/screens/$tv?rev=${heard.rev}", ada, "").text.contains("\"what\":\"join\"")
+    }
+}

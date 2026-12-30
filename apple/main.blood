@@ -16,7 +16,7 @@ fn define() needs { Ui, objc.Runtime, objc.ClassRuntime, std.Unsafe } {
         for name in ["_state", "_letters", "_panel", "_focus", "_dark", "_turns"] { let _ = objc.add_ivar(mut b, name, 8, 8, objc.ENC_U64) }
         method(mut b, c"application:didFinishLaunchingWithOptions:", objc.Imp.from_c_fn(Ui.launched_cb()), "B@:@@")
         let heard = objc.Imp.from_c_fn(Ui.heard_cb())
-        for name in [c"tick:", c"tapped:", c"chosen:", c"pressed:", c"lifted:", c"slid:", c"typed:", c"back:", c"keys:", c"aside:", c"arrived:", c"nowhere:", c"ended:", c"interrupted:", c"awake:", c"refit:",
+        for name in [c"tick:", c"tapped:", c"chosen:", c"pressed:", c"lifted:", c"slid:", c"typed:", c"back:", c"keys:", c"aside:", c"arrived:", c"nowhere:", c"ended:", c"interrupted:", c"awake:", c"asleep:", c"refit:",
             c"met:", c"parted:", c"netServiceDidResolveAddress:", c"textViewDidChange:", c"scrollViewDidScroll:", c"playerViewControllerDidEndDismissalTransition:"] { method(mut b, name, heard, "v@:@") }
         for name in [c"netServiceBrowser:didFindService:moreComing:", c"netServiceBrowser:didRemoveService:moreComing:"] { method(mut b, name, objc.Imp.from_c_fn(Ui.met_cb()), "v@:@@B") }
         method(mut b, c"textFieldShouldReturn:", objc.Imp.from_c_fn(Ui.asked_cb()), "B@:@")
@@ -141,6 +141,7 @@ fn open(scene: Obj) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRunti
     let news = Ui.center(Ui.news_cls())
     Ui.observe(news, host, sel(c"ended:"), ns("AVPlayerItemDidPlayToEndTimeNotification"), .None)
     Ui.observe(news, host, sel(c"awake:"), ns("UIApplicationDidBecomeActiveNotification"), .None)
+    Ui.observe(news, host, sel(c"asleep:"), ns("UIApplicationDidEnterBackgroundNotification"), .None)
     Ui.observe(news, host, sel(c"interrupted:"), ns("AVAudioSessionInterruptionNotification"), .None)
     let commands = Ui.commands(Ui.commands_cls())
     for c in [Ui.forward_command(commands), Ui.backward_command(commands)] { Ui.set_intervals(c, array([number(10.0)])) }

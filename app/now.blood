@@ -40,6 +40,7 @@ priv fn in_hand(mut v: stage.Ui<Msg>, a: App, l: Look) {
             small(mut v, l, "lyrics", "Words", .Beside(.Words), a.side == .Words)
             // The system draws this one, and knows which speakers are near.
             if a.env.device is .Phone { v.row(stage.Style { w: .Px(44.0), h: .Px(44.0), align: .Center, justify: .Center }) { mut v => v.icon("airplay", 30.0, l.ink) } }
+            if a.reaches() && p.shared == "" { small(mut v, l, "screen", "Continue on another device", .Open(.Send)) }
             small(mut v, l, "queue", "What comes next", .Beside(.Queue), a.side == .Queue)
         }
     }
@@ -63,6 +64,7 @@ priv fn at_desk(mut v: stage.Ui<Msg>, a: App, l: Look) {
                 choice(mut v, l, "Up next", a.side != .Words, .Beside(.Queue))
                 choice(mut v, l, "Words", a.side == .Words, .Beside(.Words))
                 v.space()
+                if a.reaches() && a.playing[0].shared == "" { small(mut v, l, "screen", "Continue on another device", .Open(.Send)) }
                 small(mut v, l, if a.playing[0].muted || a.saved.volume == 0 { "muted" } else { "volume" }, if a.playing[0].muted { "Unmute" } else { "Mute" }, .Mute)
                 volume(mut v, a, l, a.playing[0])
             }
@@ -218,24 +220,37 @@ priv fn chorus(mut v: stage.Ui<Msg>, a: App, l: Look) {
 
 /// How tall the bar is at the foot of a page.
 pub fn App.strip(a: App, form: Form) -> f32 {
-    if !a.tuned() || a.page() is .Now | .Player { return 0.0 }
+    if !(a.tuned() || (!a.on() && a.elsewhere() is .Some(_))) || a.page() is .Now | .Player { return 0.0 }
     match form { .Phone => 66.0, .Wide => 78.0, .Tv => 0.0 }
+}
+
+/// The bar's own ground and place: floating above the tabs on a phone, along the whole foot elsewhere.
+fn low(a: App, l: Look) -> stage.Style {
+    let ground = if l.follows { stage.mix(stage.mix(DARK, l.glow, 0.42), l.ink, 0.06) } else { l.panel }
+    if l.form is .Phone { return stage.Style {
+        pin: .Some(stage.Pin { left: .Some(8.0), right: .Some(8.0), bottom: .Some((if inside(a.page()) { 64.0f32 } else { 10.0f32 }) + l.bottom) }), h: .Px(58.0),
+        pad: stage.edges(0.0, 4.0, 0.0, 8.0), gap: 4.0, clip: true, align: .Center, fill: .Flat(ground.fade(0.94)), border: 1.0, line: l.hair, blur: 22.0, shadow: .Deep, enter: .Rise, ease: 700,
+    } }
+    stage.Style {
+        pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), bottom: .Some(0.0) }), h: .Px(78.0), pad: stage.edges(4.0, l.gutter, 0.0, l.gutter), gap: 4.0, align: .Center,
+        fill: .Flat(ground.fade(0.90)), blur: 26.0, enter: .Rise, ease: 700,
+    }
 }
 
 /// What is on, at the foot of whatever page someone is looking at.
 pub fn strip(mut v: stage.Ui<Msg>, a: App, page: Look) {
     if page.strip == 0.0 { return }
+    if !a.on() {
+        if a.elsewhere() is .Some(s) { far_strip(mut v, a, page, s) }
+        return
+    }
     let p = a.playing[0]
     let c = p.info.item
     let l = of(page, c)
     let done = if p.info.duration > 0 { (p.position.to_f32() / p.info.duration.to_f32()).clamp(0.0, 1.0) } else { 0.0 }
-    let ground = if l.follows { stage.mix(stage.mix(DARK, l.glow, 0.42), l.ink, 0.06) } else { l.panel }
     v.keyed("strip")
     if l.form is .Phone {
-        v.row(stage.Style {
-            pin: .Some(stage.Pin { left: .Some(8.0), right: .Some(8.0), bottom: .Some((if inside(a.page()) { 64.0f32 } else { 10.0f32 }) + l.bottom) }), h: .Px(58.0), pad: stage.edges(0.0, 4.0, 0.0, 8.0), clip: true, align: .Center,
-            fill: .Flat(ground.fade(0.94)), border: 1.0, line: l.hair, blur: 22.0, shadow: .Deep, enter: .Rise, ease: 700,
-        }) { mut v =>
+        v.row(low(a, l)) { mut v =>
             v.tap(stage.Tap { send: .Go(.Now), label: "Now playing: ${c.title}" }, stage.Style { grow: 1.0, h: .Full, gap: 11.0, align: .Center }) { mut v => label_of(mut v, a, l, 42.0) }
             small(mut v, l, if p.phase is .Playing | .Waiting { "pause" } else { "play" }, if p.phase is .Playing | .Waiting { "Pause" } else { "Play" }, .Toggle)
             small(mut v, l, "next", "The next song", .Next)
@@ -243,21 +258,19 @@ pub fn strip(mut v: stage.Ui<Msg>, a: App, page: Look) {
         }
         return
     }
-    v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), bottom: .Some(0.0) }), h: .Px(78.0), fill: .Flat(ground.fade(0.90)), blur: 26.0, enter: .Rise, ease: 700 }) { mut v =>
-        let side = ((l.w - l.gutter * 2.0 - 260.0) / 2.0).min(420.0)
-        v.row(stage.Style { pin: stage.cover(), pad: stage.edges(4.0, l.gutter, 0.0, l.gutter), align: .Center, justify: .Between }) { mut v =>
-            v.tap(stage.Tap { send: .Go(.Now), label: "Now playing: ${c.title}" }, stage.Style { w: .Px(side), h: .Px(62.0), gap: 14.0, align: .Center, hover: .Glow }) { mut v => label_of(mut v, a, l, 52.0) }
-            v.row(stage.Style { gap: 4.0, align: .Center }) { mut v => transport(mut v, a, l, 46.0) }
-            v.row(stage.Style { w: .Px(side), gap: 2.0, align: .Center, justify: .End }) { mut v =>
-                if l.w > 1_000.0 {
-                    v.text("${clock(if p.drag >= 0 { p.drag } else { p.position })} / ${clock(p.info.duration)}", one_line(l.small()))
-                    v.gap(8.0)
-                    small(mut v, l, if p.muted || a.saved.volume == 0 { "muted" } else { "volume" }, if p.muted { "Unmute" } else { "Mute" }, .Mute)
-                    volume(mut v, a, l, p)
-                    v.gap(8.0)
-                }
-                small(mut v, l, "close", "Stop the music", .Leave)
+    let side = ((l.w - l.gutter * 2.0 - 260.0) / 2.0).min(420.0)
+    v.row(stage.Style { justify: .Between, ..low(a, l) }) { mut v =>
+        v.tap(stage.Tap { send: .Go(.Now), label: "Now playing: ${c.title}" }, stage.Style { w: .Px(side), h: .Px(62.0), gap: 14.0, align: .Center, hover: .Glow }) { mut v => label_of(mut v, a, l, 52.0) }
+        v.row(stage.Style { gap: 4.0, align: .Center }) { mut v => transport(mut v, a, l, 46.0) }
+        v.row(stage.Style { w: .Px(side), gap: 2.0, align: .Center, justify: .End }) { mut v =>
+            if l.w > 1_000.0 {
+                v.text("${clock(if p.drag >= 0 { p.drag } else { p.position })} / ${clock(p.info.duration)}", one_line(l.small()))
+                v.gap(8.0)
+                small(mut v, l, if p.muted || a.saved.volume == 0 { "muted" } else { "volume" }, if p.muted { "Unmute" } else { "Mute" }, .Mute)
+                volume(mut v, a, l, p)
+                v.gap(8.0)
             }
+            small(mut v, l, "close", "Stop the music", .Leave)
         }
         v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), top: .Some(-12.0) }) }) { mut v => scrubber(mut v, a, l, p, l.w) }
     }

@@ -24,12 +24,12 @@ pub fn App.following(a: App, asked: bool) -> Option<u64> {
 }
 
 /// Plays `items` from place `at` on, or all of them in no order.
-fn App.hear(mut a: App, mut fx: Vec<Effect>, items: Vec<circulate.api.Card>, at: u64, mixed: bool, shared: str = "") {
+fn App.hear(mut a: App, mut fx: Vec<Effect>, items: Vec<circulate.api.Card>, at: u64, mixed: bool, shared: str = "", start: i64 = 0) {
     if at >= items.len() { return }
     let queue = if mixed { shuffled(items, a.env.now) } else { items.clone() }
     let turn = if mixed { 0 } else { at }
     let id = queue[turn].id
-    a.request_play(mut fx, id, -1, shared, Opening { queue, turn, straight: if mixed { items.clone() } else { [] }, start: 0 })
+    a.request_play(mut fx, id, -1, shared, Opening { queue, turn, straight: if mixed { items.clone() } else { [] }, start: if start < 0 { 0 } else { start } })
 }
 
 /// Goes to a place in the queue.

@@ -334,11 +334,16 @@ fn App.after(a: App, info: circulate.api.PlayInfo) -> Option<circulate.api.Card>
 
 /// Plays a collection from one of its titles on, or all of it in no order. `start` is as for [[circulate.app.Opening]].
 fn App.play_through(mut a: App, mut fx: Vec<Effect>, c: circulate.api.Collection, at: u64, mixed: bool, start: i64) {
-    if c.music {
-        a.hear(mut fx, c.items, at, mixed)
+    a.play_queue(mut fx, c.items, at, mixed, start)
+}
+
+/// Plays `items` one after the other, from place `at` on. The first begins at `start`, or at -1 where it was left.
+fn App.play_queue(mut a: App, mut fx: Vec<Effect>, items: Vec<circulate.api.Card>, at: u64, mixed: bool, start: i64) {
+    if items.len() > 0 && is_music(items[0].kind) {
+        a.hear(mut fx, items, at, mixed, "", start)
         return
     }
-    let queue = if mixed { shuffled(c.items, a.env.now) } else { c.items.clone() }
+    let queue = if mixed { shuffled(items, a.env.now) } else { items.clone() }
     if at >= queue.len() { return }
     let id = queue[at].id
     a.request_play(mut fx, id, -1, "", Opening { queue, turn: at, start })

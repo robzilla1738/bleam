@@ -504,6 +504,76 @@ pub struct RoomStep {
     pub after: i64 = 0
 }
 
+/// An open app of someone's, which their other devices and their agents can tell what to play.
+@derive(std.Json, Eq, Show)
+pub struct Screen {
+    pub id: str
+    pub device: str
+    /// The app that asks.
+    pub you: bool = false
+    /// What is on, or nothing.
+    pub item: Option<Card> = .None
+    /// `playing`, `paused`, `waiting` for the picture, or `failed`. Empty with nothing on.
+    pub state: str = ""
+    /// Where it is at the moment of this answer.
+    pub position: i64 = 0
+    pub speed: i64 = 100
+    pub volume: i64 = 100
+    /// Whether something comes after what is on.
+    pub more: bool = false
+}
+
+/// Someone's open apps, and what this one was told to do since `rev`.
+@derive(std.Json, Eq, Show)
+pub struct Screens {
+    pub screens: Vec<Screen>
+    pub rev: i64 = 0
+    pub held: i64 = 0
+    pub orders: Vec<ScreenOrder> = []
+}
+
+/// What an app says it is showing.
+@derive(std.Json, Eq, Show, std.Default)
+pub struct ScreenState {
+    pub item: i64 = 0
+    pub state: str = ""
+    pub position: i64 = 0
+    pub speed: i64 = 100
+    pub volume: i64 = 100
+    pub more: bool = false
+    /// The last change it had heard of, so that whoever told it something knows whether this came after.
+    pub rev: i64 = 0
+}
+
+/// Something to tell an app: `play` or `show` a title, `run`, `hold`, `stop`, go to a place (`seek`) or on by a while
+/// (`skip`), go to the `next` or `previous` one, set the `volume` or `speed`, `join` a room, or `hand` what is on to
+/// another app.
+@derive(std.Json, Eq, Show)
+pub struct ScreenAsk {
+    pub what: str
+    pub item: i64 = 0
+    /// Plays a whole collection instead of a title, or these titles from `item` on.
+    pub collection: i64 = 0
+    pub items: Vec<i64> = []
+    /// Where to start or go. -1: where they were.
+    pub position: i64 = -1
+    pub value: i64 = 0
+    pub mixed: bool = false
+    /// The room to join, or the app to hand to.
+    pub to: str = ""
+}
+
+/// The same, as the app hears it.
+@derive(std.Json, Eq, Show)
+pub struct ScreenOrder {
+    pub ask: ScreenAsk
+    /// What to play, from place `at` on: a title, a collection, or a track with the rest of its album.
+    pub items: Vec<Card> = []
+    pub at: i64 = 0
+    /// Which device or agent wants it.
+    pub from: str = ""
+}
+
 @derive(std.Json, Eq, Show)
 pub struct NowPlaying {
     pub session: str
@@ -595,6 +665,34 @@ pub struct Device {
 
 @derive(std.Json, Eq, Show)
 pub struct Devices { pub devices: Vec<Device> }
+
+/// A program that acts for someone. `reach` says what it may do: `look`, `use` what is theirs, or `manage` the server.
+@derive(std.Json, Eq, Show)
+pub struct Agent {
+    pub id: i64
+    pub name: str
+    pub reach: str
+    pub made_at: i64
+    pub seen_at: i64
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Agents { pub agents: Vec<Agent> }
+
+@derive(std.Json, Eq, Show)
+pub struct AgentDraft { pub name: str, pub reach: str }
+
+/// An agent at the door: what it calls itself, where its person goes once they answered, and how far it asks to go.
+@derive(std.Json, Eq, Show)
+pub struct Knock { pub name: str, pub goes_to: str, pub reach: str }
+
+/// How far an agent at the door is let in.
+@derive(std.Json, Eq, Show)
+pub struct Welcomed { pub reach: str }
+
+/// A new agent's key. It is shown this once, and only its digest is kept.
+@derive(std.Json, Eq, Show)
+pub struct AgentKey { pub key: str }
 
 @derive(std.Json, Eq, Show)
 pub struct PasswordChange {

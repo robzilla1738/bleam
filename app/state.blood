@@ -133,6 +133,11 @@ pub enum Sheet {
     Collection(i64)
     /// A room someone was sent a link to.
     Room(str)
+    /// Another app, and which of them should play a title.
+    Far(str)
+    PlayOn(circulate.api.Card)
+    /// Which of them should go on with the music that is on here.
+    Send
     Browse
     Confirm { title: str, text: str, yes: str, then: Sure }
 }
@@ -157,7 +162,7 @@ pub struct Grid {
 }
 
 @derive(Eq, Show, Copy)
-pub enum Menu { None, Captions, Audio, Quality, Together }
+pub enum Menu { None, Captions, Audio, Quality, Together, Screens }
 
 @derive(Eq, Show, Copy)
 pub enum Phase { Loading, Playing, Paused, Waiting, Ended, Broken }
@@ -253,6 +258,9 @@ pub enum Want {
     Shares, Shared(str), ShareMade, Invites, InviteMade, People, PersonSaved, Activity, Settings, SettingsSaved, Folders, LibrarySaved
     /// The rooms someone could join, coming into one, its next change, and what a step in it led to.
     Rooms, Entered, Followed(str), Acted(str)
+    /// This app's wire to the server: opening it, what comes in on it, saying what this app shows, and what became of
+    /// something another app was told. `Handed` is what is on here, once it plays there.
+    Dialled, Heard(str), Said, Told(str), Handed(str)
     /// Nobody waits for this answer.
     Nothing
     History(i64), Forgotten, Devices, PasswordChanged, PasswordReset, Approved, Download, Gone
@@ -278,6 +286,10 @@ pub struct App {
     pub playing: Vec<Playing>
     /// The room it plays in with others: one or none.
     pub together: Vec<Together>
+    /// The wire over which its person's other devices reach this app: one or none.
+    pub wire: Vec<Wire>
+    /// Nobody sees this app right now.
+    pub away: bool
     /// The rooms that are open.
     pub rooms: Load<circulate.api.Rooms>
     /// What plays one after the other, and which of it is on. Empty when only one film was chosen.
@@ -348,6 +360,8 @@ pub enum Msg {
     Near(Near)
     Far(str)
     Video(Video)
+    /// Whether anyone can see the app.
+    Seen(bool)
 
     // From forms.
     Type(Box, str)
@@ -448,12 +462,20 @@ pub enum Msg {
     Join(str)
     /// Leaves the room and plays on.
     Part
+
+    // Someone's other devices.
+    /// Tells another app what to do.
+    Tell(str, circulate.api.ScreenAsk)
+    /// Goes to a place in what another app plays.
+    Drag(str, f32, stage.Touch)
+    /// Plays on in another app what is on here.
+    Cast(str)
 }
 
 impl stage.Carry for Msg {
     fn typed(m: Self, text: str) -> Self { match m { .Type(b, _) => .Type(b, text.clone()), _ => m.clone() } }
     fn slid(m: Self, at: f32, how: stage.Touch) -> Self {
-        match m { .Slide(_, _) => .Slide(at, how), .SetVolume(_, _) => .SetVolume(at, how), _ => m.clone() }
+        match m { .Slide(_, _) => .Slide(at, how), .Drag(id, _, _) => .Drag(id.clone(), at, how), .SetVolume(_, _) => .SetVolume(at, how), _ => m.clone() }
     }
 }
 

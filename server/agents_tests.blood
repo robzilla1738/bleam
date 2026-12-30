@@ -1,0 +1,44 @@
+namespace circulate.server.agents
+
+test "every tool has a name of its own, says what it takes, and is described" {
+    let seen: Vec<str> = []
+    for t in tools() {
+        assert !seen.contains(t.name) && t.about.ends_with(".") && t.title != ""
+        seen.push(t.name.clone())
+        let schema = std.json.Value.parse(t.schema())?
+        assert match schema.get_view("type") { .Some(v) => v.as_str() == .Some("object"), .None => false }
+        for a in t.args { assert a.about.ends_with(".") }
+    }
+    assert seen.len() > 40
+}
+
+/// Why a tool wouldn't take these arguments, or empty.
+priv fn Tool.why(t: Tool, raw: str) -> str {
+    let _ = t.read(raw) catch { circulate.server.auth.Refused { message, .. } => return message }
+    ""
+}
+
+test "arguments are checked, and what is wrong is said" {
+    let t = Tool {
+        name: "try", title: "Try", about: "Tries.", reach: .Look, does: .Reads,
+        args: [need("title", .Id, "Its number."), may("titles", .Ids, "More."), one_of("sort", "The order.", false, ["name", "year"]), may("at", .Moment, "Where.")],
+    }
+    assert t.why("{\"title\":4,\"sort\":\"year\",\"at\":\"1:02:03\",\"titles\":[1,2]}") == ""
+    assert t.why("{\"title\":4,\"sort\":null,\"at\":90}") == ""
+    assert t.why("{}").contains("needs \"title\"") && t.why("{\"title\":\"4\"}").contains("a number above 0") && t.why("{\"title\":0}") != ""
+    assert t.why("{\"title\":4,\"sort\":\"size\"}").contains("one of name, year") && t.why("{\"title\":4,\"titles\":[1,\"b\"]}") != ""
+    assert t.why("{\"title\":4,\"at\":\"half past\"}") != "" && t.why("{\"title\":4,\"colour\":1}").contains("doesn't take \"colour\"")
+    assert t.why("no") != ""
+}
+
+test "times are read and written as people say them" {
+    assert moment("1:02:30") == 3_750_000 && moment("2:30") == 150_000 && moment("45") == 45_000
+    assert moment("") == -1 && moment("1:2:3:4") == -1 && moment("-5") == -1
+    assert clock(3_750_000) == "1:02:30" && clock(9_000) == "0:00:09"
+}
+
+test "answers lose what only an app needs" {
+    let json = "{\"title\":\"Dusk\",\"poster\":\"/art/1\",\"tint\":[1,2],\"duration\":3750000,\"position\":0,\"year\":0,\"season\":1,\"overview\":\"\",\"items\":[],\"max_age\":-1,\"at\":1767225600000,\"watched\":false,\"rating\":null,\"skip\":0}"
+    assert plain(json) == "{\"title\":\"Dusk\",\"duration\":\"1:02:30\",\"season\":1,\"at\":\"2026-01-01T00:00:00Z\",\"watched\":false,\"skip\":0}"
+    assert plain("{\"ok\":true}") == "{\"ok\":true}"
+}

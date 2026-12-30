@@ -119,37 +119,47 @@ pub fn person(id: i64) -> Person needs { sql.Db } fails { sql.Error } {
 
 /// Opens a session on `device` and returns its token.
 pub fn open_session(user: i64, device: str) -> str needs { sql.Db, std.sys.Clock, std.sys.Random } fails { Refused, sql.Error } {
-    let secret = token()?
+    open(user, device, "", token()?)?
+}
+
+/// Gives a program its own key to `user`'s account. `reach` says what it may do.
+pub fn open_agent(user: i64, name: str, reach: str) -> str needs { sql.Db, std.sys.Clock, std.sys.Random } fails { Refused, sql.Error } {
+    open(user, name, reach, "circulate_${token()?}")?
+}
+
+priv fn open(user: i64, device: str, agent: str, secret: str) -> str needs { sql.Db, std.sys.Clock } fails { sql.Error } {
     let hash = digest(secret)
     let at = circulate.server.schema.now()
     let label = if device.trim() == "" { "Unknown device" } else { device.trim() }
     let short = label[0..label.floor_char_boundary(if label.len() < 80 { label.len() } else { 80 })].clone()
-    let _ = sql"INSERT INTO sessions(token_hash, user, device, created_at, seen_at) VALUES($hash, $user, $short, $at, $at)".exec()?
-    let _ = sql"UPDATE users SET last_seen = $at WHERE id = $user".exec()?
-    secret
+    let _ = sql"INSERT INTO sessions(token_hash, user, device, agent, created_at, seen_at) VALUES($hash, $user, $short, $agent, $at, $at)".exec()?
+    if agent == "" { let _ = sql"UPDATE users SET last_seen = $at WHERE id = $user".exec()? }
+    secret.clone()
 }
 
 @derive(sql.Row)
-priv struct Seen { session: i64, seen_at: i64, id: i64, device: str }
+priv struct Seen { session: i64, seen_at: i64, id: i64, device: str, agent: str }
 
-/// A signed-in request: who, and on what.
+/// A signed-in request: who, and on what. `agent` says what a program that acts for them may do, and is empty for
+/// their own devices.
 @derive(Eq, Show)
-pub struct Caller { pub person: Person, pub session: i64, pub device: str }
+pub struct Caller { pub person: Person, pub session: i64, pub device: str, pub agent: str }
 
 /// The caller behind a token, or a 401.
 pub fn caller(secret: str) -> Caller needs { sql.Db, std.sys.Clock } fails { Refused, sql.Error } {
     if secret == "" { fail no(401, "Sign in to continue.") }
     let hash = digest(secret)
-    let row = sql"SELECT s.id AS session, s.seen_at, s.device, s.user AS id
+    let row = sql"SELECT s.id AS session, s.seen_at, s.device, s.agent, s.user AS id
         FROM sessions s WHERE s.token_hash = $hash".query_opt<Seen>()?
     let .Some(r) = row else { fail no(401, "Sign in to continue.") }
     let at = circulate.server.schema.now()
     // Once a minute is precise enough, and keeps reads from becoming writes.
     if at - r.seen_at > 60_000 {
         let _ = sql"UPDATE sessions SET seen_at = $at WHERE id = ${r.session}".exec()?
-        let _ = sql"UPDATE users SET last_seen = $at WHERE id = ${r.id}".exec()?
+        // An agent that looks around at night isn't its person being here.
+        if r.agent == "" { let _ = sql"UPDATE users SET last_seen = $at WHERE id = ${r.id}".exec()? }
     }
-    Caller { person: person(r.id)?, session: r.session, device: r.device.clone() }
+    Caller { person: person(r.id)?, session: r.session, device: r.device.clone(), agent: r.agent.clone() }
 }
 
 /// The libraries `p` may open. Owners see all of them.

@@ -9,9 +9,9 @@ priv fn stock() needs { sql.Db } fails { sql.Error } {
     }
 }
 
-priv struct Reply { status: u16, text: str }
+struct Reply { status: u16, text: str, headers: Vec<(str, str)> }
 
-priv fn Reply.is<T: std.Json>(r: Reply) -> Option<T> {
+fn Reply.is<T: std.Json>(r: Reply) -> Option<T> {
     let got: Option<T> = try std.json.decode<T>(r.text)
     got
 }
@@ -29,19 +29,13 @@ priv fn ask(what: str, token: str, body: str) -> Reply
 priv fn ask_of(hub: std.sync.Mutex<circulate.server.hub.State>, what: str, token: str, body: str) -> Reply
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio }
 {
-    let words = what.split(" ")
-    let halves = words[1].split("?")
-    let path = halves[0].clone()
-    let query = if halves.len() > 1 { halves[1].clone() } else { "" }
-    let parts: Vec<str> = []
-    for p in path.split("/") { if p != "" { parts.push(p.clone()) } }
-    let method: http.Method = match words[0] { "POST" => .Post, "PUT" => .Put, "DELETE" => .Delete, _ => .Get }
     let orders = std.sync.Channel.new<circulate.server.hub.Order>(4)
     defer std.sync.Channel.release(move orders)
-    let a = respond(circulate.server.wire.Ask {
-        method, path: parts, query, token: token.clone(), body: std.bytes.of_str(body), range: "", known: "", agent: "test", host: "films.example.com", gzip: false,
-    }, Site { data: "/nowhere", web: "/nowhere", key: "k", tools: circulate.server.convert.Tools {}, home: "/" }, hub, orders)
-    Reply { status: a.status, text: match a.content { .Text(t) => t.clone(), _ => "" } }
+    let a = respond(circulate.server.wire.Ask { headers: [("Host", "films.example.com"), ("Content-Type", "application/json"), ("Accept", "application/json, text/event-stream")], ..circulate.server.wire.Ask.of(what, token, body) }, Site { data: "/nowhere", web: "/nowhere", key: "k", tools: circulate.server.convert.Tools {}, home: "/" }, hub, orders)
+    Reply {
+        status: a.status, headers: a.headers.clone(),
+        text: match a.content { .Text(t) => t.clone(), .Bytes(b) => std.text.from_utf8_lossy(b), _ => "" },
+    }
 }
 
 /// Makes Ada the owner, and answers her token.

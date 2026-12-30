@@ -86,7 +86,7 @@ fn room_panel(mut v: stage.Ui<Msg>, a: App, l: Look, id: str) {
     let r = all.rooms[i]
     let names = named(r.item)
     panel_title(mut v, l, names.0, if names.1 != "" { names.1 } else { "" })
-    frame(mut v, a, of(l, r.item), scene(r), 424.0f32.min(l.w - 80.0), false)
+    frame(mut v, a, of(l, r.item), scene(r), 424.0f32.min(l.w - 56.0), false)
     v.row(stage.Style { gap: 12.0, align: .Center }) { mut v =>
         faces(mut v, r, 34.0)
         v.text(if company(r) == "You" { "You have it open on another screen" } else { "${company(r)} ${if r.people.len() == 1 { "is" } else { "are" }} watching" }, l.strong(), stage.Style { grow: 1.0 })

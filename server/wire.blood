@@ -24,11 +24,27 @@ pub struct Ask {
     /// The bearer token, or empty.
     pub token: str
     pub body: Vec<u8>
-    pub range: str
-    pub known: str
-    pub agent: str
-    pub host: str
-    pub gzip: bool
+    /// The header lines, in the order they came.
+    pub headers: Vec<(str, str)> = []
+}
+
+/// A request the server makes of itself, such as `GET /api/items/7?x=1`.
+pub fn Ask.of(what: str, token: str, body: str) -> Ask {
+    let space = what.find(" ") ?? 0
+    let target = what[space + 1..].clone()
+    let mark = target.find("?") ?? target.len()
+    let path: Vec<str> = []
+    for p in target[0..mark].clone().split("/") { if p != "" { path.push(p.clone()) } }
+    Ask {
+        method: match what[0..space] { "POST" => .Post, "PUT" => .Put, "DELETE" => .Delete, "OPTIONS" => .Options, _ => .Get },
+        path, query: if mark < target.len() { target[mark + 1..].clone() } else { "" }, token: token.clone(), body: std.bytes.of_str(body),
+    }
+}
+
+/// The first header called `name`, or empty.
+pub fn Ask.header(a: Ask, name: str) -> str {
+    for h in a.headers { if std.text.eq_ignore_ascii_case(h.0, name) { return h.1.clone() } }
+    ""
 }
 
 /// A query parameter, or empty.
@@ -114,7 +130,7 @@ pub fn talk(fd: std.os.Fd, answer: (Ask) -> Answer) needs { std.sys.Net, std.sys
                 let head = req.head.method is .Head
                 let keep = req.head.keep_alive
                 let a = answer(ask)
-                if !send(mut line, fd, a, ask.range, head, !keep) || !keep { return }
+                if !send(mut line, fd, a, ask.header("Range"), head, !keep) || !keep { return }
                 let used = req.wire_len()
                 let rest = rx.view_of()[used..].to_vec()
                 rx = std.bytes.Bytes.from_vec(move rest)
@@ -124,9 +140,19 @@ pub fn talk(fd: std.os.Fd, answer: (Ask) -> Answer) needs { std.sys.Net, std.sys
     }
 }
 
-priv fn field(rx: std.bytes.Bytes, req: http.WireRequest, name: str) -> str {
-    let span = http.header(rx, req.head, name) catch { std.NotFound { .. } => return "" }
-    rx.to_str_range(span.off.to_u64(), span.off.to_u64() + span.len.to_u64()) ?? ""
+priv fn headers(rx: std.bytes.Bytes, req: http.WireRequest) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    let at = req.head.headers.off.to_u64()
+    let end = at + req.head.headers.len.to_u64()
+    while at < end {
+        let stop = http.line_end_of(rx.view_of(), at, end)
+        let line = rx.to_str_range(at, stop) ?? ""
+        let colon = line.find(":") ?? 0
+        let value = line[colon + 1..].trim()
+        if colon > 0 { out.push((line[0..colon].clone(), value)) }
+        at = stop + 2
+    }
+    out
 }
 
 priv fn read(req: http.WireRequest, rx: std.bytes.Bytes) -> Ask {
@@ -139,14 +165,13 @@ priv fn read(req: http.WireRequest, rx: std.bytes.Bytes) -> Ask {
         std.url.decode_segment(part, mut text) catch { std.Malformed { .. } => text = part.clone() }
         path.push(text)
     }
-    let auth = field(rx, req, "Authorization")
-    Ask {
-        method: req.head.method, path, query: http.query_text(rx, req.head),
-        token: if auth.starts_with("Bearer ") { auth[7..].trim() } else { "" },
-        body: rx.view_of()[req.body.off.to_u64()..req.body.off.to_u64() + req.body.len.to_u64()].to_vec(),
-        range: field(rx, req, "Range"), known: field(rx, req, "If-None-Match"), agent: field(rx, req, "User-Agent"), host: field(rx, req, "Host"),
-        gzip: field(rx, req, "Accept-Encoding").contains("gzip"),
+    let a = Ask {
+        method: req.head.method, path, query: http.query_text(rx, req.head), token: "",
+        body: rx.view_of()[req.body.off.to_u64()..req.body.off.to_u64() + req.body.len.to_u64()].to_vec(), headers: headers(rx, req),
     }
+    let auth = a.header("Authorization")
+    if auth.starts_with("Bearer ") { a.token = auth[7..].trim() }
+    a
 }
 
 /// What part of a file to send. `.Whole` when no range was asked for or it makes no sense.

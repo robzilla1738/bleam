@@ -42,14 +42,19 @@ priv fn save_library(ask: circulate.server.wire.Ask, id: i64, me: circulate.serv
     let name = d.name.trim()
     if name == "" { fail circulate.server.auth.no(400, "Give the library a name.") }
     if !(d.kind == "movies" || d.kind == "shows" || d.kind == "videos" || d.kind == "music") { fail circulate.server.auth.no(400, "A library holds films, shows, music or videos.") }
+    // A folder it already had may be on a disk that isn't there right now.
+    let had = sql"SELECT paths FROM libraries WHERE id = $id".scalar_opt<str>()? ?? "[]"
+    let known: Vec<str> = std.json.decode<Vec<str>>(had) catch { std.json.Bad { .. } => [] }
     let paths: Vec<str> = []
     for p in d.paths {
         let clean = p.trim()
         while clean.len() > 1 && clean.ends_with("/") { clean = clean[0..clean.len() - 1].clone() }
         if clean == "" || paths.contains(clean) { continue }
         if !clean.starts_with("/") { fail circulate.server.auth.no(400, "Use a full path that starts with a slash: $clean") }
-        let st = std.sys.Fs.stat(clean) catch { std.sys.IoError { .. } => fail circulate.server.auth.no(400, "The server can't open $clean.") }
-        if !(st.kind is .Dir) { fail circulate.server.auth.no(400, "$clean isn't a folder.") }
+        if !known.contains(clean) {
+            let st = std.sys.Fs.stat(clean) catch { std.sys.IoError { .. } => fail circulate.server.auth.no(400, "The server can't open $clean.") }
+            if !(st.kind is .Dir) { fail circulate.server.auth.no(400, "$clean isn't a folder.") }
+        }
         paths.push(clean)
     }
     if paths.len() == 0 { fail circulate.server.auth.no(400, "Choose at least one folder.") }

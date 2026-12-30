@@ -98,7 +98,7 @@ priv struct DeviceRow { id: i64, device: str, seen_at: i64 }
 
 priv fn devices(me: circulate.server.auth.Caller) -> circulate.server.wire.Answer needs { sql.Db } fails { sql.Error } {
     let out: Vec<circulate.api.Device> = []
-    for r in sql"SELECT id, device, seen_at FROM sessions WHERE user = ${me.person.id} ORDER BY seen_at DESC".query_as<DeviceRow>()? {
+    for r in sql"SELECT id, device, seen_at FROM sessions WHERE user = ${me.person.id} AND agent = '' ORDER BY seen_at DESC".query_as<DeviceRow>()? {
         out.push(circulate.api.Device { id: r.id, name: r.device.clone(), seen_at: r.seen_at, current: r.id == me.session })
     }
     circulate.server.wire.json(circulate.api.Devices { devices: out })

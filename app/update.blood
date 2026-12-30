@@ -10,7 +10,7 @@ priv const LINGER: i64 = 3_200
 pub fn start(env: Env, saved: Saved) -> (App, Vec<Effect>) {
     let a = App {
         env: env.clone(), saved: saved.clone(), info: .None, nearby: [], browsing: false, me: .None, pages: [.Start], forms: Forms {}, sheet: .None, toast: .None,
-        playing: [], together: [], rooms: .Waiting, queue: [], turn: 0, straight: [], loops: .Off, ahead: .None, words: .Waiting, side: .Cover, opening: .None, scrolled: false, home: .Waiting, hero: 0, hero_since: env.now, libraries: [], grids: [], titles: [],
+        playing: [], together: [], wire: [], away: false, rooms: .Waiting, queue: [], turn: 0, straight: [], loops: .Off, ahead: .None, words: .Waiting, side: .Cover, opening: .None, scrolled: false, home: .Waiting, hero: 0, hero_since: env.now, libraries: [], grids: [], titles: [],
         title_error: "", results: .Waiting, list: .Waiting, collections: [], opened: [], history: .Waiting, arranging: false, shared: .Waiting, welcome: .Waiting, pair: .None, activity: .None, people: [],
         invites: [], shares: [], settings: .None, devices: [], folder: .None, requests: [], next_request: 1, ticked: env.now, dirty: true,
     }
@@ -188,6 +188,7 @@ fn App.gate(mut a: App, mut fx: Vec<Effect>) {
 
 /// Forgets who is signed in, here only.
 fn App.forget(mut a: App, mut fx: Vec<Effect>) {
+    a.hang_up(mut fx)
     a.saved.token = ""
     fx.push(.Save { key: "token", value: "" })
     a.me = .None

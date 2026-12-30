@@ -313,7 +313,9 @@ fn State.hear(mut s: State, name: str, arg: Option<Obj>) needs { Ui, objc.Runtim
         "play:" => s.step(.Key("Play")), "pause:" => s.step(.Key("Pause")), "next:" => s.step(.Key("Next")), "previous:" => s.step(.Key("Previous")),
         "forward:" => s.step(.Skip(10_000)), "backward:" => s.step(.Skip(-10_000)),
         "move:" => if arg is .Some(e) { s.step(.Seek((Ui.position_time(e) * 1_000.0).to_i64())) },
+        "asleep:" => s.step(.Seen(false)),
         "awake:" => {
+            s.step(.Seen(true))
             s.say_time()
             s.fit()
         },

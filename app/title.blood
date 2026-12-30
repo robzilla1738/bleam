@@ -115,6 +115,7 @@ priv fn others(mut v: stage.Ui<Msg>, a: App, l: Look, d: circulate.api.Detail) {
     square(mut v, l, if d.in_list { "check" } else { "plus" }, if d.in_list { "Remove from my list" } else { "Add to my list" }, .Keep(c.id, !d.in_list), d.in_list)
     square(mut v, l, "playlist", "Add to a playlist", .Open(.Gather(c.clone())))
     if playable(d) is .Some(p) { if a.room_with(c.id) is .None { square(mut v, l, "people", "Watch together", .Together(p.id, p.position)) } }
+    if a.reaches() { square(mut v, l, "screen", "Play on another device", .Open(.PlayOn(c.clone()))) }
     square(mut v, l, "seen", if c.watched { "Mark as not watched" } else { "Mark as watched" }, .Watched(c.id, !c.watched), c.watched)
     if l.form != .Tv {
         if a.owner() { square(mut v, l, "share", "Share with a link", .Open(.Share(c.id))) }

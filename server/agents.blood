@@ -1,0 +1,393 @@
+/// What programs that act for someone can do here: their tools, what each needs, and how answers read to them.
+///
+/// The tools are a second front door to the same rooms. Each one becomes the request an app would make, in
+/// routes/agents.blood, so what someone may see and change is decided in one place.
+namespace circulate.server.agents
+
+/// How far an agent's key goes. Each step includes the ones before it.
+@derive(Eq, Show, Copy)
+pub enum Reach {
+    /// See what its person sees.
+    Look
+    /// Also change what is theirs: playlists, their list, what they watched, and what plays on their screens.
+    Use
+    /// Also run the server. Only its owner can give this away.
+    Manage
+}
+
+pub const REACHES: [Reach; 3] = [.Look, .Use, .Manage]
+
+pub fn Reach.word(r: Reach) -> str { match r { .Look => "look", .Use => "use", .Manage => "manage" } }
+
+pub fn Reach.rank(r: Reach) -> u64 { match r { .Look => 0, .Use => 1, .Manage => 2 } }
+
+pub fn Reach.of(word: str) -> Option<Reach> {
+    for i in 0..REACHES.len() { if REACHES[i].word() == word { return .Some(REACHES[i]) } }
+    .None
+}
+
+/// What a tool takes for one argument.
+@derive(Eq, Show, Copy)
+pub enum Kind { Id, Ids, Text, Texts, Number, Flag, Moment }
+
+@derive(Eq, Show)
+pub struct Arg {
+    pub name: str
+    pub kind: Kind
+    pub about: str
+    pub need: bool = true
+    /// The only words allowed, or empty.
+    pub words: Vec<str> = []
+}
+
+/// What a tool does to what it finds.
+@derive(Eq, Show, Copy)
+pub enum Does { Reads, Changes, Removes }
+
+@derive(Eq, Show)
+pub struct Tool {
+    pub name: str
+    pub title: str
+    pub about: str
+    pub reach: Reach
+    pub does: Does
+    pub args: Vec<Arg> = []
+}
+
+priv fn look(name: str, title: str, about: str, move args: Vec<Arg>) -> Tool {
+    Tool { name: name.clone(), title: title.clone(), about: about.clone(), reach: .Look, does: .Reads, args }
+}
+
+priv fn tool(name: str, title: str, about: str, reach: Reach, does: Does, move args: Vec<Arg>) -> Tool {
+    Tool { name: name.clone(), title: title.clone(), about: about.clone(), reach, does, args }
+}
+
+priv fn need(name: str, kind: Kind, about: str) -> Arg { Arg { name: name.clone(), kind, about: about.clone() } }
+priv fn may(name: str, kind: Kind, about: str) -> Arg { Arg { name: name.clone(), kind, about: about.clone(), need: false } }
+priv fn one_of(name: str, about: str, need: bool, move words: Vec<str>) -> Arg { Arg { name: name.clone(), kind: .Text, about: about.clone(), need, words } }
+
+/// What every agent is told when it connects.
+pub const GUIDE: str = """
+    Circulate is a media server: films, shows, music and home videos in libraries, for the people its owner invites.
+    You act for one person and see what they see. Start with server_status: it says who that is and what you may do.
+    Everything has a number: titles, libraries, playlists and people. Find a title's with search or browse_library.
+    A show holds seasons, a season holds episodes; an artist holds albums, an album holds tracks.
+    Lengths and positions read as h:mm:ss. Dates are UTC.
+    Before you remove something, stop someone's playback, or let anyone in, make sure your person asked for exactly that.
+    """
+
+/// Every tool, in the order agents see them.
+pub fn tools() -> Vec<Tool> {
+    let all = looking()
+    all.append_move(using())
+    all.append_move(managing())
+    all
+}
+
+priv fn looking() -> Vec<Tool> {
+    let title = need("title", .Id, "The title's number.")
+    [
+        look("server_status", "Server status", "Who you act for and what you may do, the server and its libraries, and for its owner what is playing, being scanned and was watched this week.", []),
+        look("browse_library", "Browse a library", "The titles in a library, a page at a time.", [
+            need("library", .Id, "The library's number, from server_status."),
+            one_of("sort", "The order. Without it: by name.", false, ["title", "added", "year", "score", "random"]),
+            may("genre", .Text, "Only titles of this genre. Every answer lists the library's genres."),
+            may("unwatched", .Flag, "Only what your person hasn't watched."),
+            one_of("kind", "For music: what to list. Without it: albums.", false, ["album", "artist", "track"]),
+            may("skip", .Number, "How many to leave out from the start, for the next page."),
+            may("limit", .Number, "How many to answer, up to 200. Without it: 60."),
+        ]),
+        look("search", "Search", "Finds films, shows, episodes, artists, albums and tracks by name, people or year.", [need("words", .Text, "What to look for.")]),
+        look("get_title", "Title details", "Everything about one title: its description, people, files, seasons, episodes or tracks, what is watched, and which one plays next.", [title.clone()]),
+        look("get_lyrics", "Lyrics", "The words of a track, with times when it has them.", [need("title", .Id, "The track's number.")]),
+        look("get_home", "Home page", "What your person sees first: what they are in the middle of, what comes next, and what is new.", []),
+        look("get_my_list", "My list", "What your person saved to watch.", []),
+        look("get_history", "History", "What your person watched and listened to, the newest first, with when, on what, and for how long.", [
+            may("before", .Id, "Only entries before this one, for the next page."),
+        ]),
+        look("list_collections", "Playlists and collections", "Your person's playlists, and the server's collections.", []),
+        look("get_collection", "One playlist or collection", "What is in it, in order.", [need("collection", .Id, "Its number.")]),
+        look("list_devices", "Signed-in devices", "The apps and browsers your person is signed in on.", []),
+        look("list_players", "Open players", "The devices with Circulate open and your person signed in: what plays on them, where it is, and their volume. Only these can be told what to play.", []),
+        look("list_rooms", "Watching together", "Films people are watching together right now, who is there, and how far they are.", []),
+    ]
+}
+
+priv fn using() -> Vec<Tool> {
+    let title = need("title", .Id, "The title's number.")
+    let collection = need("collection", .Id, "Its number.")
+    [
+        tool("set_watched", "Mark as watched", "Marks a film, an episode, a season or a whole show as watched or not watched.", .Use, .Changes,
+            [title.clone(), need("watched", .Flag, "Whether it is watched.")]),
+        tool("set_in_my_list", "Change my list", "Saves a title to your person's list, or takes it off.", .Use, .Changes, [title.clone(), need("saved", .Flag, "Whether it is on the list.")]),
+        tool("create_playlist", "Make a playlist", "Makes a playlist of films and episodes, or of music: one can't hold both.", .Use, .Changes,
+            [need("name", .Text, "What it is called."), may("about", .Text, "A sentence about it."), may("titles", .Ids, "What goes in, in order.")]),
+        tool("rename_collection", "Rename a playlist or collection", "Changes what a playlist or a collection is called, or its description.", .Use, .Changes,
+            [collection.clone(), may("name", .Text, "The new name."), may("about", .Text, "The new description.")]),
+        tool("add_to_collection", "Add to a playlist or collection", "Puts titles at the end. An album or a show adds everything in it.", .Use, .Changes,
+            [collection.clone(), need("titles", .Ids, "What to add, in order.")]),
+        tool("take_from_collection", "Take out of a playlist or collection", "Takes titles out. They stay in their library.", .Use, .Changes,
+            [collection.clone(), need("titles", .Ids, "What to take out.")]),
+        tool("arrange_collection", "Reorder a playlist or collection", "Puts it in a new order.", .Use, .Changes,
+            [collection.clone(), need("titles", .Ids, "Every title in it, in the order they should have.")]),
+        tool("delete_collection", "Delete a playlist or collection", "Deletes a playlist or a collection for good. Its titles stay in their libraries.", .Use, .Removes, [collection.clone()]),
+        tool("forget_history", "Remove from history", "Removes one entry from your person's history, or all of them.", .Use, .Removes,
+            [may("entry", .Id, "The entry's number, from get_history."), may("everything", .Flag, "Remove the whole history instead.")]),
+        tool("play_on", "Play something", "Plays a title or a playlist on one of your person's open players, and answers what plays there then. A show goes on with its next episode, an album or an artist plays through.", .Use, .Changes, [
+            need("player", .Text, "The player's id, from list_players."), may("title", .Id, "The title's number."), may("collection", .Id, "Or a playlist's or a collection's number."),
+            may("from", .Moment, "Where to start, such as 0:00 or 1:02:30. Without it: where your person left off."), may("shuffle", .Flag, "In no particular order."),
+        ]),
+        tool("control_player", "Control a player", "Pauses, resumes, stops or moves what plays on one of your person's open players, or shows a title's page there. Answers how it is then.", .Use, .Changes, [
+            need("player", .Text, "The player's id, from list_players."),
+            one_of("action", "What to do.", true, ["resume", "pause", "stop", "seek", "skip", "next", "previous", "volume", "speed", "show_title", "move_to"]),
+            may("to", .Moment, "For seek: the place, such as 0:42:10."), may("seconds", .Number, "For skip: how far, and below 0 to go back."),
+            may("volume", .Number, "For volume: from 0 to 100."), may("speed", .Number, "For speed, in percent: 50, 75, 100, 125, 150 or 200."),
+            may("title", .Id, "For show_title: the title's number."), may("other", .Text, "For move_to: the id of the player that goes on with it."),
+        ]),
+        tool("watch_together", "Start watching together", "Opens a room where people see the same moment of a film or an episode, wherever they are. Answers the link to send them, and can bring your person's own players in.", .Use, .Changes, [
+            need("title", .Id, "The film's or the episode's number."), may("players", .Texts, "Ids of your person's players that should join, from list_players."), may("from", .Moment, "Where to start. Without it: the beginning."),
+        ]),
+        tool("sign_out_device", "Sign out a device", "Signs one of your person's devices out.", .Use, .Removes, [need("device", .Id, "The device's number, from list_devices.")]),
+    ]
+}
+
+priv fn managing() -> Vec<Tool> {
+    let library = need("library", .Id, "The library's number.")
+    let person = need("person", .Id, "The person's number, from list_people.")
+    let age = may("max_age", .Number, "The oldest age titles may be meant for, such as 7, 10, 13 or 16. -1 allows everything.")
+    let unrated = may("unrated", .Flag, "With an age limit: whether titles without an age mark are shown.")
+    [
+        tool("create_collection", "Make a collection", "Makes a collection on the server, which everyone who can see its titles sees.", .Manage, .Changes,
+            [need("name", .Text, "What it is called."), may("about", .Text, "A sentence about it."), may("titles", .Ids, "What goes in, in order.")]),
+        tool("list_folders", "Look at folders", "The folders inside a folder on the server's disk, to find where media is.", .Manage, .Reads,
+            [may("path", .Text, "A full path. Without it: the home folder.")]),
+        tool("add_library", "Add a library", "Adds folders as a library and starts reading them.", .Manage, .Changes, [
+            need("name", .Text, "What it is called."), one_of("kind", "What it holds. This can't change later.", true, ["movies", "shows", "music", "videos"]),
+            need("folders", .Texts, "Full paths on the server's disk."),
+        ]),
+        tool("change_library", "Change a library", "Renames a library, or changes which folders it reads.", .Manage, .Changes,
+            [library.clone(), may("name", .Text, "The new name."), may("folders", .Texts, "Every folder it should read from now on.")]),
+        tool("scan_library", "Scan a library", "Looks for new, changed and missing files right away. This happens by itself every fifteen minutes.", .Manage, .Changes,
+            [may("library", .Id, "The library's number. Without it: all of them.")]),
+        tool("remove_library", "Remove a library", "Removes a library from Circulate, with what people watched in it. Its files stay on the disk.", .Manage, .Removes, [library.clone()]),
+        tool("edit_title", "Edit a title", "Corrects a title's name, year, description or age mark. Later scans leave the correction alone.", .Manage, .Changes, [
+            need("title", .Id, "The title's number."), may("name", .Text, "Its name."), may("year", .Number, "The year it came out."),
+            may("about", .Text, "Its description."), may("rating", .Text, "Its age mark, such as PG-13 or 12."),
+        ]),
+        tool("refresh_title", "Look up a title again", "Forgets a title's details, corrections included, and finds them again.", .Manage, .Changes, [need("title", .Id, "The title's number.")]),
+        tool("list_people", "People", "Everyone with an account: which libraries they can open, their limits, and when they were last here.", .Manage, .Reads, []),
+        tool("set_access", "Change what someone can see", "Changes someone's libraries, whether they can download, or their age limit. What you leave out stays.", .Manage, .Changes, [
+            person.clone(), may("libraries", .Ids, "Every library they can open from now on."), may("can_download", .Flag, "Whether they can take files along."),
+            age.clone(), unrated.clone(),
+        ]),
+        tool("reset_password", "Set a new password", "Gives someone else a new password and signs them out everywhere.", .Manage, .Removes,
+            [person.clone(), need("password", .Text, "The new password, at least 8 characters.")]),
+        tool("remove_person", "Remove someone", "Removes someone's account with their playlists and history, and stops what they are playing.", .Manage, .Removes, [person.clone()]),
+        tool("list_invitations", "Invitations", "Invitations that were sent, and who used them.", .Manage, .Reads, []),
+        tool("invite", "Invite someone", "Makes a link with which one person can make an account. Answers the link to send them.", .Manage, .Changes, [
+            need("note", .Text, "Who it is for."), need("libraries", .Ids, "Which libraries they will see."), may("days", .Number, "How long the link works, up to 90. Without it: 7."), age, unrated,
+        ]),
+        tool("withdraw_invitation", "Withdraw an invitation", "Makes an invitation's link stop working.", .Manage, .Removes, [need("code", .Text, "The invitation's code.")]),
+        tool("list_shares", "Shared links", "Links that play one title without an account, and how often they were used.", .Manage, .Reads, []),
+        tool("share_title", "Share a title", "Makes a link with which anyone can play one film, show or album without an account. Answers the link.", .Manage, .Changes, [
+            need("title", .Id, "The title's number."), may("days", .Number, "How long the link works, up to 365. Without it: 7."),
+            may("plays", .Number, "How often it can be played. Without it: as often as they like."),
+        ]),
+        tool("withdraw_share", "Withdraw a shared link", "Makes a shared link stop working, also for whoever is watching through it.", .Manage, .Removes, [need("share", .Text, "The share's code, from list_shares.")]),
+        tool("stop_playback", "Stop someone's playback", "Stops what someone is playing. Their player tells them the server's owner did.", .Manage, .Removes,
+            [need("playback", .Text, "Its session, from server_status.")]),
+        tool("link_device", "Sign in a TV", "Signs a TV or another device in as your person. It shows a code of six letters.", .Manage, .Changes, [need("code", .Text, "The code on its screen.")]),
+        tool("get_settings", "Settings", "The server's settings.", .Manage, .Reads, []),
+        tool("change_settings", "Change settings", "Changes the server's settings. What you leave out stays.", .Manage, .Changes, [
+            may("name", .Text, "The server's name."), may("address", .Text, "The address links use, such as https://films.example.com. Empty: whatever address people use."),
+            may("most_height", .Number, "The largest picture to convert to: 480, 720, 1080 or 2160. 0 sets no limit."),
+            may("previews", .Flag, "Whether playing a film makes small pictures for finding a place in it."),
+            may("nearby", .Flag, "Whether apps on the same network find the server by themselves."),
+            may("tmdb_key", .Text, "A key for The Movie Database, which fills in missing details. A single dash removes it."),
+        ]),
+    ]
+}
+
+/// The JSON Schema of a tool's arguments.
+pub fn Tool.schema(t: Tool) -> str {
+    let fields: Vec<str> = []
+    let needed: Vec<str> = []
+    for a in t.args {
+        let about = "\"description\":${std.json.encode(a.about)}"
+        let shape = match a.kind {
+            .Id => "\"type\":\"integer\",\"minimum\":1", .Number => "\"type\":\"integer\"", .Flag => "\"type\":\"boolean\"",
+            .Ids => "\"type\":\"array\",\"items\":{\"type\":\"integer\",\"minimum\":1}", .Texts => "\"type\":\"array\",\"items\":{\"type\":\"string\"}",
+            .Text => if a.words.len() > 0 { "\"type\":\"string\",\"enum\":${std.json.encode(a.words)}" } else { "\"type\":\"string\"" },
+            .Moment => "\"type\":\"string\",\"pattern\":\"^(\\\\d+:)?(\\\\d+:)?\\\\d+$\"",
+        }
+        fields.push("\"${a.name}\":{$shape,$about}")
+        if a.need { needed.push(a.name.clone()) }
+    }
+    let must = if needed.len() > 0 { ",\"required\":${std.json.encode(needed)}" } else { "" }
+    "{\"type\":\"object\",\"properties\":{${std.text.join(fields, ",")}}$must,\"additionalProperties\":false}"
+}
+
+/// The arguments of one call, already checked against what its tool takes.
+pub struct Given { priv value: std.json.Value }
+
+/// Reads a call's arguments. What is wrong with them is said so that an agent can put it right.
+pub fn Tool.read(t: Tool, raw: str) -> Given fails { circulate.server.auth.Refused } {
+    let value = std.json.Value.parse(raw) catch { _ => fail wrong("The arguments aren't valid JSON.") }
+    if value is .Object { keys, .. } {
+        for i in 0..keys.len() { if !t.args.any({ a => a.name == keys[i] }) { fail wrong("${t.name} doesn't take \"${keys[i]}\". ${t.takes()}") } }
+    }
+    for a in t.args {
+        let given = value.get_view(a.name)
+        if given is .None || (given is .Some(v) && v.is_null()) {
+            if a.need { fail wrong("${t.name} needs \"${a.name}\": ${a.about}") }
+            continue
+        }
+        if given is .Some(v) { if !fits(a, v) { fail wrong("\"${a.name}\" should be ${shape_of(a)}. ${a.about}") } }
+    }
+    Given { value }
+}
+
+priv fn wrong(text: str) -> circulate.server.auth.Refused { circulate.server.auth.no(400, text) }
+
+priv fn Tool.takes(t: Tool) -> str {
+    let names: Vec<str> = []
+    for a in t.args { names.push(a.name.clone()) }
+    if names.len() == 0 { "It takes nothing." } else { "It takes ${std.text.join(names, ", ")}." }
+}
+
+priv fn shape_of(a: Arg) -> str {
+    match a.kind {
+        .Id => "a number above 0", .Ids => "a list of numbers", .Text => if a.words.len() > 0 { "one of ${std.text.join(a.words, ", ")}" } else { "a text" },
+        .Texts => "a list of texts", .Number => "a whole number", .Flag => "true or false", .Moment => "a time such as 1:02:30",
+    }
+}
+
+priv fn fits(a: Arg, v: std.json.Value) -> bool {
+    match a.kind {
+        .Id => (v.as_i64() ?? 0) > 0,
+        .Number => v.as_i64() is .Some(_),
+        .Flag => v.is_bool(),
+        .Text => match v.as_str() { .Some(s) => a.words.len() == 0 || a.words.contains(s), .None => false },
+        .Moment => match v.as_str() { .Some(s) => moment(s) >= 0, .None => (v.as_i64() ?? -1) >= 0 },
+        .Ids | .Texts => match v {
+            .List { items } => {
+                let one = Arg { name: "", kind: if a.kind is .Ids { .Id } else { .Text }, about: "" }
+                for i in 0..items.len() { if !fits(one, items.get(i)) { return false } }
+                true
+            },
+            _ => false,
+        },
+    }
+}
+
+pub fn Given.has(g: Given, name: str) -> bool { match g.value.get_view(name) { .Some(v) => !v.is_null(), .None => false } }
+pub fn Given.id(g: Given, name: str) -> i64 { g.number(name, 0) }
+pub fn Given.number(g: Given, name: str, or: i64) -> i64 { match g.value.get_view(name) { .Some(v) => v.as_i64() ?? or, .None => or } }
+pub fn Given.text(g: Given, name: str, or: str = "") -> str { match g.value.get_view(name) { .Some(v) => v.as_str() ?? or.clone(), .None => or.clone() } }
+pub fn Given.flag(g: Given, name: str, or: bool) -> bool { match g.value.get_view(name) { .Some(v) => v.as_bool() ?? or, .None => or } }
+
+pub fn Given.ids(g: Given, name: str) -> Vec<i64> {
+    let out: Vec<i64> = []
+    if g.value.get_view(name) is .Some(v) { for i in 0..v.len() { if v.at_view(i) is .Some(x) { out.push(x.as_i64() ?? 0) } } }
+    out
+}
+
+pub fn Given.texts(g: Given, name: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if g.value.get_view(name) is .Some(v) { for i in 0..v.len() { if v.at_view(i) is .Some(x) { out.push(x.as_str() ?? "") } } }
+    out
+}
+
+/// A moment in a film in milliseconds, or `or`. A bare number is seconds.
+pub fn Given.moment(g: Given, name: str, or: i64) -> i64 {
+    let .Some(v) = g.value.get_view(name) else { return or }
+    if v.as_i64() is .Some(n) { return n * 1_000 }
+    moment(v.as_str() ?? "")
+}
+
+/// Reads `1:02:30`, `2:30` or `150` as milliseconds, or -1.
+pub fn moment(text: str) -> i64 {
+    let parts = text.trim().split(":")
+    if parts.len() > 3 { return -1 }
+    let seconds: i64 = 0
+    for p in parts {
+        let n = std.num.parse_u64(p) ?? 1_000_000
+        if n >= 1_000_000 { return -1 }
+        seconds = seconds * 60 + n.to_i64()
+    }
+    seconds * 1_000
+}
+
+pub fn clock(ms: i64) -> str {
+    let s = ms / 1_000
+    "${s / 3_600}:${two(s / 60 % 60)}:${two(s % 60)}"
+}
+
+priv fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// What only an app needs: pictures and colours.
+priv const FOR_APPS: [str; 9] = ["poster", "wide", "tint", "glow", "hue", "strip", "rev", "held", "style"]
+
+/// Times: a day when they are large enough to be one, and otherwise a length or a place in a film.
+priv const TIMES: [str; 13] = [
+    "created_at", "last_seen", "seen_at", "made_at", "scanned_at", "expires_at", "at", "duration", "position", "start", "end", "watched", "started_at",
+]
+
+/// Numbers that mean nothing when they are 0.
+priv const COUNTS: [str; 9] = ["season", "episode", "last_episode", "show", "year", "max_views", "unwatched", "score", "bitrate"]
+
+priv fn among(names: [str], name: str) -> bool {
+    for i in 0..names.len() { if names[i] == name { return true } }
+    false
+}
+
+/// An app's answer as an agent reads it: without pictures and empty fields, and with times it can read.
+pub fn plain(json: str) -> str {
+    let value = std.json.Value.parse(json) catch { std.json.Bad { .. } => return json.clone() }
+    let out = ""
+    write(value, "", mut out)
+    out
+}
+
+priv fn write(v: std.json.Value, key: str, mut out: str) {
+    match v {
+        .List { items } => {
+            out.push("[")
+            for i in 0..items.len() {
+                if i > 0 { out.push(",") }
+                write(items.get(i), "", mut out)
+            }
+            out.push("]")
+        },
+        .Object { keys, values } => {
+            out.push("{")
+            let first = true
+            for i in 0..keys.len() {
+                if idle(values.get(i), keys[i]) { continue }
+                if !first { out.push(",") }
+                first = false
+                out.push(std.json.encode(keys[i]))
+                out.push(":")
+                write(values.get(i), keys[i], mut out)
+            }
+            out.push("}")
+        },
+        _ => {
+            let n = v.as_i64() ?? 0
+            if v.is_number() && among(TIMES, key) {
+                out.push(if n > 100_000_000_000 { "\"${std.time.format_rfc3339(std.time.Timestamp { ns: n * 1_000_000 })}\"" } else { "\"${clock(n)}\"" })
+            } else { out.push(v.encode()) }
+        },
+    }
+}
+
+/// Whether a field says nothing.
+priv fn idle(v: std.json.Value, key: str) -> bool {
+    if among(FOR_APPS, key) || v.is_null() { return true }
+    match v {
+        .Str { value } => value == "",
+        .List { items } => items.len() == 0,
+        .Number { .. } => ((v.as_f64() ?? 1.0) == 0.0 && (among(COUNTS, key) || among(TIMES, key))) || (key == "max_age" && v.as_i64() == .Some(-1i64)),
+        _ => false,
+    }
+}

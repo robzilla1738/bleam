@@ -1,7 +1,7 @@
 // The part of Circulate a browser insists on: it carries out the app's commands and reports what happens.
 // Everything else, layout and styling included, is Blood. See web/web.blood for the other side.
 const TAP = 1, TYPE = 2, SUBMIT = 3, SLIDE = 4, SCROLL = 5, KEY = 6, REPLY = 7, TICK = 8, RESIZE = 9,
-  WENT = 10, MOVED = 11, AT = 12, STATE = 13, FULL = 14, PULLED = 15
+  WENT = 10, MOVED = 11, AT = 12, STATE = 13, FULL = 14, PULLED = 15, SEEN = 16
 const $ = (tag, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; return e }
 const root = document.getElementById('stage'), rule = $('div')
 // Films play on the screen. Music has two decks, so that one can hold the next track while the other plays.
@@ -140,7 +140,7 @@ const run = {
     const headers = {}
     if (token) headers.Authorization = 'Bearer ' + token
     if (body) headers['Content-Type'] = 'application/json'
-    fetch(url, { method, headers, body: body || undefined, keepalive: url.endsWith('/progress') })
+    fetch(url, { method, headers, body: body || undefined, keepalive: method === 'DELETE' || url.endsWith('/progress') })
       .then(async r => [r.status, await r.text()]).catch(() => [0, ''])
       .then(([status, text]) => tell(REPLY, +id, status, 0, text))
   },
@@ -343,6 +343,7 @@ addEventListener('keydown', e => {
     tell(KEY, id, 0, 0, e.key)
   }
 })
+document.addEventListener('visibilitychange', () => tell(SEEN, 0, document.hidden ? 0 : 1))
 addEventListener('popstate', () => tell(WENT, 0, 0, 0, location.pathname))
 function measure() {
   // The TV layout is drawn for 1920 points across and scaled to fit.

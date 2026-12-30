@@ -1,0 +1,130 @@
+/// Someone's other devices, from this app's side.
+namespace circulate.app
+
+fn far(id: str, device: str, state: str, position: i64) -> circulate.api.Screen {
+    let item: Option<circulate.api.Card> = if state == "" { .None } else { .Some(circulate.api.Card { duration: 600_000, ..card(4, "One") }) }
+    circulate.api.Screen { id: id.clone(), device: device.clone(), item, state: state.clone(), position }
+}
+
+/// What comes in on this app's wire: the TV as `tv` says, and what this app should do.
+fn news(rev: i64, tv: circulate.api.Screen, orders: Vec<circulate.api.ScreenOrder>) -> str {
+    std.json.encode(circulate.api.Screens { screens: [far("me", "Laptop", "", 0), tv.clone()], rev, orders: orders.clone() })
+}
+
+fn told_to(what: str, items: Vec<circulate.api.Card>, position: i64) -> circulate.api.ScreenOrder {
+    circulate.api.ScreenOrder { ask: circulate.api.ScreenAsk { what: what.clone(), position }, items: items.clone(), from: "Phone" }
+}
+
+/// Someone signed in whose TV is open too.
+fn wired(tv: circulate.api.Screen) -> App {
+    let a = signed_in()
+    let fx = a.step(.Tick(a.env.now + 250))
+    let me = circulate.api.Screen { you: true, ..far("me", "Laptop", "", 0) }
+    let _ = answer(mut a, fx, "/api/screens", 200, std.json.encode(circulate.api.Screens { screens: [me, tv.clone()], rev: 1 }))
+    a
+}
+
+/// Something comes in on the wire.
+fn comes(mut a: App, body: str) -> Vec<Effect> {
+    for x in a.requests { if x.want is .Heard(_) { return a.step(.Reply { id: x.id, status: 200, body: body.clone() }) } }
+    assert "nobody listens" == ""
+    []
+}
+
+/// What was sent to another app, or said about this one.
+fn sent(fx: Vec<Effect>, method: str, path: str) -> str {
+    for f in fx { if f is .Send { url, body, method: m, .. } { if m == method && url.ends_with(path) { return body.clone() } } }
+    ""
+}
+
+test "an app does what another device asks, and says what came of it" {
+    let a = wired(far("tv", "TV", "", 0))
+    assert a.others().len() == 1 && a.elsewhere() is .None
+    let fx = comes(mut a, news(2, far("tv", "TV", "", 0), [told_to("play", [card(4, "One")], 60_000)]))
+    // While it opens, it says it isn't there yet.
+    assert sent(fx, "PUT", "/api/screens/me").contains("\"state\":\"waiting\"") && sends(fx, "/api/screens/me?rev=2")
+    let _ = answer(mut a, fx, "/api/screens/me", 200, "{}")
+    let opened = answer(mut a, fx, "/api/play", 200, play_info(.None))
+    let from = 0i64
+    for f in opened { if f is .Load { start, .. } { from = start } }
+    assert from == 60_000 && a.page() == .Player && (a.toast is .Some(Toast { text: "Phone started this", .. }))
+    let _ = a.step(.Video(.Playing))
+    let said = sent(a.step(.Tick(a.env.now + 250)), "PUT", "/api/screens/me")
+    assert said.contains("\"state\":\"playing\"") && said.contains("\"item\":4") && said.contains("\"rev\":2")
+    // Pausing what is paused changes nothing, and is answered all the same.
+    let held = comes(mut a, news(3, far("tv", "TV", "", 0), [told_to("hold", [], -1)]))
+    assert held.contains(Effect.Hold)
+    let again = comes(mut a, news(4, far("tv", "TV", "", 0), [told_to("hold", [], -1)]))
+    assert !again.contains(Effect.Run) && !again.contains(Effect.Hold)
+    assert comes(mut a, news(5, far("tv", "TV", "", 0), [told_to("seek", [], 90_000)])).contains(Effect.SeekTo(90_000))
+    let _ = comes(mut a, news(6, far("tv", "TV", "", 0), [told_to("stop", [], -1)]))
+    assert !a.on() && a.page() == .Home
+}
+
+test "music asked for from elsewhere ends a film, and a page never does" {
+    let a = wired(far("tv", "TV", "", 0))
+    let fx = a.step(.Play(4))
+    let _ = answer(mut a, fx, "/api/play", 200, play_info(.None))
+    let _ = comes(mut a, news(2, far("tv", "TV", "", 0), [told_to("show", [card(9, "Nine")], -1)]))
+    assert a.page() == .Player
+    let song = circulate.api.Card { kind: "track", ..card(20, "Song") }
+    let next = comes(mut a, news(3, far("tv", "TV", "", 0), [told_to("play", [song, circulate.api.Card { id: 21, ..song.clone() }], -1)]))
+    assert !(a.page() is .Player) && sent(next, "POST", "/api/play").contains("\"item\":20")
+}
+
+test "a remote shows what it asked for at once, and the answer settles it" {
+    let a = wired(far("tv", "TV", "playing", 10_000))
+    a.env.now += 5_000
+    let .Some(s) = a.elsewhere() else { assert false; return }
+    assert a.place_there(s) == 15_000
+    let fx = a.step(.Tell("tv", circulate.api.ScreenAsk { what: "hold" }))
+    assert sent(fx, "POST", "/api/screens/tv").contains("\"what\":\"hold\"") && (a.other("tv") is .Some(circulate.api.Screen { state: "paused", position: 15_000, .. }))
+    // News from before it arrived there doesn't flicker.
+    let _ = comes(mut a, news(2, far("tv", "TV", "playing", 14_000), []))
+    assert a.other("tv") is .Some(circulate.api.Screen { state: "paused", .. })
+    let _ = answer(mut a, fx, "/api/screens/tv", 200, news(0, far("tv", "TV", "paused", 15_200), []))
+    assert a.other("tv") is .Some(circulate.api.Screen { state: "paused", position: 15_200, .. })
+    // Dragging moves nothing over there until it is let go.
+    let held = a.step(.Drag("tv", 0.5, .Held))
+    let .Some(t) = a.other("tv") else { assert false; return }
+    assert sent(held, "POST", "/api/screens/tv") == "" && a.place_there(t) == 300_000
+    assert sent(a.step(.Drag("tv", 0.5, .Released)), "POST", "/api/screens/tv").contains("\"position\":300000")
+}
+
+test "a film goes on somewhere else, and stops here only once it does" {
+    let a = wired(far("tv", "TV", "", 0))
+    let fx = a.step(.Play(4))
+    let _ = answer(mut a, fx, "/api/play", 200, play_info(.None))
+    let _ = a.step(.Video(.Playing))
+    let _ = a.step(.Video(.At { position: 42_000, buffered: 0 }))
+    let cast = a.step(.Cast("tv"))
+    let d = sent(cast, "POST", "/api/screens/tv")
+    assert d.contains("\"item\":4") && d.contains("\"position\":42000") && a.on()
+    // The TV was switched off in the meantime.
+    let _ = answer(mut a, cast, "/api/screens/tv", 404, "{\"error\":\"That app isn't open any more.\"}")
+    assert a.on()
+    let twice = a.step(.Cast("tv"))
+    let _ = answer(mut a, twice, "/api/screens/tv", 200, news(0, far("tv", "TV", "playing", 42_000), []))
+    assert !a.on() && (a.toast is .Some(Toast { text: "Playing on TV", .. }))
+}
+
+test "the wire is there while someone is here, and comes back when it broke" {
+    let a = wired(far("tv", "TV", "", 0))
+    for x in a.requests { if x.want is .Heard(_) { let _ = a.step(.Reply { id: x.id, status: 0, body: "" }) ; break } }
+    assert a.others().len() == 0 && !sends(a.step(.Tick(a.env.now + 1_000)), "/api/screens/me?rev=1")
+    assert sends(a.step(.Tick(a.env.now + 6_000)), "/api/screens/me?rev=1")
+    // The server forgot it while the phone slept.
+    for x in a.requests { if x.want is .Heard(_) { let _ = a.step(.Reply { id: x.id, status: 404, body: "" }); break } }
+    let fresh = a.step(.Tick(a.env.now + 250))
+    assert sent(fresh, "POST", "/api/screens") == "" && a.waiting_for(.Dialled)
+    let me = circulate.api.Screen { you: true, ..far("me2", "Laptop", "", 0) }
+    let _ = answer(mut a, fresh, "/api/screens", 200, std.json.encode(circulate.api.Screens { screens: [me], rev: 1 }))
+    // Nobody looks any more: other devices don't offer it.
+    let hidden = a.step(.Seen(false))
+    let gone = false
+    for f in hidden { if f is .Send { method: "DELETE", url, .. } { if url.ends_with("/api/screens/me2") { gone = true } } }
+    assert gone && a.wire.len() == 0 && a.step(.Tick(a.env.now + 9_000)).len() == 0
+    assert !a.waiting_for(.Dialled)
+    let _ = a.step(.Seen(true))
+    assert a.waiting_for(.Dialled)
+}

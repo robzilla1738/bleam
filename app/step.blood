@@ -39,6 +39,11 @@ fn App.take(mut a: App, msg: Msg) -> Vec<Effect> {
         .Near(n) => if a.browsing { match a.nearby.find_index({ x => x.id == n.id }) { .Some(i) => a.nearby[i] = n.clone(), .None => a.nearby.push(n.clone()) } },
         .Far(id) => a.nearby.retain({ n => n.id != id }),
         .Video(v) => a.video(mut fx, v),
+        .Seen(there) => {
+            a.away = !there
+            if there { a.pick_up() }
+            a.tend_wire(mut fx)
+        },
 
         .Type(b, text) => {
             a.put(b, text)
@@ -214,6 +219,15 @@ fn App.take(mut a: App, msg: Msg) -> Vec<Effect> {
         .Full => if a.on() { fx.push(.FullScreen(!a.playing[0].full)) },
         .Leave => a.leave(mut fx),
         .Together(item, position) => a.open_room(mut fx, item, position),
+        .Tell(id, d) => {
+            if d.what == "play" || d.what == "stop" || d.what == "hand" { a.sheet = .None }
+            a.tell(mut fx, id, d)
+        },
+        .Drag(id, at, how) => a.drag_there(mut fx, id, at, how),
+        .Cast(id) => {
+            a.sheet = .None
+            a.hand(mut fx, id)
+        },
         .Gather => if a.sociable() && a.together.len() == 0 {
             let p = a.playing[0]
             a.open_room(mut fx, p.info.item.id, p.position)
@@ -434,6 +448,23 @@ fn App.answered(mut a: App, mut fx: Vec<Effect>, want: Want, body: str, asked: i
             a.dirty = a.rooms != now
             a.rooms = now
         },
+        .Dialled => {
+            let .Some(s) = read<circulate.api.Screens>(body) else { return false }
+            a.connected(mut fx, s)
+        },
+        .Heard(id) => {
+            let .Some(s) = read<circulate.api.Screens>(body) else { return false }
+            let before = a.others()
+            a.dirty = false
+            a.heard(mut fx, id, s, asked)
+            a.dirty = a.dirty || before != a.others()
+        },
+        .Said => a.dirty = false,
+        .Told(_) => {
+            let .Some(s) = read<circulate.api.Screens>(body) else { return false }
+            a.know(s, asked)
+        },
+        .Handed(id) => a.handed(mut fx, id),
         .Entered => {
             let .Some(j) = read<circulate.api.Joined>(body) else { return false }
             a.entered(mut fx, j)
@@ -580,6 +611,7 @@ fn App.failed(mut a: App, mut fx: Vec<Effect>, want: Want, status: i64, body: st
         .Me => a.home = .Failed(why),
         .Cues(_) | .Activity | .Rooms | .Nothing => {},
         .Followed(_) | .Acted(_) => a.room_failed(mut fx, want, status),
+        .Dialled | .Heard(_) | .Said => a.wire_failed(want, status),
         .Entered => {
             if a.together.len() > 0 { a.end_room(mut fx) }
             a.say(why, true)
@@ -620,6 +652,7 @@ fn App.tick(mut a: App, mut fx: Vec<Effect>, now: i64) {
     }
     if page is .Home && now / 9_000 != before / 9_000 { a.look_for_rooms(mut fx) }
     a.tend_room(mut fx)
+    a.tend_wire(mut fx)
     // While a library fills, keep showing what arrives.
     let scanning = false
     for l in a.libraries { if l.scanning { scanning = true } }

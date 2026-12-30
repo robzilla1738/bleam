@@ -1,0 +1,33 @@
+namespace circulate.server.screens
+
+priv fn film(id: i64) -> circulate.api.Card { circulate.api.Card { id, kind: "movie", title: "Film $id", library: 1, show: 0, show_title: "", season: 0, episode: 0, last_episode: 0, overview: "", year: 2020, poster: "", wide: "", tint: 0, glow: 0, duration: 100_000, position: 0, watched: false, unwatched: 0 } }
+
+test "every app of someone hears what one of them shows, and nobody else's does" {
+    let all: Vec<Screen> = [open("tv", 1, "TV", 0), open("phone", 1, "Phone", 0), open("bo", 2, "Bo's phone", 0)]
+    let before = all[2].rev
+    all[0].say(circulate.api.ScreenState { item: 7, state: "playing", position: 10_000, speed: 200 }, .Some(film(7)), 1_000)
+    touch(mut all, 1)
+    assert all[2].rev == before && all[1].rev == 2
+    let seen = view(mut all, 1, "phone", 1, 0, 6_000)
+    assert seen.screens.len() == 2 && seen.rev == 2 && seen.orders.len() == 0
+    assert seen.screens[0].position == 20_000 && !seen.screens[0].you && seen.screens[1].you
+    // It doesn't run past the end.
+    assert view(mut all, 1, "phone", 1, 0, 900_000).screens[0].position == 100_000
+}
+
+test "an order reaches its app once" {
+    let all: Vec<Screen> = [open("tv", 1, "TV", 0)]
+    let at = all[0].tell(circulate.api.ScreenOrder { ask: circulate.api.ScreenAsk { what: "hold" }, from: "Phone" })
+    // An answer that got lost is asked for again.
+    assert view(mut all, 1, "tv", 1, 0, 0).orders.len() == 1 && view(mut all, 1, "tv", 1, 0, 0).orders.len() == 1
+    assert view(mut all, 1, "tv", at, 0, 0).orders.len() == 0 && all[0].orders.len() == 0
+}
+
+test "an app that went silent is gone, and the others hear of it" {
+    let all: Vec<Screen> = [open("tv", 1, "TV", 0), open("phone", 1, "Phone", 0)]
+    all[1].heard = 20_000
+    settle(mut all, 20_000)
+    assert all.len() == 1 && all[0].id == "phone" && all[0].rev == 2
+    settle(mut all, 21_000)
+    assert all[0].rev == 2
+}

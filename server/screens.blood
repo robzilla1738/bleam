@@ -1,0 +1,83 @@
+/// Someone's open apps. Each keeps a request with the server, so that it hears at once when another device or an
+/// agent of the same person wants something of it, and so that all of them know what the others show.
+namespace circulate.server.screens
+
+pub struct Screen {
+    pub id: str
+    pub user: i64
+    pub device: str
+    pub shows: circulate.api.Screen
+    /// When it last said what it shows, and when it last asked for news.
+    pub said: i64
+    pub heard: i64
+    /// Goes up with every change its app should hear of.
+    pub rev: i64 = 1
+    /// The last change it had heard of when it said what it shows.
+    pub known: i64 = 0
+    /// What it was told to do, and at which `rev`.
+    pub orders: Vec<(i64, circulate.api.ScreenOrder)> = []
+}
+
+/// How long an app may be silent between two requests before it counts as closed.
+priv const SILENCE: i64 = 12_000
+
+/// An app that just opened, with nothing on.
+pub fn open(id: str, user: i64, device: str, now: i64) -> Screen {
+    Screen { id: id.clone(), user, device: device.clone(), shows: circulate.api.Screen { id: id.clone(), device: device.clone() }, said: now, heard: now }
+}
+
+/// The screen called `id`, if it is `user`'s.
+pub fn of(all: Vec<Screen>, id: str, user: i64) -> Option<u64> { all.find_index({ s => s.id == id && s.user == user }) }
+
+/// Lets every app of `user` know that something changed.
+pub fn touch(mut all: Vec<Screen>, user: i64) { for s in mut all { if s.user == user { s.rev += 1 } } }
+
+/// Forgets apps that were closed.
+pub fn settle(mut all: Vec<Screen>, now: i64) {
+    let gone: Vec<i64> = []
+    for s in all { if now - s.heard > SILENCE { gone.push(s.user) } }
+    if gone.len() == 0 { return }
+    all.retain({ s => now - s.heard <= SILENCE })
+    for u in gone { touch(mut all, u) }
+}
+
+/// Where a film is that was at `s.shows.position` when its app last said so.
+priv fn Screen.place(s: Screen, now: i64) -> i64 {
+    let on = s.shows
+    let at = if on.state == "playing" { on.position + (now - s.said) * on.speed / 100 } else { on.position }
+    let end = match on.item { .Some(c) => c.duration, .None => 0i64 }
+    if end > 0 && at > end { end } else { at }
+}
+
+/// Takes in what an app says it shows. `card` is what it has on.
+pub fn Screen.say(mut s: Screen, d: circulate.api.ScreenState, move card: Option<circulate.api.Card>, now: i64) {
+    s.shows = circulate.api.Screen {
+        id: s.id.clone(), device: s.device.clone(), item: card, state: d.state.clone(), position: d.position, speed: d.speed, volume: d.volume, more: d.more,
+    }
+    s.said = now
+    s.known = d.rev
+}
+
+/// Tells an app to do something, and answers which change that is to it.
+pub fn Screen.tell(mut s: Screen, move o: circulate.api.ScreenOrder) -> i64 {
+    s.rev += 1
+    s.orders.push((s.rev, o))
+    s.rev
+}
+
+/// Everything `user` has open, as the app `me` sees it: what it was told since `rev` too.
+pub fn view(mut all: Vec<Screen>, user: i64, me: str, rev: i64, held: i64, now: i64) -> circulate.api.Screens {
+    let out = circulate.api.Screens { screens: [], held }
+    for s in mut all {
+        if s.user != user { continue }
+        let mine = s.id == me
+        out.screens.push(circulate.api.Screen { you: mine, position: s.place(now), ..s.shows.clone() })
+        if mine {
+            // It says which orders arrived by asking for later ones.
+            s.orders.retain({ o => o.0 > rev })
+            for o in s.orders.clone() { out.orders.push(o.1.clone()) }
+            out.rev = s.rev
+        }
+    }
+    out
+}

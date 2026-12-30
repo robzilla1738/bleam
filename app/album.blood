@@ -254,6 +254,7 @@ priv fn heading_of(mut v: stage.Ui<Msg>, a: App, l: Look, d: circulate.api.Detai
             button(mut v, l, .Quiet, "shuffle", "Shuffle", .PlayMusic(c.id, .Mix))
             if album { square(mut v, l, "playlist", "Add to a playlist", .Open(.Gather(c.clone()))) }
             if album && a.owner() && l.form is .Wide { square(mut v, l, "share", "Share with a link", .Open(.Share(c.id))) }
+            if a.reaches() { square(mut v, l, "screen", "Play on another device", .Open(.PlayOn(c.clone()))) }
             square(mut v, l, "more", "More", .Open(.More(c.id)))
         }
     }

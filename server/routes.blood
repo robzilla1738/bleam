@@ -46,6 +46,8 @@ priv fn route(ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex<ci
 {
     match seg(ask, 0) {
         "api" => api(ask, site, hub)?,
+        "mcp" => agents_door(ask, site, hub)?,
+        ".well-known" | "oauth" => door(ask, site, hub)?,
         "art" => artwork(ask, site)?,
         "play" => playback(ask, site, hub, orders)?,
         "download" => download(ask, site)?,
@@ -74,7 +76,17 @@ priv fn api(ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex<circ
         _ => {},
     }
     let me = circulate.server.auth.caller(ask.token)?
-    let lens = circulate.server.catalog.lens(me.person, site.key)?
+    // An agent has a door of its own, which knows how far its key goes.
+    if me.agent != "" { fail circulate.server.auth.no(403, "This is an agent's key. It works at /mcp.") }
+    signed(ask, me, circulate.server.catalog.lens(me.person, site.key)?, site, hub)?
+}
+
+/// What someone who is signed in can do.
+priv fn signed(ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller, lens: circulate.server.catalog.Lens, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.server.wire.Answer
+    needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random }
+    fails { circulate.server.auth.Refused, sql.Error }
+{
+    let what = "${if ask.method is .Head { "GET" } else { ask.method.name() }} ${seg(ask, 1)}"
     let id = ask.id(2)
     let sub = seg(ask, 3)
     match what {
@@ -86,7 +98,7 @@ priv fn api(ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex<circ
         "POST me" => change_password(ask, me)?,
         "GET devices" => devices(me)?,
         "DELETE devices" => {
-            let _ = sql"DELETE FROM sessions WHERE id = $id AND user = ${me.person.id}".exec()?
+            let _ = sql"DELETE FROM sessions WHERE id = $id AND user = ${me.person.id} AND agent = ''".exec()?
             circulate.server.wire.done()
         },
         "POST link" => approve(ask, me, hub)?,
@@ -123,7 +135,9 @@ priv fn api(ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex<circ
             let r = body<circulate.api.PlayRequest>(ask)?
             circulate.server.wire.json(play(r, lens, me.person, me.device, "", site, hub)?)
         },
+        "GET agents" | "POST agents" | "DELETE agents" => if seg(ask, 2) == "knock" { answer_knock(ask, me, site, hub)? } else { agents(ask, me)? },
         "GET shares" | "POST shares" | "DELETE shares" => shares(ask, me, lens, hub)?,
+        "GET screens" | "POST screens" | "PUT screens" | "DELETE screens" => screens(ask, me, lens, hub)?,
         "GET together" | "POST together" | "DELETE together" => together(ask, me.person, lens, hub)?,
         "GET art" => fail missing(),
         _ => {
