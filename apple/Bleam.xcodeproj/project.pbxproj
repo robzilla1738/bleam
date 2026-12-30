@@ -1,0 +1,312 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+		C7EC68E62CB895571B1ECC39 /* Archivo.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = Archivo.ttf; path = res/Archivo.ttf; sourceTree = "<group>"; };
+		392DF5368F6D1BFFD6CD7F85 /* Archivo-license.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = "Archivo-license.txt"; path = "res/Archivo-license.txt"; sourceTree = "<group>"; };
+		150BCE5B4FAADEC56FB7CAB8 /* main.blood */ = {isa = PBXFileReference; lastKnownFileType = text; path = main.blood; sourceTree = "<group>"; };
+		DC00ADB2E1575FFED690E690 /* host.blood */ = {isa = PBXFileReference; lastKnownFileType = text; path = host.blood; sourceTree = "<group>"; };
+		D06879A17615FB6E3AA41D78 /* draw.blood */ = {isa = PBXFileReference; lastKnownFileType = text; path = draw.blood; sourceTree = "<group>"; };
+		39D06AF0A684212F975972E0 /* text.blood */ = {isa = PBXFileReference; lastKnownFileType = text; path = text.blood; sourceTree = "<group>"; };
+		BC619B2243CDDC0A2ABAB207 /* film.blood */ = {isa = PBXFileReference; lastKnownFileType = text; path = film.blood; sourceTree = "<group>"; };
+		4B6E0484003D997DD8AD3450 /* sys.blood */ = {isa = PBXFileReference; lastKnownFileType = text; path = sys.blood; sourceTree = "<group>"; };
+		46B0B2CC1FA2F450B6ED085E /* package.blood */ = {isa = PBXFileReference; lastKnownFileType = text; path = package.blood; sourceTree = "<group>"; };
+		AF7955FB4DF1C5C90BC33DC7 /* ios Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = "Assets (ios)"; path = res/ios/Assets.xcassets; sourceTree = "<group>"; };
+		0E3AEAF599510ABA089EF972 /* iphone.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = iphone.plist; path = res/iphone.plist; sourceTree = "<group>"; };
+		2B0C553658CFFE3523049CD5 /* Bleam.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Bleam.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		35A112CF37C5A627977471D6 /* Bleam assets in Resources */ = {isa = PBXBuildFile; fileRef = AF7955FB4DF1C5C90BC33DC7 /* ios Assets.xcassets */; };
+		07EBCCC45A3F913C72F226D3 /* Bleam font in Resources */ = {isa = PBXBuildFile; fileRef = C7EC68E62CB895571B1ECC39 /* Archivo.ttf */; };
+		FBD777E302B6863BAADFE2E0 /* Bleam license in Resources */ = {isa = PBXBuildFile; fileRef = 392DF5368F6D1BFFD6CD7F85 /* Archivo-license.txt */; };
+		1EFA03177B13BD26A005B78F /* Bleam Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				35A112CF37C5A627977471D6 /* Bleam assets in Resources */,
+				07EBCCC45A3F913C72F226D3 /* Bleam font in Resources */,
+				FBD777E302B6863BAADFE2E0 /* Bleam license in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9328BBB3F66F24286497FFB8 /* Bleam Build the Blood code */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Build the Blood code";
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "exec \"$SRCROOT/../scripts/apple.sh\" --xcode\n";
+		};
+		A5C6028A7FEF0DB1EBAA9B62 /* Bleam Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = res/iphone.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.4;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.bleam.client;
+				PRODUCT_NAME = Bleam;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		3E6C118846E87BA116593254 /* Bleam Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = res/iphone.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.4;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.bleam.client;
+				PRODUCT_NAME = Bleam;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		35B0386A897F89ECAF3D798D /* Bleam configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A5C6028A7FEF0DB1EBAA9B62 /* Bleam Debug */,
+				3E6C118846E87BA116593254 /* Bleam Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		EC2BA8A8F5865666A30137BC /* Bleam */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 35B0386A897F89ECAF3D798D /* Bleam configurations */;
+			buildPhases = (
+				9328BBB3F66F24286497FFB8 /* Bleam Build the Blood code */,
+				1EFA03177B13BD26A005B78F /* Bleam Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "Bleam";
+			productName = Bleam;
+			productReference = 2B0C553658CFFE3523049CD5 /* Bleam.app */;
+			productType = "com.apple.product-type.application";
+		};
+		126D4C4433C4FFA900B7207A /* tv Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = "Assets (tv)"; path = res/tv/Assets.xcassets; sourceTree = "<group>"; };
+		F2D0EBEDC3A2DAF080EC981B /* tv.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = tv.plist; path = res/tv.plist; sourceTree = "<group>"; };
+		171FBDB43A5BDE1E5DDF1E85 /* Bleam TV.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Bleam.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B1A18A583A9A257DA776BA4E /* Bleam TV assets in Resources */ = {isa = PBXBuildFile; fileRef = 126D4C4433C4FFA900B7207A /* tv Assets.xcassets */; };
+		D0CA5E78CE7616F1C300FE14 /* Bleam TV font in Resources */ = {isa = PBXBuildFile; fileRef = C7EC68E62CB895571B1ECC39 /* Archivo.ttf */; };
+		8AA7360871629CFD66CC82AE /* Bleam TV license in Resources */ = {isa = PBXBuildFile; fileRef = 392DF5368F6D1BFFD6CD7F85 /* Archivo-license.txt */; };
+		1EAF2CBC63A18C6E51ED4F98 /* Bleam TV Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B1A18A583A9A257DA776BA4E /* Bleam TV assets in Resources */,
+				D0CA5E78CE7616F1C300FE14 /* Bleam TV font in Resources */,
+				8AA7360871629CFD66CC82AE /* Bleam TV license in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AC722145FF5E4BB2FEF25ED6 /* Bleam TV Build the Blood code */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Build the Blood code";
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "exec \"$SRCROOT/../scripts/apple.sh\" --xcode\n";
+		};
+		97A19120759F6B1CFF94B7A6 /* Bleam TV Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				ASSETCATALOG_COMPILER_APPICON_NAME = Icon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = res/tv.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.bleam.client;
+				PRODUCT_NAME = Bleam;
+				SDKROOT = appletvos;
+				SUPPORTED_PLATFORMS = "appletvos appletvsimulator";
+				TARGETED_DEVICE_FAMILY = 3;
+				TVOS_DEPLOYMENT_TARGET = 17.4;
+			};
+			name = Debug;
+		};
+		AF1680F66999A9D4CFF0ACBC /* Bleam TV Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				ASSETCATALOG_COMPILER_APPICON_NAME = Icon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = res/tv.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.bleam.client;
+				PRODUCT_NAME = Bleam;
+				SDKROOT = appletvos;
+				SUPPORTED_PLATFORMS = "appletvos appletvsimulator";
+				TARGETED_DEVICE_FAMILY = 3;
+				TVOS_DEPLOYMENT_TARGET = 17.4;
+			};
+			name = Release;
+		};
+		8D973568075405F93DA39F2C /* Bleam TV configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				97A19120759F6B1CFF94B7A6 /* Bleam TV Debug */,
+				AF1680F66999A9D4CFF0ACBC /* Bleam TV Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		83B1103940D2403C4FDF5C4D /* Bleam TV */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 8D973568075405F93DA39F2C /* Bleam TV configurations */;
+			buildPhases = (
+				AC722145FF5E4BB2FEF25ED6 /* Bleam TV Build the Blood code */,
+				1EAF2CBC63A18C6E51ED4F98 /* Bleam TV Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "Bleam TV";
+			productName = Bleam;
+			productReference = 171FBDB43A5BDE1E5DDF1E85 /* Bleam TV.app */;
+			productType = "com.apple.product-type.application";
+		};
+		FE0A091FDBFB3E9C31B7A1BD /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				2B0C553658CFFE3523049CD5 /* Bleam.app */,
+				171FBDB43A5BDE1E5DDF1E85 /* Bleam TV.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		9A11CC654FC4B957B82F66B3 /* Resources group */ = {
+			isa = PBXGroup;
+			children = (
+				C7EC68E62CB895571B1ECC39 /* Archivo.ttf */,
+				392DF5368F6D1BFFD6CD7F85 /* Archivo-license.txt */,
+				AF7955FB4DF1C5C90BC33DC7 /* ios Assets.xcassets */,
+				0E3AEAF599510ABA089EF972 /* iphone.plist */,
+				126D4C4433C4FFA900B7207A /* tv Assets.xcassets */,
+				F2D0EBEDC3A2DAF080EC981B /* tv.plist */,
+			);
+			name = Resources;
+			sourceTree = "<group>";
+		};
+		179F2225059AAC9EC2BB31FD /* Main group */ = {
+			isa = PBXGroup;
+			children = (
+				150BCE5B4FAADEC56FB7CAB8 /* main.blood */,
+				DC00ADB2E1575FFED690E690 /* host.blood */,
+				D06879A17615FB6E3AA41D78 /* draw.blood */,
+				39D06AF0A684212F975972E0 /* text.blood */,
+				BC619B2243CDDC0A2ABAB207 /* film.blood */,
+				4B6E0484003D997DD8AD3450 /* sys.blood */,
+				46B0B2CC1FA2F450B6ED085E /* package.blood */,
+				9A11CC654FC4B957B82F66B3 /* Resources group */,
+				FE0A091FDBFB3E9C31B7A1BD /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		40609A412964FFB79DAE9C3A /* Project Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		24B7DFA423B1C8A2130AE03E /* Project Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				SWIFT_VERSION = 5.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		EA4CB304C2116E38EA8A7F98 /* Project configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				40609A412964FFB79DAE9C3A /* Project Debug */,
+				24B7DFA423B1C8A2130AE03E /* Project Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A2C37EF125A7E9061C28E18E /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = EA4CB304C2116E38EA8A7F98 /* Project configurations */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 179F2225059AAC9EC2BB31FD /* Main group */;
+			productRefGroup = FE0A091FDBFB3E9C31B7A1BD /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				EC2BA8A8F5865666A30137BC /* Bleam */,
+				83B1103940D2403C4FDF5C4D /* Bleam TV */,
+			);
+		};
+	};
+	rootObject = A2C37EF125A7E9061C28E18E /* Project object */;
+}

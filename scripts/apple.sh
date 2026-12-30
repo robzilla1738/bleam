@@ -1,37 +1,53 @@
 #!/bin/sh
 # Builds the iPhone, iPad and Apple TV app on a Mac with Xcode.
 #   scripts/apple.sh ios-sim|tvos-sim     an app for the simulator, in build/apple/<target>/Bleam.app
-#   scripts/apple.sh ios|tvos             the same for a device, not signed (Xcode signs: open apple/Bleam.xcodeproj)
+#   scripts/apple.sh ios|tvos             the same for a device, not signed
 #   ... --dev                             quick to build and slower to run
-#   ... --lib                             only the Blood library, which is what the Xcode project asks for
+# To run it on your own iPhone or Apple TV, open apple/Bleam.xcodeproj and choose your team. Xcode then calls
+# this script with --xcode for the program itself, and does the resources and the signing.
 set -eu
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.blood/bin:$PATH"
-dev=""; lib=""; target=""
+dev=""; xcode=""; target=""
 for a in "$@"; do case "$a" in
-    --dev) dev="--dev" ;; --lib) lib=1 ;; ios|tvos|ios-sim|tvos-sim) target="$a" ;;
-    *) echo "usage: scripts/apple.sh ios|tvos|ios-sim|tvos-sim [--dev] [--lib]" >&2; exit 2 ;;
+    --dev) dev="--dev" ;; --xcode) xcode=1 ;; ios|tvos|ios-sim|tvos-sim) target="$a" ;;
+    *) echo "usage: scripts/apple.sh ios|tvos|ios-sim|tvos-sim [--dev]" >&2; exit 2 ;;
 esac; done
+if [ -n "$xcode" ]; then
+    [ "${CONFIGURATION:-Debug}" = Release ] || dev="--dev"
+    case "$PLATFORM_NAME" in iphoneos) target=ios ;; iphonesimulator) target=ios-sim ;; appletvos) target=tvos ;; appletvsimulator) target=tvos-sim ;; esac
+    command -v blood > /dev/null || { echo "error: Blood isn't installed. See https://blood-lang.org" >&2; exit 1; }
+fi
 case "$target" in
-    ios) sdk=iphoneos; triple=arm64-apple-ios17.4; device=iphone; platform=iphoneos ;;
-    ios-sim) sdk=iphonesimulator; triple=arm64-apple-ios17.4-simulator; device=iphone; platform=iphonesimulator ;;
-    tvos) sdk=appletvos; triple=arm64-apple-tvos17.4; device=tv; platform=appletvos ;;
-    tvos-sim) sdk=appletvsimulator; triple=arm64-apple-tvos17.4-simulator; device=tv; platform=appletvsimulator ;;
+    ios) platform=iphoneos; name=iPhoneOS; triple=arm64-apple-ios17.4; res=ios; plist=iphone ;;
+    ios-sim) platform=iphonesimulator; name=iPhoneSimulator; triple=arm64-apple-ios17.4-simulator; res=ios; plist=iphone ;;
+    tvos) platform=appletvos; name=AppleTVOS; triple=arm64-apple-tvos17.4; res=tv; plist=tv ;;
+    tvos-sim) platform=appletvsimulator; name=AppleTVSimulator; triple=arm64-apple-tvos17.4-simulator; res=tv; plist=tv ;;
     *) echo "scripts/apple.sh: say which target: ios, tvos, ios-sim or tvos-sim" >&2; exit 2 ;;
 esac
 out="build/apple/$target"
 mkdir -p "$out"
 blood build bleam.apple $dev --target "$target-arm64" --emit staticlib -o "$out/libbleam.a"
-[ -z "$lib" ] || exit 0
+
+# The program starts in Blood: `bleam_main` takes the place of C's `main`.
+link() {
+    mkdir -p "$(dirname "$1")"
+    xcrun -sdk "$platform" clang -target "$triple" -o "$1" "$out/libbleam.a" -Wl,-e,_bleam_main -Wl,-dead_strip \
+        -framework UIKit -framework Foundation -framework QuartzCore -framework CoreGraphics -framework AVFoundation -framework AVKit \
+        -framework CoreMedia -framework CoreText -framework Security -framework MediaPlayer -lobjc
+}
+if [ -n "$xcode" ]; then
+    link "$TARGET_BUILD_DIR/$EXECUTABLE_PATH"
+    exit 0
+fi
 
 app="$out/Bleam.app"
 rm -rf "$app"
-mkdir -p "$app"
-# The program starts in Blood: `bleam_main` takes the place of C's `main`.
-xcrun -sdk "$sdk" clang -target "$triple" -o "$app/Bleam" "$out/libbleam.a" -Wl,-e,_bleam_main -Wl,-dead_strip \
-    -framework UIKit -framework Foundation -framework QuartzCore -framework CoreGraphics -framework AVFoundation -framework AVKit \
-    -framework CoreMedia -framework CoreText -framework Security -framework MediaPlayer -lobjc
-sed -e "s/\$(PRODUCT_BUNDLE_IDENTIFIER)/app.bleam.client/" -e "s/\$(EXECUTABLE_NAME)/Bleam/" "apple/res/$device.plist" > "$app/Info.plist"
+link "$app/Bleam"
+sed -e "s/\$(PRODUCT_BUNDLE_IDENTIFIER)/app.bleam.client/" -e "s/\$(EXECUTABLE_NAME)/Bleam/" "apple/res/$plist.plist" > "$app/Info.plist"
 cp apple/res/Archivo.ttf apple/res/Archivo-license.txt "$app/"
-/usr/libexec/PlistBuddy -c "Add :MinimumOSVersion string 17.4" -c "Add :CFBundleSupportedPlatforms array" -c "Add :CFBundleSupportedPlatforms:0 string $(case $platform in iphoneos) echo iPhoneOS ;; iphonesimulator) echo iPhoneSimulator ;; appletvos) echo AppleTVOS ;; *) echo AppleTVSimulator ;; esac)" "$app/Info.plist"
+if [ "$res" = tv ]; then icon="--app-icon Icon --target-device tv"; else icon="--app-icon AppIcon --target-device iphone --target-device ipad"; fi
+xcrun actool "apple/res/$res/Assets.xcassets" --compile "$app" --platform "$platform" --minimum-deployment-target 17.4 $icon \
+    --output-partial-info-plist "$PWD/$out/icons.plist" --errors --warnings --output-format human-readable-text
+/usr/libexec/PlistBuddy -c "Merge $out/icons.plist" -c "Add :MinimumOSVersion string 17.4" -c "Add :CFBundleSupportedPlatforms array" -c "Add :CFBundleSupportedPlatforms:0 string $name" "$app/Info.plist"
 echo "ok: $app"
