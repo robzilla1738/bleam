@@ -15,7 +15,7 @@ layer PageText: stage.Measure needs { Page } {
     fn text(text: str, t: stage.Type, limit: f32) -> (f32, f32) {
         // One line is as wide as it wants; it's cut to `limit` when shown.
         let wide = if t.lines == 1 || limit >= stage.ENDLESS { 0.0 } else { limit.to_f64() }
-        let packed = Page.measure(std.bytes.of_str("${type_css(t)}\u{1f}$text"), wide).to_u64()
+        let packed = Page.measure(std.bytes.of_str("${bleam.page.type_css(t)}\u{1f}$text"), wide).to_u64()
         let w = (packed >> 26).to_f32() / 8.0
         let h = (packed & 0x3ff_ffff).to_f32() / 8.0
         let most = t.size * t.leading * t.lines.to_f32()
@@ -28,7 +28,7 @@ struct State {
     screen: stage.Screen<bleam.app.Msg>
     /// Commands gathered since the last time they were sent.
     out: str
-    reel: Option<Reel>
+    reel: Option<bleam.page.Reel>
     /// What is loading or playing: its address, and a number that tells late answers apart.
     url: str
     mime: str
@@ -112,13 +112,13 @@ fn State.playlist(mut s: State, id: u32, status: i64, body: str) -> bool {
         return s.step(.Video(.Failed(if status == 0 { "The connection to the server was lost." } else { "The server couldn't start this title." })))
     }
     if id % 2 == 0 {
-        let c = codecs(body)
+        let c = bleam.page.codecs(body)
         s.mime = "video/mp4; codecs=\"$c\""
         s.tell("fetch", ["${id + 1}", "GET", "${s.url[0..(s.url.rfind("/") ?? 0) + 1]}video.m3u8", "", ""])
         return false
     }
-    let r = reel(s.url, body, s.start)
-    s.tell("open", ["${s.generation}", s.mime.clone(), "${r.starts[r.starts.len() - 1]}", "$EARLY"])
+    let r = bleam.page.reel(s.url, body, s.start)
+    s.tell("open", ["${s.generation}", s.mime.clone(), "${r.starts[r.starts.len() - 1]}", "${bleam.page.EARLY}"])
     s.reel = .Some(r)
     false
 }
@@ -181,12 +181,12 @@ fn State.draw(mut s: State) needs { Page } {
                 let i = at.to_u64()
                 let n = s.screen.nodes[i]
                 let kind = match n.kind { .Box => "b", .Text => "t", .Image => "p", .Icon => "i", .Field => "f", .Video => "v" }
-                let text = if n.kind is .Icon { icon(n.text) } else { n.text.clone() }
+                let text = if n.kind is .Icon { bleam.page.icon(n.text) } else { n.text.clone() }
                 let hint = if n.kind is .Field { n.name.clone() } else { n.hint.clone() }
                 let extra = if n.kind is .Field { "${entry_name(n.entry)}\u{1d}${n.hint}" } else { "" }
-                s.out.push("A\u{1f}$id\u{1f}$parent\u{1f}$kind\u{1f}${classes(n)}\u{1f}${frame_css(n)}${look_css(n)}\u{1f}${clean(text)}\u{1f}${clean(hint)}\u{1f}${if n.on { "1" } else { "0" }}\u{1f}$extra\u{1e}")
+                s.out.push("A\u{1f}$id\u{1f}$parent\u{1f}$kind\u{1f}${bleam.page.classes(n)}\u{1f}${bleam.page.frame_css(n)}${bleam.page.look_css(n)}\u{1f}${clean(text)}\u{1f}${clean(hint)}\u{1f}${if n.on { "1" } else { "0" }}\u{1f}$extra\u{1e}")
                 if n.flow is .ScrollX | .ScrollY {
-                    s.out.push("E\u{1f}$id\u{1f}${num(n.content_w)}\u{1f}${num(n.content_h)}\u{1e}")
+                    s.out.push("E\u{1f}$id\u{1f}${bleam.page.num(n.content_w)}\u{1f}${bleam.page.num(n.content_h)}\u{1e}")
                     restore.push(id)
                 }
                 if n.focus && (n.kind is .Field || s.app.env.device is .Tv || s.app.page() is .Player) { focus = id }
@@ -194,16 +194,16 @@ fn State.draw(mut s: State) needs { Page } {
             .Frame { id, at } => {
                 let n = s.screen.nodes[at.to_u64()]
                 // Light is sized by its box, so it is drawn again with it.
-                if n.style.fill is .Glow { .. } { s.paint(id, at) } else { s.out.push("F\u{1f}$id\u{1f}${frame_css(n)}\u{1e}") }
+                if n.style.fill is .Glow { .. } { s.paint(id, at) } else { s.out.push("F\u{1f}$id\u{1f}${bleam.page.frame_css(n)}\u{1e}") }
             },
             .Paint { id, at } => s.paint(id, at),
             .Content { id, at } => {
                 let n = s.screen.nodes[at.to_u64()]
-                s.tell("T", ["$id", if n.kind is .Icon { icon(n.text) } else { n.text.clone() }, if n.kind is .Field { n.name.clone() } else { n.hint.clone() }])
+                s.tell("T", ["$id", if n.kind is .Icon { bleam.page.icon(n.text) } else { n.text.clone() }, if n.kind is .Field { n.name.clone() } else { n.hint.clone() }])
             },
             .Extent { id, at } => {
                 let n = s.screen.nodes[at.to_u64()]
-                s.tell("E", ["$id", num(n.content_w), num(n.content_h)])
+                s.tell("E", ["$id", bleam.page.num(n.content_w), bleam.page.num(n.content_h)])
             },
             .Order { id, at } => {
                 let ids: Vec<str> = ["$id"]
@@ -219,7 +219,7 @@ fn State.draw(mut s: State) needs { Page } {
     }
     for id in restore { if s.screen.find(id) is .Some(i) {
         let at = s.screen.offset(s.screen.nodes[i].key)
-        if at.0 != 0.0 || at.1 != 0.0 { s.tell("scroll", ["$id", num(at.0), num(at.1), "0"]) }
+        if at.0 != 0.0 || at.1 != 0.0 { s.tell("scroll", ["$id", bleam.page.num(at.0), bleam.page.num(at.1), "0"]) }
     } }
     if focus != 0 { s.tell("focus", ["$focus"]) }
     let title = s.app.name_of_page()
@@ -239,7 +239,7 @@ fn entry_name(e: stage.Entry) -> str { match e { .Text => "text", .Secret => "se
 
 fn State.paint(mut s: State, id: u32, at: u32) {
     let n = s.screen.nodes[at.to_u64()]
-    s.tell("P", ["$id", classes(n), "${frame_css(n)}${look_css(n)}", if n.on { "1" } else { "0" }])
+    s.tell("P", ["$id", bleam.page.classes(n), "${bleam.page.frame_css(n)}${bleam.page.look_css(n)}", if n.on { "1" } else { "0" }])
 }
 
 // The way in --------------------------------------------------------------------------------------

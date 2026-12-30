@@ -2,7 +2,7 @@
 ///
 /// The browser is only handed bytes. What to fetch and when is decided here, from where the picture is
 /// and what has already arrived.
-namespace bleam.web
+namespace bleam.page
 
 /// How far ahead of the picture to fetch, in milliseconds, and how much to keep behind it.
 priv const AHEAD: i64 = 40_000

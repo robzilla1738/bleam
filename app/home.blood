@@ -180,7 +180,7 @@ pub fn library(mut v: stage.Ui<Msg>, a: App, l: Look, id: i64) {
     v.scroll("/library/$id", stage.Style { w: .Full, h: .Full }, .Some(Msg.More(id))) { mut v =>
         let many = if g.total < 0 { "" } else { match kind { "movies" => count(g.total, "film", "films"), "shows" => count(g.total, "show", "shows"), _ => count(g.total, "video", "videos") } }
         page_title(mut v, l, name, many)
-        v.shelf("filters-$id", stage.Style { pad: stage.edges(0.0, l.gutter, 0.0, l.gutter), gap: 8.0 * l.k, align: .Center }) { mut v =>
+        v.shelf("filters-$id", stage.Style { pad: stage.sides(l.gutter, l.halo()), gap: 8.0 * l.k, align: .Center }) { mut v =>
             for s in ["title", "added", "year", "score"] { choice(mut v, l, sort_name(s), g.sort == s, .SetSort(id, s.clone())) }
             v.stack(stage.Style { w: .Px(1.0), h: .Px(22.0 * l.k), fill: .Flat(l.hair) }) { mut v => }
             choice(mut v, l, "Not watched", g.unwatched, .SetUnwatched(id, !g.unwatched))

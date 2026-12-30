@@ -1,5 +1,5 @@
 /// The icons, drawn for Bleam on a 24 by 24 grid with lines 1.9 wide.
-namespace bleam.web
+namespace bleam.page
 
 /// An icon's path. The first letter says how it is drawn: `f` fills it, `s` traces it.
 pub fn icon(name: str) -> str {

@@ -87,3 +87,6 @@ pub fn centered(t: stage.Type) -> stage.Type { stage.Type { align: .Center, ..t 
 
 /// Dark letters for a bright button.
 pub fn Look.on_tint(l: Look) -> stage.Color { stage.mix(stage.hex(0x050607), l.glow, 0.25) }
+
+/// Room above and below a row of small buttons for the ring a TV draws around the one with focus.
+pub fn Look.halo(l: Look) -> f32 { if l.form is .Tv { 11.0 } else { 0.0 } }

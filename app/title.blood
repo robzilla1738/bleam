@@ -100,7 +100,7 @@ priv fn episodes(mut v: stage.Ui<Msg>, a: App, l: Look, d: bleam.api.Detail, tok
     let phone = l.form is .Phone
     v.col(stage.Style { gap: 16.0 * l.k }) { mut v =>
         if d.seasons.len() > 1 && token == "" {
-            v.shelf("seasons", stage.Style { pad: stage.sides(l.gutter, 0.0), gap: 8.0 * l.k, align: .Center }) { mut v =>
+            v.shelf("seasons", stage.Style { pad: stage.sides(l.gutter, l.halo()), gap: 8.0 * l.k, align: .Center }) { mut v =>
                 for s in d.seasons {
                     let on = s.id == c.id || (c.kind == "show" && d.episodes.len() > 0 && d.episodes[0].season == s.season)
                     choice(mut v, l, s.title, on, .Season(s.id))
@@ -110,7 +110,7 @@ priv fn episodes(mut v: stage.Ui<Msg>, a: App, l: Look, d: bleam.api.Detail, tok
             v.row(stage.Style { pad: stage.sides(l.gutter, 0.0) }) { mut v => v.text("Episodes", l.heading()) }
         }
         if l.form is .Tv {
-            v.shelf("episodes", stage.Style { pad: stage.sides(l.gutter, 6.0), gap: l.gap, align: .Start }) { mut v => for e in d.episodes { wide_tile(mut v, a, l, e, l.wide, true) } }
+            v.shelf("episodes", stage.Style { pad: stage.sides(l.gutter, 20.0), gap: l.gap, align: .Start }) { mut v => for e in d.episodes { wide_tile(mut v, a, l, bleam.api.Card { show_title: "", ..e.clone() }, l.wide, true) } }
             return
         }
         v.col(stage.Style { pad: stage.sides(l.gutter - 12.0, 0.0), gap: 4.0 }) { mut v =>

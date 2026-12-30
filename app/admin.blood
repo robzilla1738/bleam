@@ -8,7 +8,7 @@ fn tab_key(t: Tab) -> str { path_of(.Server(t)) }
 pub fn server(mut v: stage.Ui<Msg>, a: App, l: Look, tab: Tab) {
     v.scroll(tab_key(tab), stage.Style { w: .Full, h: .Full }, .None) { mut v =>
         page_title(mut v, l, match a.info { .Some(i) => i.name.clone(), .None => "Server" }, "")
-        v.shelf("tabs", stage.Style { pad: stage.sides(l.gutter, 0.0), gap: 8.0 * l.k, align: .Center }) { mut v =>
+        v.shelf("tabs", stage.Style { pad: stage.sides(l.gutter, l.halo()), gap: 8.0 * l.k, align: .Center }) { mut v =>
             for t in [Tab.Activity, Tab.Libraries, Tab.People, Tab.Sharing, Tab.Settings] { choice(mut v, l, tab_name(t), t == tab, .Go(.Server(t))) }
         }
         v.gap(34.0 * l.k)

@@ -5,6 +5,19 @@ const TAP = 1, TYPE = 2, SUBMIT = 3, SLIDE = 4, SCROLL = 5, KEY = 6, REPLY = 7, 
 const $ = (tag, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; return e }
 const root = document.getElementById('stage'), rule = $('div'), video = $('video')
 const tv = new URLSearchParams(location.search).has('tv')
+// Brings the focused thing on a TV to the middle of each list it's in. Near the top of a page it
+// shows the top instead, so a title keeps its picture.
+const follow = e => {
+  for (let s = e.parentElement; s && s !== root; s = s.parentElement) {
+    const sx = s.classList.contains('sx'), sy = s.classList.contains('sy')
+    if (!sx && !sy) continue
+    const a = e.getBoundingClientRect(), b = s.getBoundingClientRect(), k = b.width / s.offsetWidth || 1
+    const left = (a.left - b.left) / k + s.scrollLeft, top = (a.top - b.top) / k + s.scrollTop
+    const middle = (at, size, room) => at + size < room * 0.85 ? 0 : at + size / 2 - room / 2
+    s.scrollTo({ left: sx ? middle(left, a.width / k, s.clientWidth) : 0, top: sy ? middle(top, a.height / k, s.clientHeight) : 0, behavior: calm.matches ? 'instant' : 'smooth' })
+  }
+}
+
 // A browser may refuse to start sound before a click: show that it's waiting for one.
 const roll = () => video.play().catch(e => { if (e.name === 'NotAllowedError') tell(STATE, 0, 0, 0, 'paused') })
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
@@ -113,7 +126,7 @@ const run = {
   focus([id]) {
     const e = els.get(+id)
     e?.focus({ preventScroll: tv })
-    if (tv) e?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' })
+    if (tv && e) follow(e)
   },
   title([t]) { document.title = t },
   cursor([on]) { root.classList.toggle('still', on === '0') },
