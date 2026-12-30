@@ -1,5 +1,6 @@
-/// Archivo in every width and weight from its one variable file, and how large text is when set in it.
-namespace bleam.apple
+/// Archivo in every width and weight from its one variable file, OpenMono in two, and how large text is when set
+/// in either.
+namespace circulate.apple
 
 /// What was made before: fonts by style, and sizes by style and text.
 struct Shelf {
@@ -7,7 +8,7 @@ struct Shelf {
     sizes: std.Map<str, (f32, f32)>
 }
 
-fn font_key(t: stage.Type) -> str { "${t.size}/${t.weight}/${t.stretch}${if t.tabular { "t" } else { "" }}" }
+fn font_key(t: stage.Type) -> str { "${t.size}/${t.weight}/${t.stretch}${if t.face is .Mono { "m" } else if t.tabular { "t" } else { "" }}" }
 
 fn Shelf.font(mut s: Shelf, t: stage.Type) -> Obj needs { Ui } {
     let key = font_key(t)
@@ -22,6 +23,10 @@ priv const WGHT: i64 = 0x7767_6874
 priv const WDTH: i64 = 0x7764_7468
 
 fn font(t: stage.Type) -> Obj needs { Ui } {
+    if t.face is .Mono {
+        let d = dict([("NSFontNameAttribute", ns(if t.weight < 600 { "OpenMonoKinky-Regular" } else { "OpenMono-Bold" }))])
+        return Ui.font(Ui.font_cls(), Ui.font_descriptor(Ui.font_descriptor_cls(), d), t.size.to_f64())
+    }
     let scales = Ui.dict(Ui.dict_cls())
     Ui.put(scales, whole(t.weight.to_i64()), whole(WGHT))
     Ui.put(scales, whole(t.stretch.to_i64()), whole(WDTH))
@@ -45,13 +50,14 @@ fn styled(words: str, t: stage.Type, f: Obj, showing: bool) -> Obj needs { Ui } 
         if showing { Ui.put(looks, number((tall - Ui.line_height(f)) / 2.0), ns("NSBaselineOffset")) }
     }
     Ui.set_break(p, if showing && t.lines > 0 { 4 } else { 0 })
-    Ui.autorelease(Ui.init_styled(Ui.alloc(Ui.styled_cls()), ns(words), looks))
+    let said = if t.caps { Ui.upper(ns(words)) } else { ns(words) }
+    Ui.autorelease(Ui.init_styled(Ui.alloc(Ui.styled_cls()), said, looks))
 }
 
 /// The size of `words` in style `t` with lines up to `limit` wide.
 fn Shelf.size(mut s: Shelf, words: str, t: stage.Type, limit: f32) -> (f32, f32) needs { Ui } {
     let one = t.lines == 1 || limit >= stage.ENDLESS
-    let key = "${font_key(t)}/${t.track}/${t.leading}/${t.lines}/${if one { 0.0f32 } else { limit }}/$words"
+    let key = "${font_key(t)}${if t.caps { "c" } else { "" }}/${t.track}/${t.leading}/${t.lines}/${if one { 0.0f32 } else { limit }}/$words"
     if s.sizes.lookup(key) is .Some(known) { return if known.0 > limit { (limit, known.1) } else { known } }
     let f = s.font(t)
     let tall = t.size * t.leading

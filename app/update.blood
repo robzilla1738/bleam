@@ -1,5 +1,5 @@
 /// What each message does.
-namespace bleam.app
+namespace circulate.app
 
 priv const SECOND: i64 = 1_000
 
@@ -10,9 +10,9 @@ priv const LINGER: i64 = 3_200
 pub fn start(env: Env, saved: Saved) -> (App, Vec<Effect>) {
     let a = App {
         env: env.clone(), saved: saved.clone(), info: .None, nearby: [], browsing: false, me: .None, pages: [.Start], forms: Forms {}, sheet: .None, toast: .None,
-        playing: [], queue: [], turn: 0, straight: [], loops: .Off, ahead: .None, words: .Waiting, side: .Cover, opening: .None, scrolled: false, home: .Waiting, hero: 0, hero_since: env.now, libraries: [], grids: [], titles: [],
+        playing: [], together: [], rooms: .Waiting, queue: [], turn: 0, straight: [], loops: .Off, ahead: .None, words: .Waiting, side: .Cover, opening: .None, scrolled: false, home: .Waiting, hero: 0, hero_since: env.now, libraries: [], grids: [], titles: [],
         title_error: "", results: .Waiting, list: .Waiting, collections: [], opened: [], history: .Waiting, arranging: false, shared: .Waiting, welcome: .Waiting, pair: .None, activity: .None, people: [],
-        invites: [], shares: [], settings: .None, devices: [], folder: .None, requests: [], next_request: 1, dirty: true,
+        invites: [], shares: [], settings: .None, devices: [], folder: .None, requests: [], next_request: 1, ticked: env.now, dirty: true,
     }
     let fx: Vec<Effect> = []
     if env.origin != "" { a.saved.server = env.origin.clone() }
@@ -29,7 +29,7 @@ fn App.drop_page(mut a: App) { if a.pages.len() > 0 { a.pages = a.pages[0..a.pag
 fn App.ask(mut a: App, mut fx: Vec<Effect>, want: Want, method: str, path: str, body: str) {
     let id = a.next_request
     a.next_request += 1
-    a.requests.push(Request { id, want: want.clone(), retry: false })
+    a.requests.push(Request { id, want: want.clone(), sent: a.env.now })
     fx.push(.Send { id, method: method.clone(), url: "${a.saved.server}$path", token: a.saved.token.clone(), body: body.clone() })
 }
 
@@ -38,7 +38,9 @@ fn App.waiting_for(a: App, want: Want) -> bool {
     false
 }
 
-fn App.say(mut a: App, text: str, bad: bool) { a.toast = .Some(Toast { text: text.clone(), bad, until: a.env.now + (if bad { 6 } else { 3 }) * SECOND }) }
+fn App.say(mut a: App, text: str, bad: bool) {
+    a.toast = .Some(Toast { text: text.clone(), bad, icon: if bad { "warning" } else { "check" }, until: a.env.now + (if bad { 6 } else { 3 }) * SECOND })
+}
 
 /// Whether something is playing.
 pub fn App.on(a: App) -> bool { a.playing.len() > 0 }
@@ -102,6 +104,7 @@ fn App.visit(mut a: App, mut fx: Vec<Effect>, p: Page) {
             a.ask(mut fx, .Home, "GET", "/api/home", "")
             a.ask(mut fx, .Libraries, "GET", "/api/libraries", "")
             a.ask(mut fx, .Collections, "GET", "/api/collections", "")
+            a.look_for_rooms(mut fx)
         },
         .Library(id) => a.fill_grid(mut fx, id, true),
         .Collections => a.ask(mut fx, .Collections, "GET", "/api/collections", ""),
@@ -112,6 +115,7 @@ fn App.visit(mut a: App, mut fx: Vec<Effect>, p: Page) {
         .Title(id) => {
             a.title_error = ""
             a.ask(mut fx, .Title(id), "GET", "/api/items/$id", "")
+            a.look_for_rooms(mut fx)
         },
         .List => {
             a.ask(mut fx, .List, "GET", "/api/list", "")
@@ -126,7 +130,7 @@ fn App.visit(mut a: App, mut fx: Vec<Effect>, p: Page) {
             a.welcome = .Waiting
             a.ask(mut fx, .Welcome(code.clone()), "GET", "/api/invite/$code", "")
         },
-        .Pair => a.ask(mut fx, .PairStart, "POST", "/api/link", std.json.encode(bleam.api.LinkDraft { device: a.env.name.clone() })),
+        .Pair => a.ask(mut fx, .PairStart, "POST", "/api/link", std.json.encode(circulate.api.LinkDraft { device: a.env.name.clone() })),
         .Server(t) => match t {
             .Activity => a.ask(mut fx, .Activity, "GET", "/api/activity", ""),
             .Libraries => a.ask(mut fx, .Libraries, "GET", "/api/libraries", ""),
@@ -208,11 +212,13 @@ fn App.enter(mut a: App, mut fx: Vec<Effect>) {
     // A link can also start a title: `/play/12`.
     let film = if a.env.path.starts_with("/play/") { std.num.parse_i64(a.env.path[6..]) ?? 0 } else { 0i64 }
     if film > 0 { to = .Title(film) }
+    let room = room_in(a.env.path)
     a.pages = [to.clone()]
     a.env.path = "/"
     fx.push(.Path { path: path_of(to), push: false })
     a.visit(mut fx, to)
     if to != .Home { a.visit(mut fx, .Home) }
+    if room != "" { a.sheet = .Room(room) }
     if film > 0 { a.request_play(mut fx, film, -1, "", Opening {}) }
 }
 
@@ -243,12 +249,12 @@ fn App.fill_grid(mut a: App, mut fx: Vec<Effect>, id: i64, again: bool) {
     a.ask(mut fx, .Grid(id), "GET", "/api/libraries/$id/items?$q", "")
 }
 
-pub fn App.title(a: App, id: i64) -> Option<bleam.api.Detail> {
+pub fn App.title(a: App, id: i64) -> Option<circulate.api.Detail> {
     for d in a.titles { if d.card.id == id { return .Some(d.clone()) } }
     .None
 }
 
-fn App.store_title(mut a: App, move d: bleam.api.Detail) {
+fn App.store_title(mut a: App, move d: circulate.api.Detail) {
     a.titles.retain({ t => t.card.id != d.card.id })
     if a.titles.len() > 40 { a.titles = a.titles[1..].to_vec() }
     a.titles.push(d)
@@ -264,7 +270,7 @@ fn App.request_play(mut a: App, mut fx: Vec<Effect>, item: i64, audio: i64, shar
 
 fn App.send_play(mut a: App, mut fx: Vec<Effect>, want: Want, item: i64, audio: i64, shared: str, ahead: bool) {
     let instead_of = if a.on() { a.playing[0].info.session.clone() } else { "" }
-    let r = bleam.api.PlayRequest { item, caps: a.env.caps.clone(), quality: a.saved.quality, audio, file: 0, instead_of, ahead }
+    let r = circulate.api.PlayRequest { item, caps: a.env.caps.clone(), quality: a.saved.quality, audio, file: 0, instead_of, ahead }
     a.ask(mut fx, want, "POST", if shared == "" { "/api/play" } else { "/api/shared/$shared/play" }, std.json.encode(r))
 }
 
@@ -291,17 +297,24 @@ fn App.hopes(mut a: App) -> bool {
 }
 
 /// The server said how: start it. A film opens the player.
-fn App.begin(mut a: App, mut fx: Vec<Effect>, info: bleam.api.PlayInfo, shared: str) {
+fn App.begin(mut a: App, mut fx: Vec<Effect>, info: circulate.api.PlayInfo, shared: str) {
     let .Some(o) = a.opening else { return }
     a.queue = o.queue.clone()
     a.turn = o.turn
     a.straight = o.straight.clone()
     let start = if o.start >= 0 { o.start } else { info.start }
+    let still = false
     a.opening = .None
+    if a.together.len() > 0 { if a.together[0].room.item.id == info.item.id {
+        // Loading takes a while, and the room goes on meanwhile.
+        still = !a.together[0].room.running
+        start = a.together[0].place(a.env.now) + (if still { 0 } else { a.together[0].lead })
+    } else { a.part(mut fx) } }
     a.adopt(info, shared, start)
+    a.settle_in()
     let p = a.playing[0]
     fx.push(.Load {
-        url: "${a.saved.server}${info.url}", mime: info.mime.clone(), start, hls: info.mode != "direct" && !a.tuned(), music: a.tuned(),
+        url: "${a.saved.server}${info.url}", mime: info.mime.clone(), start, hls: info.mode != "direct" && !a.tuned(), music: a.tuned(), still,
         volume: if p.muted { 0 } else { a.saved.volume }, speed: p.speed,
     })
     a.introduce(mut fx)
@@ -309,8 +322,8 @@ fn App.begin(mut a: App, mut fx: Vec<Effect>, info: bleam.api.PlayInfo, shared: 
 }
 
 /// Makes `given` what is on, from `start`.
-fn App.adopt(mut a: App, given: bleam.api.PlayInfo, shared: str, start: i64) {
-    let info = bleam.api.PlayInfo { next: a.after(given), ..given.clone() }
+fn App.adopt(mut a: App, given: circulate.api.PlayInfo, shared: str, start: i64) {
+    let info = circulate.api.PlayInfo { next: a.after(given), ..given.clone() }
     let next = Playing { info: info.clone(), position: start, buffered: start, shared: shared.clone(), shown_until: a.env.now + LINGER, reported: a.env.now }
     if a.on() {
         let p = a.playing[0]
@@ -344,7 +357,7 @@ fn App.fetch_cues(mut a: App, mut fx: Vec<Effect>, index: i64) {
 fn App.report(mut a: App, mut fx: Vec<Effect>, state: str) {
     if !a.on() { return }
     let p = a.playing[0]
-    let body = std.json.encode(bleam.api.Progress { session: p.info.session.clone(), item: p.info.item.id, position: p.position, duration: p.info.duration, state: state.clone() })
+    let body = std.json.encode(circulate.api.Progress { session: p.info.session.clone(), item: p.info.item.id, position: p.position, duration: p.info.duration, state: state.clone() })
     a.ask(mut fx, .Report(p.info.session.clone()), "POST", "/api/progress", body)
     if a.on() { a.playing[0].reported = a.env.now }
 }
@@ -354,6 +367,7 @@ fn App.stop(mut a: App, mut fx: Vec<Effect>) {
     if a.playing[0].full { fx.push(.FullScreen(false)) }
     fx.push(.Unload)
     a.playing = []
+    a.part(mut fx)
     a.queue = []
     a.straight = []
     a.ahead = .None
@@ -384,11 +398,20 @@ fn App.play_next(mut a: App, mut fx: Vec<Effect>) {
         a.leave(mut fx)
         return
     }
+    if a.together.len() > 0 {
+        a.next_together(mut fx, next)
+        return
+    }
     let shared = a.playing[0].shared.clone()
     // The next request ends this playback; the report is only for where the viewer got to.
     if shared == "" { a.report(mut fx, "ended") }
-    let turn = if a.turn + 1 < a.queue.len() && !stands_for(a.queue[a.turn], next) && stands_for(a.queue[a.turn + 1], next) { a.turn + 1 } else { a.turn }
-    a.request_play(mut fx, next.id, -1, shared, Opening { queue: a.queue.clone(), turn, start: 0, onward: true })
+    a.request_play(mut fx, next.id, -1, shared, a.leading_to(next, true))
+}
+
+/// How to open `next`, from its beginning, as part of what is on.
+fn App.leading_to(a: App, next: circulate.api.Card, onward: bool) -> Opening {
+    let along = a.turn + 1 < a.queue.len() && !stands_for(a.queue[a.turn], next) && stands_for(a.queue[a.turn + 1], next)
+    Opening { queue: a.queue.clone(), turn: if along { a.turn + 1 } else { a.turn }, start: 0, onward }
 }
 
 /// The part of a title a viewer may want to skip: its intro or recap.
@@ -493,26 +516,26 @@ fn App.submit(mut a: App, mut fx: Vec<Effect>) {
     a.forms.error = ""
     let sheet = a.sheet.clone()
     match sheet {
-        .Share(id) => a.send_form(mut fx, .ShareMade, "POST", "/api/shares", std.json.encode(bleam.api.ShareDraft { item: id, days: f.days, max_views: f.plays })),
-        .Edit(id) => a.send_form(mut fx, .Edited(id), "PUT", "/api/items/$id", std.json.encode(bleam.api.ItemDraft { title: f.title, year: std.num.parse_i64(f.year.trim()) ?? 0, overview: f.overview, rating: .Some(f.rating) })),
+        .Share(id) => a.send_form(mut fx, .ShareMade, "POST", "/api/shares", std.json.encode(circulate.api.ShareDraft { item: id, days: f.days, max_views: f.plays })),
+        .Edit(id) => a.send_form(mut fx, .Edited(id), "PUT", "/api/items/$id", std.json.encode(circulate.api.ItemDraft { title: f.title, year: std.num.parse_i64(f.year.trim()) ?? 0, overview: f.overview, rating: .Some(f.rating) })),
         .Library(id) => {
             let paths = f.paths
             if f.path.trim() != "" { paths.push(f.path.trim()) }
-            let d = std.json.encode(bleam.api.LibraryDraft { name: f.library_name, kind: f.kind, paths })
+            let d = std.json.encode(circulate.api.LibraryDraft { name: f.library_name, kind: f.kind, paths })
             if id > 0 { a.send_form(mut fx, .LibrarySaved, "PUT", "/api/libraries/$id", d) } else { a.send_form(mut fx, .LibrarySaved, "POST", "/api/libraries", d) }
         },
-        .Gather(c) => a.send_form(mut fx, .CollectionMade, "POST", "/api/collections", std.json.encode(bleam.api.CollectionDraft { kind: f.kind, title: f.title, items: [c.id] })),
+        .Gather(c) => a.send_form(mut fx, .CollectionMade, "POST", "/api/collections", std.json.encode(circulate.api.CollectionDraft { kind: f.kind, title: f.title, items: [c.id] })),
         .Collection(id) => {
-            let d = std.json.encode(bleam.api.CollectionDraft { kind: f.kind, title: f.title, overview: f.overview })
+            let d = std.json.encode(circulate.api.CollectionDraft { kind: f.kind, title: f.title, overview: f.overview })
             if id > 0 { a.send_form(mut fx, .CollectionSaved, "PUT", "/api/collections/$id", d) } else { a.send_form(mut fx, .CollectionMade, "POST", "/api/collections", d) }
         },
-        .Invite => a.send_form(mut fx, .InviteMade, "POST", "/api/invites", std.json.encode(bleam.api.InviteDraft {
+        .Invite => a.send_form(mut fx, .InviteMade, "POST", "/api/invites", std.json.encode(circulate.api.InviteDraft {
             note: f.note, libraries: f.picked, days: f.days, max_age: f.max_age, unrated: f.unrated,
         })),
-        .Access(id) => a.send_form(mut fx, .PersonSaved, "PUT", "/api/people/$id", std.json.encode(bleam.api.AccessDraft {
+        .Access(id) => a.send_form(mut fx, .PersonSaved, "PUT", "/api/people/$id", std.json.encode(circulate.api.AccessDraft {
             libraries: f.picked, can_download: f.download, max_age: f.max_age, unrated: f.unrated,
         })),
-        .Reset(id) => a.send_form(mut fx, .PasswordReset, "POST", "/api/people/$id", std.json.encode(bleam.api.PasswordChange { current: "", password: f.new_password })),
+        .Reset(id) => a.send_form(mut fx, .PasswordReset, "POST", "/api/people/$id", std.json.encode(circulate.api.PasswordChange { current: "", password: f.new_password })),
         _ => {
             let page = a.page()
             match page {
@@ -528,18 +551,18 @@ fn App.submit(mut a: App, mut fx: Vec<Effect>) {
                         a.send_form(mut fx, .Info, "GET", "/api/info", "")
                     }
                 },
-                .Setup => a.send_form(mut fx, .SignedIn, "POST", "/api/setup", std.json.encode(bleam.api.Setup { server_name: f.server_name, name: f.name, password: f.password, device })),
-                .SignIn => a.send_form(mut fx, .SignedIn, "POST", "/api/sign-in", std.json.encode(bleam.api.Credentials { name: f.name, password: f.password, device })),
+                .Setup => a.send_form(mut fx, .SignedIn, "POST", "/api/setup", std.json.encode(circulate.api.Setup { server_name: f.server_name, name: f.name, password: f.password, device })),
+                .SignIn => a.send_form(mut fx, .SignedIn, "POST", "/api/sign-in", std.json.encode(circulate.api.Credentials { name: f.name, password: f.password, device })),
                 .Join(code) => if a.welcome is .Ready(_) {
-                    a.send_form(mut fx, .SignedIn, "POST", "/api/join", std.json.encode(bleam.api.Join { code, name: f.name, password: f.password, device }))
+                    a.send_form(mut fx, .SignedIn, "POST", "/api/join", std.json.encode(circulate.api.Join { code, name: f.name, password: f.password, device }))
                 } else if f.code.trim() != "" {
                     let c = std.text.ascii_upper_str(f.code.trim()).clone()
                     a.pages = [.Join(c.clone())]
                     a.visit(mut fx, .Join(c))
                 },
                 .You => if f.code.trim() != "" { a.send_form(mut fx, .Approved, "POST", "/api/link/${f.code.trim()}/approve", "") }
-                    else { a.send_form(mut fx, .PasswordChanged, "POST", "/api/me/password", std.json.encode(bleam.api.PasswordChange { current: f.password, password: f.new_password })) },
-                .Server(_) => a.send_form(mut fx, .SettingsSaved, "PUT", "/api/settings", std.json.encode(bleam.api.SettingsDraft {
+                    else { a.send_form(mut fx, .PasswordChanged, "POST", "/api/me/password", std.json.encode(circulate.api.PasswordChange { current: f.password, password: f.new_password })) },
+                .Server(_) => a.send_form(mut fx, .SettingsSaved, "PUT", "/api/settings", std.json.encode(circulate.api.SettingsDraft {
                     server_name: f.server_name, public_url: f.public_url, tmdb_key: f.tmdb_key, transcode_height: f.height, strips: f.strips, nearby: f.nearby,
                 })),
                 _ => {},

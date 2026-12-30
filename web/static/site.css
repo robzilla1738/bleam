@@ -1,15 +1,17 @@
-/* What Bleam's classes do. Sizes, places and colours come from the app itself, node by node. */
+/* What Circulate's classes do. Sizes, places and colours come from the app itself, node by node. */
 @font-face{font-family:Archivo;src:url(/archivo.woff2) format("woff2");font-weight:100 900;font-stretch:62% 125%;font-display:block;unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 @font-face{font-family:Archivo;src:url(/archivo-ext.woff2) format("woff2");font-weight:100 900;font-stretch:62% 125%;font-display:swap;unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:OpenMono;src:url(/openmono-400.woff2) format("woff2");font-weight:400;font-display:block}
+@font-face{font-family:OpenMono;src:url(/openmono-700.woff2) format("woff2");font-weight:700;font-display:block}
 
 @property --a{syntax:"<color>";inherits:false;initial-value:transparent}
 @property --b{syntax:"<color>";inherits:false;initial-value:transparent}
 @property --c{syntax:"<color>";inherits:false;initial-value:transparent}
 
 *{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
-html,body{height:100%;background:#0b0c0d;overflow:hidden;overscroll-behavior:none;color-scheme:dark}
-body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility;-webkit-text-size-adjust:100%}
-noscript{position:fixed;inset:40px;color:#f5f7f8;font:16px/1.5 sans-serif}
+html,body{height:100%;background:#0a0a0a;overflow:hidden;overscroll-behavior:none;color-scheme:dark}
+body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility;-webkit-text-size-adjust:100%;font-variant-ligatures:none}
+noscript{position:fixed;inset:40px;color:#f2f2f2;font:15px/1.6 OpenMono,monospace}
 #stage{position:fixed;inset:0;overflow:hidden;transform-origin:0 0}
 #stage.still{cursor:none}
 #rule{position:absolute;left:0;top:0;visibility:hidden;white-space:pre-wrap;overflow-wrap:break-word;width:max-content;pointer-events:none}
@@ -46,12 +48,12 @@ textarea.f{padding-block:13px!important;line-height:1.5!important}
   .glow:hover{filter:brightness(1.14)}
   .fill:hover{background-color:var(--h)!important}
 }
-.tap:focus-visible,.slide:focus-visible{box-shadow:0 0 0 2px #0b0c0d,0 0 0 4.5px #f5f7f8!important}
+.tap:focus-visible,.slide:focus-visible{box-shadow:0 0 0 2px #0a0a0a,0 0 0 4.5px #f2f2f2!important}
 .lift:focus-visible{box-shadow:none!important}
-.lift:focus-visible>:first-child{scale:1.035;box-shadow:0 0 0 3px #0b0c0d,0 0 0 6px #f5f7f8!important}
-.f:focus{border-color:#f5f7f8!important}
-.tv .lift:focus>:first-child{scale:1.07;box-shadow:0 0 0 5px #f5f7f8,0 34px 70px -18px #000!important}
-.tv .tap:focus:not(.lift){box-shadow:0 0 0 4px #0b0c0d,0 0 0 9px #f5f7f8!important}
+.lift:focus-visible>:first-child{scale:1.035;box-shadow:0 0 0 3px #0a0a0a,0 0 0 6px #f2f2f2!important}
+.f:focus{border-color:#f2f2f2!important}
+.tv .lift:focus>:first-child{scale:1.07;box-shadow:0 0 0 5px #f2f2f2,0 34px 70px -18px #000!important}
+.tv .tap:focus:not(.lift){box-shadow:0 0 0 4px #0a0a0a,0 0 0 9px #f2f2f2!important}
 
 .spin svg{animation:spin .9s linear infinite}
 @keyframes spin{to{rotate:360deg}}

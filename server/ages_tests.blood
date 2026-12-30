@@ -1,4 +1,4 @@
-namespace bleam.server.ages
+namespace circulate.server.ages
 
 test "marks from many countries become ages" {
     let known: Vec<(str, i64)> = [

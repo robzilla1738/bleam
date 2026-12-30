@@ -31,9 +31,9 @@ jobs:
         run: scripts/apple_shots.sh ${{ matrix.target }}
       - name: Build for a device with Xcode, without signing
         run: |
-          case ${{ matrix.target }} in ios-sim) t="Bleam"; s=iphoneos ;; *) t="Bleam TV"; s=appletvos ;; esac
-          xcodebuild -quiet -project apple/Bleam.xcodeproj -target "$t" -sdk $s -configuration Debug CODE_SIGNING_ALLOWED=NO SYMROOT="$PWD/build/xcode" build
-          ls -la build/xcode/Debug-$s/Bleam.app
+          case ${{ matrix.target }} in ios-sim) t="Circulate"; s=iphoneos ;; *) t="Circulate TV"; s=appletvos ;; esac
+          xcodebuild -quiet -project apple/Circulate.xcodeproj -target "$t" -sdk $s -configuration Debug CODE_SIGNING_ALLOWED=NO SYMROOT="$PWD/build/xcode" build
+          ls -la build/xcode/Debug-$s/Circulate.app
       - uses: actions/upload-artifact@v5
         if: always()
         with:

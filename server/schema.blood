@@ -1,5 +1,5 @@
 /// The database: one SQLite file in the data folder.
-namespace bleam.server.schema
+namespace circulate.server.schema
 
 pub fn migrations() -> Vec<sql.Migration> {
     [

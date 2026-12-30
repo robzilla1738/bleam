@@ -1,4 +1,4 @@
-// The part of Bleam a browser insists on: it carries out the app's commands and reports what happens.
+// The part of Circulate a browser insists on: it carries out the app's commands and reports what happens.
 // Everything else, layout and styling included, is Blood. See web/web.blood for the other side.
 const TAP = 1, TYPE = 2, SUBMIT = 3, SLIDE = 4, SCROLL = 5, KEY = 6, REPLY = 7, TICK = 8, RESIZE = 9,
   WENT = 10, MOVED = 11, AT = 12, STATE = 13, FULL = 14, PULLED = 15
@@ -45,7 +45,7 @@ function tell(kind, id = 0, x = 0, y = 0, text = '') {
   // Commands can set off events of their own; those wait until the app has finished speaking.
   if (inside) { later.push([kind, id, x, y, text]); return }
   inside = true
-  const again = lend(text, (p, n) => wasm.bleam_event(app, kind, id, x, y, p, n))
+  const again = lend(text, (p, n) => wasm.circulate_event(app, kind, id, x, y, p, n))
   inside = false
   if (again) draw()
   if (later.length) tell(...later.shift())
@@ -56,7 +56,7 @@ function draw() {
   requestAnimationFrame(() => {
     drawing = false
     inside = true
-    wasm.bleam_draw(app)
+    wasm.circulate_draw(app)
     inside = false
     if (tv && !els.has(+document.activeElement?.dataset?.id)) tell(KEY, 0, 0, 0, 'Focus')
     if (later.length) tell(...later.shift())
@@ -144,7 +144,7 @@ const run = {
       .then(async r => [r.status, await r.text()]).catch(() => [0, ''])
       .then(([status, text]) => tell(REPLY, +id, status, 0, text))
   },
-  save([key, value]) { try { localStorage.setItem('bleam.' + key, value) } catch {} },
+  save([key, value]) { try { localStorage.setItem('circulate.' + key, value) } catch {} },
   path([path, push]) { if (path !== location.pathname) history[push === '1' ? 'pushState' : 'replaceState'](null, '', path + location.search) },
   copy([text]) {
     // A plain http address, common on a home network, has no clipboard; select and copy instead.
@@ -157,7 +157,8 @@ const run = {
   download([url]) { const a = $('a'); a.href = url; a.download = ''; a.click() },
 
   // The player.
-  load([url, start, volume, speed, music]) {
+  // With `wait` it stops at its first picture, and says when it could go on.
+  load([url, start, volume, speed, music, wait]) {
     close()
     const here = cued?.getAttribute('src') === url
     video = music !== '1' ? screen : here ? cued : decks.includes(video) ? video : decks[0]
@@ -168,7 +169,8 @@ const run = {
     begin = start / 1000
     if (url && !here) video.src = url
     if (url) video.currentTime = begin
-    roll()
+    held = wait === '1'
+    if (!held) roll()
   },
   // The next track, to follow as soon as this one ends. Without an address: never mind.
   cue([url]) {
@@ -185,7 +187,7 @@ const run = {
     for (const [name, does] of [['play', roll], ['pause', () => video.pause()], ['nexttrack', press('Next')], ['previoustrack', music ? press('Previous') : null],
       ['seekbackward', music ? null : hop(-10)], ['seekforward', music ? null : hop(10)], ['seekto', d => { video.currentTime = d.seekTime; at() }]]) try { m.setActionHandler(name, does) } catch {}
   },
-  play() { roll() },
+  play() { held = false; roll() },
   pause() { video.pause() },
   seek([ms]) { video.currentTime = ms / 1000; at() },
   volume([n]) { video.volume = n / 100 },
@@ -210,7 +212,7 @@ const run = {
       video.currentTime = begin
       at()
     }, { once: true })
-    roll()
+    if (!held) roll()
   },
   async pull([gen, piece, url]) {
     const m = reel
@@ -236,7 +238,7 @@ function sketch(e, drawing) {
 function forget(e) { els.delete(+e.dataset.id); for (const k of e.querySelectorAll('[data-id]')) els.delete(+k.dataset.id) }
 
 // Playing -----------------------------------------------------------------------------------------
-let reel = null, begin = 0
+let reel = null, begin = 0, held = false
 function work(m) {
   while (m && reel === m && m.jobs.length && m.buffer && !m.buffer.updating) {
     const job = m.jobs.shift()
@@ -278,6 +280,7 @@ hear('playing', () => tell(STATE, 0, 0, 0, 'playing'))
 hear('pause', () => { if (!video.ended && video.hasAttribute('src')) tell(STATE, 0, 0, 0, 'paused') })
 hear('waiting', () => { tell(STATE, 0, 0, 0, 'waiting'); at() })
 hear('ended', () => { if (cued && !cued.error) change(); else tell(STATE, 0, 0, 0, 'ended') })
+hear('canplay', () => { if (held) { held = false; tell(STATE, 0, 0, 0, 'ready') } })
 hear('seeking', at)
 hear('progress', at)
 hear('error', () => { if (video.getAttribute('src')) tell(STATE, 0, 0, 0, video.error?.code === 2 ? 'lost' : video.error?.code === 4 ? "This browser can't play this file." : 'Playback stopped because the file could not be read.') })
@@ -370,8 +373,9 @@ function name() {
   return on ? `${browser} on ${on}` : browser
 }
 const page = {
-  bleam_run(p, n) { for (const r of read(p, n).split('\x1e')) if (r) { const f = r.split('\x1f'); run[f[0]](f.slice(1)) } },
-  bleam_measure(p, n, limit) {
+  circulate_now: () => Date.now(),
+  circulate_run(p, n) { for (const r of read(p, n).split('\x1e')) if (r) { const f = r.split('\x1f'); run[f[0]](f.slice(1)) } },
+  circulate_measure(p, n, limit) {
     const text = read(p, n), key = limit + text
     let size = sizes.get(key)
     if (size === undefined) {
@@ -387,20 +391,20 @@ const page = {
   },
 }
 const [{ instance }] = await Promise.all([
-  WebAssembly.instantiateStreaming(fetch('/bleam.wasm'), { env: page }),
-  document.fonts.load('800 40px Archivo'), document.fonts.load('400 16px Archivo'),
+  WebAssembly.instantiateStreaming(fetch('/circulate.wasm'), { env: page }),
+  document.fonts.load('850 40px Archivo'), document.fonts.load('400 14px OpenMono'), document.fonts.load('700 14px OpenMono'),
 ])
 wasm = instance.exports
 wasm.__wasm_call_ctors?.()
 if (tv) document.documentElement.classList.add('tv')
-const [width, height] = measure(), kept = k => { try { return localStorage.getItem('bleam.' + k) ?? '' } catch { return '' } }
+const [width, height] = measure(), kept = k => { try { return localStorage.getItem('circulate.' + k) ?? '' } catch { return '' } }
 const inset = side => { const d = $('div'); d.style.cssText = `position:fixed;height:env(safe-area-inset-${side})`; document.body.append(d); const n = d.offsetHeight; d.remove(); return n }
 const settings = {
   width, height, top: inset('top'), bottom: inset('bottom'), scale: devicePixelRatio * zoom, touch: matchMedia('(pointer: coarse)').matches ? 1 : 0, tv: tv ? 1 : 0, name: name(),
-  origin: location.origin, path: location.pathname, now: Date.now(), ...caps(), token: kept('token'), quality: kept('quality') || 0, volume: kept('volume') || 100, captions: kept('captions'), caption_size: kept('caption_size') || 100,
+  origin: location.origin, path: location.pathname, now: Date.now(), ...caps(), token: kept('token'), quality: kept('quality') || 0, volume: kept('volume') || 100, captions: kept('captions'), accent: kept('accent'), caption_size: kept('caption_size') || 100,
 }
 inside = true
-app = lend(Object.entries(settings).map(([k, v]) => `${k}=${String(v).replace(/\n/g, ' ')}`).join('\n'), (p, n) => wasm.bleam_start(p, n))
+app = lend(Object.entries(settings).map(([k, v]) => `${k}=${String(v).replace(/\n/g, ' ')}`).join('\n'), (p, n) => wasm.circulate_start(p, n))
 inside = false
 root.setAttribute('role', 'application')
 if (later.length) tell(...later.shift())

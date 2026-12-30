@@ -1,5 +1,5 @@
 /// The running server: connections, converters, scans and housekeeping, each on tasks of its own.
-namespace bleam.server.serve
+namespace circulate.server.serve
 
 pub struct Options {
     pub data: str
@@ -22,30 +22,30 @@ priv const RESCAN: i64 = 15 * 60 * SECOND
 /// Runs until standard input closes, which is how the parent process says to stop.
 pub fn run(o: Options) needs {
     http.Client, sql.Db, std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks
-} fails { bleam.server.auth.Refused, sql.Error, std.sys.IoError } {
-    let key = bleam.server.schema.setting("key")?
+} fails { circulate.server.auth.Refused, sql.Error, std.sys.IoError } {
+    let key = circulate.server.schema.setting("key")?
     if key == "" {
-        key = bleam.server.auth.token()?
-        bleam.server.schema.set_setting("key", key)?
+        key = circulate.server.auth.token()?
+        circulate.server.schema.set_setting("key", key)?
     }
-    let label = bleam.server.schema.setting("label")?
+    let label = circulate.server.schema.setting("label")?
     if label == "" {
-        label = "bleam-${bleam.server.auth.token()?[0..8]}"
-        bleam.server.schema.set_setting("label", label)?
+        label = "circulate-${circulate.server.auth.token()?[0..8]}"
+        circulate.server.schema.set_setting("label", label)?
     }
-    bleam.server.ages.grade()?
+    circulate.server.ages.grade()?
     for dir in ["art", "cache/art", "cache/subtitles", "cache/play", "cache/strips", "cache/music"] { std.sys.Fs.make_dir_all("${o.data}/$dir")? }
     // Pieces of playbacks from before a restart are of no use to anyone.
     for e in std.sys.Fs.list("${o.data}/cache/play")? { std.sys.Fs.remove_tree("${o.data}/cache/play/${e.name}") ?? () }
 
-    let ip = std.sys.Ipv4Addr.parse(o.host) catch { _ => fail bleam.server.auth.no(400, "--host needs an IPv4 address, such as 0.0.0.0 or 127.0.0.1.") }
+    let ip = std.sys.Ipv4Addr.parse(o.host) catch { _ => fail circulate.server.auth.no(400, "--host needs an IPv4 address, such as 0.0.0.0 or 127.0.0.1.") }
     let door = std.sys.Net.listen(.V4 { ip, port: o.port }, std.sys.ListenOptions {})?
     defer std.sys.Net.close_quiet(move door)
-    let site = bleam.server.routes.Site { data: o.data.clone(), web: o.web.clone(), key, tools: bleam.server.convert.detect(), home: std.sys.Env.var("HOME") ?? "/" }
+    let site = circulate.server.routes.Site { data: o.data.clone(), web: o.web.clone(), key, tools: circulate.server.convert.detect(), home: std.sys.Env.var("HOME") ?? "/" }
     greet(o, site)
-    let hub = std.sync.Mutex.new(bleam.server.hub.State.new())
+    let hub = std.sync.Mutex.new(circulate.server.hub.State.new())
     defer { let _ = std.sync.Mutex.into_inner(move hub) }
-    let orders = std.sync.Channel.new<bleam.server.hub.Order>(64)
+    let orders = std.sync.Channel.new<circulate.server.hub.Order>(64)
     defer std.sync.Channel.release(move orders)
     let line = std.sync.Channel.new<std.os.Fd>(256)
     defer std.sync.Channel.close_drain(move line) { move fd => std.sys.Net.close_quiet(move fd) }
@@ -56,9 +56,9 @@ pub fn run(o: Options) needs {
         tasks.push_linear(fork { watch_parent(hub) })
         tasks.push_linear(fork { housekeeping(o.data, hub) })
         tasks.push_linear(fork { scanner(o.data, hub) })
-        tasks.push_linear(fork { bleam.server.strip.maker(hub) })
-        tasks.push_linear(fork { bleam.server.nearby.board(label, ip, o.port, hub) })
-        for _ in 0..CONVERTERS { tasks.push_linear(fork { bleam.server.stream.converter(hub, orders, site.tools) }) }
+        tasks.push_linear(fork { circulate.server.strip.maker(hub) })
+        tasks.push_linear(fork { circulate.server.nearby.board(label, ip, o.port, hub) })
+        for _ in 0..CONVERTERS { tasks.push_linear(fork { circulate.server.stream.converter(hub, orders, site.tools) }) }
         for _ in 0..CONNECTIONS { tasks.push_linear(fork { greeter(line, site, hub, orders) }) }
         while !hub.with({ mut s => s.stopping }) {
             let fd = std.sys.Net.accept(door) catch {
@@ -73,17 +73,17 @@ pub fn run(o: Options) needs {
     }
 }
 
-priv fn greeter(line: std.sync.Channel<std.os.Fd>, site: bleam.server.routes.Site, hub: std.sync.Mutex<bleam.server.hub.State>, orders: std.sync.Channel<bleam.server.hub.Order>)
+priv fn greeter(line: std.sync.Channel<std.os.Fd>, site: circulate.server.routes.Site, hub: std.sync.Mutex<circulate.server.hub.State>, orders: std.sync.Channel<circulate.server.hub.Order>)
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio }
 {
     while (try line.recv()) is .Ok(fd) {
-        bleam.server.wire.talk(fd, { ask => bleam.server.routes.respond(ask, site, hub, orders) })
+        circulate.server.wire.talk(fd, { ask => circulate.server.routes.respond(ask, site, hub, orders) })
         std.sys.Net.close_quiet(move fd)
     }
 }
 
 /// Ends this process when the parent goes away, after telling converters to stop.
-priv fn watch_parent(hub: std.sync.Mutex<bleam.server.hub.State>) needs { std.sys.Clock, std.sys.Process, std.sys.Stdio } {
+priv fn watch_parent(hub: std.sync.Mutex<circulate.server.hub.State>) needs { std.sys.Clock, std.sys.Process, std.sys.Stdio } {
     let _ = std.sys.Stdio.read_all_bytes(4_096) ?? std.bytes.Bytes.new()
     hub.with({ mut s =>
         s.stopping = true
@@ -93,14 +93,14 @@ priv fn watch_parent(hub: std.sync.Mutex<bleam.server.hub.State>) needs { std.sy
     std.sys.Process.exit(0)
 }
 
-priv fn housekeeping(data: str, hub: std.sync.Mutex<bleam.server.hub.State>) needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+priv fn housekeeping(data: str, hub: std.sync.Mutex<circulate.server.hub.State>) needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let last: i64 = 0
     while !hub.with({ mut s => s.stopping }) {
-        let now = bleam.server.schema.now()
+        let now = circulate.server.schema.now()
         for e in hub.with({ mut s => s.reap(now) }) { std.sys.Fs.remove_tree("$data/cache/play/${e.id}") ?? () }
         if now - last > RESCAN {
             last = now
-            for r in sql"SELECT id FROM libraries ORDER BY id".query_as<bleam.server.auth.Id>() ?? [] { hub.with({ mut s => s.request_scan(r.id) }) }
+            for r in sql"SELECT id FROM libraries ORDER BY id".query_as<circulate.server.auth.Id>() ?? [] { hub.with({ mut s => s.request_scan(r.id) }) }
             sweep(now, data) catch { e => std.sys.Stdio.eprintln("housekeeping: $e") }
         }
         std.time.sleep(std.time.seconds(5))
@@ -113,43 +113,43 @@ priv fn sweep(now: i64, data: str) needs { sql.Db, std.sys.Fs } fails { sql.Erro
     let _ = sql"DELETE FROM sessions WHERE seen_at < ${now - 180 * day}".exec()?
     let _ = sql"DELETE FROM invites WHERE expires_at < ${now - 30 * day}".exec()?
     let _ = sql"DELETE FROM shares WHERE expires_at < ${now - 30 * day}".exec()?
-    bleam.server.strip.tidy(data)?
-    bleam.server.stream.tidy(data, now)
+    circulate.server.strip.tidy(data)?
+    circulate.server.stream.tidy(data, now)
 }
 
-priv fn scanner(data: str, hub: std.sync.Mutex<bleam.server.hub.State>) needs { http.Client, sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+priv fn scanner(data: str, hub: std.sync.Mutex<circulate.server.hub.State>) needs { http.Client, sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
     while !hub.with({ mut s => s.stopping }) {
         let next = hub.with({ mut s =>
             if s.queue.len() == 0 { Option<i64>.None } else {
                 let id = s.queue[0]
                 s.queue.retain({ q => q != id })
-                s.scans.push(bleam.api.Scan { library: id, name: "", done: 0, total: 0, current: "" })
+                s.scans.push(circulate.api.Scan { library: id, name: "", done: 0, total: 0, current: "" })
                 Option<i64>.Some(id)
             }
         })
         if next is .Some(id) {
-            bleam.server.scan.library(id, bleam.server.scan.Setup { data: data.clone() }, hub) catch { e => std.sys.Stdio.eprintln("scan: $e") }
+            circulate.server.scan.library(id, circulate.server.scan.Setup { data: data.clone() }, hub) catch { e => std.sys.Stdio.eprintln("scan: $e") }
             look_up(id, data, hub) catch { e => std.sys.Stdio.eprintln("lookup: $e") }
-            bleam.server.ages.grade() catch { e => std.sys.Stdio.eprintln("ages: $e") }
+            circulate.server.ages.grade() catch { e => std.sys.Stdio.eprintln("ages: $e") }
             hub.with({ mut s => s.scans.retain({ r => r.library != id }) })
         } else { std.time.sleep(std.time.millis(400)) }
     }
 }
 
 /// Asks The Movie Database about what's missing, and remembers for the settings page if that failed.
-priv fn look_up(id: i64, data: str, hub: std.sync.Mutex<bleam.server.hub.State>) needs { http.Client, sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process } fails { sql.Error } {
-    let key = bleam.server.schema.setting("tmdb_key")?
+priv fn look_up(id: i64, data: str, hub: std.sync.Mutex<circulate.server.hub.State>) needs { http.Client, sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process } fails { sql.Error } {
+    let key = circulate.server.schema.setting("tmdb_key")?
     if key == "" { return }
     let said = ""
-    bleam.server.lookup.library(id, data, key, hub) catch {
-        bleam.server.lookup.Stopped.Said { message } => { said = message.clone() },
+    circulate.server.lookup.library(id, data, key, hub) catch {
+        circulate.server.lookup.Stopped.Said { message } => { said = message.clone() },
         e => fail e,
     }
-    if bleam.server.schema.setting("tmdb_problem")? != said { bleam.server.schema.set_setting("tmdb_problem", said)? }
+    if circulate.server.schema.setting("tmdb_problem")? != said { circulate.server.schema.set_setting("tmdb_problem", said)? }
 }
 
-priv fn greet(o: Options, site: bleam.server.routes.Site) needs { std.sys.Fs, std.sys.Stdio } {
-    let say = "Bleam ${bleam.api.VERSION}\n  Data   ${o.data}\n"
+priv fn greet(o: Options, site: circulate.server.routes.Site) needs { std.sys.Fs, std.sys.Stdio } {
+    let say = "Circulate ${circulate.api.VERSION}\n  Data   ${o.data}\n"
     if !(std.sys.Fs.exists("${o.web}/index.html") ?? false) { say.push("  Web    not found in ${o.web}; pass its folder with --web\n") }
     say.push(if site.tools.ffmpeg { "  ffmpeg found, encoding with ${site.tools.h264}\n" } else { "  ffmpeg not found: titles can't be added or converted until it is installed\n" })
     say.push("  Open   http://localhost:${o.port}")

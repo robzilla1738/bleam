@@ -1,4 +1,4 @@
-namespace bleam.server.keyframes
+namespace circulate.server.keyframes
 
 
 priv fn boxed(kind: str, move body: std.bytes.Bytes) -> std.bytes.Bytes {

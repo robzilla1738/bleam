@@ -1,4 +1,4 @@
-namespace bleam.server.hub
+namespace circulate.server.hub
 
 test "a name closes after too many wrong passwords, and opens again" {
     let s = State.new()

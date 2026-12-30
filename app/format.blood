@@ -1,5 +1,5 @@
 /// Numbers and dates as people say them.
-namespace bleam.app
+namespace circulate.app
 
 /// `1 h 52 min`, `9 min`, `40 s`.
 pub fn length(ms: i64) -> str {
@@ -55,13 +55,13 @@ pub fn until(then: i64, now: i64) -> str {
 }
 
 /// `S2 E5`, or `S2 E5–6` for a double episode.
-pub fn place(c: bleam.api.Card) -> str {
+pub fn place(c: circulate.api.Card) -> str {
     if c.season == 0 { return "Special ${c.episode}" }
     if c.last_episode > c.episode { "S${c.season} E${c.episode}–${c.last_episode}" } else { "S${c.season} E${c.episode}" }
 }
 
 /// The two lines that say what something is: `Harbour` and `S2 E5 · Night Ferry`, `Low Water` and `Maren Holt`.
-pub fn named(c: bleam.api.Card) -> (str, str) {
+pub fn named(c: circulate.api.Card) -> (str, str) {
     if is_music(c.kind) { return (c.title.clone(), c.artist.clone()) }
     if c.kind == "episode" { return (c.show_title.clone(), "${place(c)} · ${c.title}") }
     if c.show_title != "" { return (c.show_title.clone(), c.title.clone()) }
@@ -69,7 +69,7 @@ pub fn named(c: bleam.api.Card) -> (str, str) {
 }
 
 /// What something is called where its kind isn't clear: `Harbour, Night Ferry`, `Low Water, Maren Holt`.
-pub fn full_name(c: bleam.api.Card) -> str {
+pub fn full_name(c: circulate.api.Card) -> str {
     if is_music(c.kind) { if c.artist != "" { "${c.title}, ${c.artist}" } else { c.title.clone() } } else if c.show_title != "" { "${c.show_title}, ${c.title}" } else { c.title.clone() }
 }
 

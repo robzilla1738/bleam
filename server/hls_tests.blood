@@ -1,4 +1,4 @@
-namespace bleam.server.hls
+namespace circulate.server.hls
 
 test "even segments cover the title" {
     assert even(10_000) == [0, 4_000, 8_000, 10_000]
@@ -21,7 +21,7 @@ test "playlists" {
     let m = media([0, 5_005, 10_000])
     assert m.contains("#EXT-X-TARGETDURATION:6\n") && m.contains("#EXTINF:5.005,\n0.m4s\n") && m.contains("#EXTINF:4.995,\n1.m4s\n")
     assert m.ends_with("#EXT-X-ENDLIST\n")
-    let subs: Vec<bleam.api.Subtitle> = [bleam.api.Subtitle { index: 3, label: "English \"SDH\"", language: "en", url: "", default: true }]
+    let subs: Vec<circulate.api.Subtitle> = [circulate.api.Subtitle { index: 3, label: "English \"SDH\"", language: "en", url: "", default: true }]
     let top = master("avc1.640028,mp4a.40.2", 1920, 1080, 8_000, subs)
     assert top.contains("NAME=\"English 'SDH'\"") && top.contains("RESOLUTION=1920x1080") && top.contains("SUBTITLES=\"subs\"")
 }

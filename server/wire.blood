@@ -2,7 +2,7 @@
 ///
 /// Each connection has a task of its own and waits on its socket with a deadline, so a device
 /// that disappears or a player that pauses for an hour can't hold a task for ever.
-namespace bleam.server.wire
+namespace circulate.server.wire
 
 /// The longest request body: every body is a small JSON document.
 priv const MAX_BODY: u64 = 1_048_576
@@ -58,10 +58,10 @@ pub struct Answer {
 
 pub fn json<T: std.Json>(value: T) -> Answer { Answer { content: .Text(std.json.encode(value)) } }
 
-pub fn done() -> Answer { json(bleam.api.Done {}) }
+pub fn done() -> Answer { json(circulate.api.Done {}) }
 
 pub fn refuse(status: u16, message: str) -> Answer {
-    Answer { status, content: .Text(std.json.encode(bleam.api.Fault { error: message.clone() })) }
+    Answer { status, content: .Text(std.json.encode(circulate.api.Fault { error: message.clone() })) }
 }
 
 pub fn file(path: str, mime: str, cache: str) -> Answer {
@@ -254,7 +254,7 @@ priv fn send_file(mut line: Line, fd: std.os.Fd, a: Answer, path: str, want: str
 
 /// The type of a file, by its extension.
 pub fn mime_of(path: str) -> str {
-    match bleam.server.names.extension(path) {
+    match circulate.server.names.extension(path) {
         "mp4" | "m4v" => "video/mp4", "mov" => "video/quicktime", "webm" => "video/webm", "mkv" => "video/x-matroska",
         "mp3" => "audio/mpeg", "m4a" | "m4b" | "alac" => "audio/mp4", "flac" => "audio/flac", "ogg" | "oga" | "opus" => "audio/ogg", "wav" => "audio/wav",
         "aif" | "aiff" => "audio/aiff", "aac" => "audio/aac", "mka" => "audio/x-matroska",

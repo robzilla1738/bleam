@@ -1,5 +1,5 @@
 /// What someone watched, newest first, and taking things out of it.
-namespace bleam.app
+namespace circulate.app
 
 pub fn history(mut v: stage.Ui<Msg>, a: App, l: Look) {
     let more: Option<Msg> = match a.history { .Ready(h) => if h.more { .Some(.Earlier) } else { .None }, _ => .None }
@@ -30,25 +30,25 @@ pub fn history(mut v: stage.Ui<Msg>, a: App, l: Look) {
     }
 }
 
-priv fn viewing(mut v: stage.Ui<Msg>, a: App, l: Look, x: bleam.api.Viewing, focus: bool) {
+priv fn viewing(mut v: stage.Ui<Msg>, a: App, l: Look, x: circulate.api.Viewing, focus: bool) {
     let c = x.item
     let o = of(l, c)
     let small = l.form is .Phone
     v.keyed("h${x.id}")
     v.row(stage.Style { gap: 10.0 * l.k, align: .Center, enter: .Fade }) { mut v =>
         v.tap(stage.Tap { send: .Go(.Title(c.id)), label: c.title.clone(), focus }, stage.Style {
-            grow: 1.0, gap: 16.0 * l.k, pad: stage.all(8.0 * l.k), radius: 14.0 * l.k, align: .Center, hover: .Fill(l.ink.fade(0.07)), ease: 140,
+            grow: 1.0, gap: 16.0 * l.k, pad: stage.all(8.0 * l.k), align: .Center, hover: .Fill(l.ink.fade(0.07)), ease: 140,
         }) { mut v =>
             // Where they are in it now says nothing about that evening.
-            frame(mut v, a, o, bleam.api.Card { position: 0, watched: false, unwatched: 0, ..c.clone() }, (if small { 112.0f32 } else { 156.0f32 }) * l.k, false)
+            frame(mut v, a, o, circulate.api.Card { position: 0, watched: false, unwatched: 0, ..c.clone() }, (if small { 112.0f32 } else { 156.0f32 }) * l.k, false)
             v.col(stage.Style { grow: 1.0, gap: 3.0 }) { mut v =>
                 let names = named(c)
                 v.text(names.0, one_line(l.strong()))
                 if c.show_title != "" { v.text(names.1, one_line(l.small())) }
                 v.text("On ${x.device}, ${ago(x.at, a.env.now)}", one_line(tinted(l.small(), l.faint)))
             }
-            if !small { v.text(length(x.watched), stage.Type { tabular: true, ..one_line(tinted(l.small(), l.soft)) }) }
+            if !small { v.text(length(x.watched), one_line(l.small())) }
         }
-        round(mut v, l, "close", "Take ${c.title} out of your history", .Sure(.DropViewing(x.id)))
+        square(mut v, l, "close", "Take ${c.title} out of your history", .Sure(.DropViewing(x.id)))
     }
 }

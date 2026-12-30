@@ -2,10 +2,10 @@
 ///
 /// The files differ on purpose here too: four formats, a cover beside the files, one inside them and one
 /// missing, an album by several artists, and words with and without times.
-namespace bleam.server.demo
+namespace circulate.server.demo
 
 priv struct Record {
-    artist: str, title: str, year: i64, genres: str, ext: str, cover: Cover, scene: bleam.server.paint.Scene
+    artist: str, title: str, year: i64, genres: str, ext: str, cover: Cover, scene: circulate.server.paint.Scene
     /// The length of a beat in milliseconds, and whether a drum keeps it.
     beat: i64, drum: bool
     songs: Vec<Song>
@@ -80,7 +80,7 @@ priv fn named(r: Record, i: u64, dir: str) -> str { "$dir/${two(i.to_i64() + 1)}
 
 priv fn paint_cover(r: Record, cover: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
     let ppm = std.bytes.of_str("P6\n900 900\n255\n")
-    ppm.append_move(bleam.server.paint.render(r.scene, 900, 900))
+    ppm.append_move(circulate.server.paint.render(r.scene, 900, 900))
     std.sys.Fs.write("$cover.ppm", ppm)?
     defer std.sys.Fs.remove("$cover.ppm") ?? ()
     let _ = run(["-i", "$cover.ppm", "-q:v", "3", cover.clone()])
@@ -91,8 +91,8 @@ priv fn play(r: Record, i: u64, dir: str) -> bool needs { std.sys.Fs, std.sys.Pr
     let s = r.songs[i]
     let out = "${named(r, i, dir)}.${r.ext}"
     if std.sys.Fs.exists(out) ?? false { return true }
-    let beat = bleam.server.hls.seconds(r.beat)
-    let long = bleam.server.hls.seconds(r.beat * 8)
+    let beat = circulate.server.hls.seconds(r.beat)
+    let long = circulate.server.hls.seconds(r.beat * 8)
     // Which steps the melody takes, and where the chords go, differ from song to song.
     let steps: [[str; 8]; 3] = [["1", "1.5", "2", "2.5", "3", "2.5", "2", "1.5"], ["2", "1.5", "1.25", "1", "1.5", "2", "2.5", "3"], ["1", "2", "1.5", "3", "2", "2.5", "1.5", "2"]]
     let chords: [[str; 4]; 3] = [["1", "0.8409", "0.6674", "0.7492"], ["1", "0.7492", "0.8409", "0.6674"], ["1", "1.1225", "0.8409", "0.7492"]]

@@ -1,4 +1,4 @@
-namespace bleam.server.strip
+namespace circulate.server.strip
 
 test "pictures keep the film's shape" {
     assert height(1_920, 1_080) == 134

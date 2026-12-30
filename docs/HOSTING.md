@@ -1,4 +1,4 @@
-# Hosting Bleam
+# Hosting Circulate
 
 ## Folders and file names
 
@@ -18,13 +18,13 @@ Shows/
       Harbour Lights - S01E01 - The Keeper.mkv
 ```
 
-Common release names work too. What Bleam uses, in this order:
+Common release names work too. What Circulate uses, in this order:
 
 1. `.nfo` files beside the video, as Kodi and Jellyfin write them.
 2. The file's and folder's names. Adding `{tmdb-603}` to a name says exactly which title it is.
 3. The Movie Database, if you added a key in the server's settings. It only fills gaps.
 
-Pictures called `poster`, `folder` or `cover`, and `fanart`, `backdrop` or `background`, are used when the folder holds one title. `<video name>-poster.jpg` always is. Next comes a cover inside the video file. Without any of these, Bleam takes a frame from the film and draws a poster.
+Pictures called `poster`, `folder` or `cover`, and `fanart`, `backdrop` or `background`, are used when the folder holds one title. `<video name>-poster.jpg` always is. Next comes a cover inside the video file. Without any of these, Circulate takes a frame from the film and draws a poster.
 
 You can also correct a title, its year and its description on its own page.
 
@@ -44,7 +44,7 @@ Music/
       01 - Paper Cartographers - Platform Nine.mp3
 ```
 
-- **Artists, albums and numbers** come from each file's tags. Where a tag is missing, Bleam uses the names of the file and its folders, in the forms above.
+- **Artists, albums and numbers** come from each file's tags. Where a tag is missing, Circulate uses the names of the file and its folders, in the forms above.
 - **An album by several artists** goes under Various Artists, unless its tags say who the album is by.
 - **Covers** are pictures called `cover`, `folder`, `front` or `album` beside the songs, or else the one inside a file. An artist's picture is `artist`, `folder`, `poster` or `photo` in their folder, or else their newest album's cover.
 - **Words** come from a `.lrc` or `.txt` file with the song's name, or from its tags. With the times of an `.lrc` file they scroll along.
@@ -54,40 +54,40 @@ A song in a format a device can't play is converted once, and the copy is kept f
 ## The command
 
 ```
-bleam serve [--data DIR] [--web DIR] [--host IP] [--port N]
-bleam password NAME [--data DIR]     set a new password for someone who forgot theirs
-bleam inspect FILE                   what Bleam finds in a media file
-bleam demo DIR                       a small generated library to try things with
+circulate serve [--data DIR] [--web DIR] [--host IP] [--port N]
+circulate password NAME [--data DIR]     set a new password for someone who forgot theirs
+circulate inspect FILE                   what Circulate finds in a media file
+circulate demo DIR                       a small generated library to try things with
 ```
 
-The port is 8420 unless you say otherwise. Accounts, history and pictures live in the data folder: `~/.local/share/bleam`, or `~/Library/Application Support/Bleam` on a Mac. Back that folder up. Bleam never writes to your media folders.
+The port is 8420 unless you say otherwise. Accounts, history and pictures live in the data folder: `~/.local/share/circulate`, or `~/Library/Application Support/Circulate` on a Mac. Back that folder up. Circulate never writes to your media folders.
 
-To install it, copy `build/bleam` and the folder `build/web` to one place, side by side.
+To install it, copy `build/circulate` and the folder `build/web` to one place, side by side.
 
 ## Keeping it running on Linux
 
-`/etc/systemd/system/bleam.service`:
+`/etc/systemd/system/circulate.service`:
 
 ```ini
 [Unit]
-Description=Bleam media server
+Description=Circulate media server
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-User=bleam
-ExecStart=/opt/bleam/bleam serve --data /var/lib/bleam
+User=circulate
+ExecStart=/opt/circulate/circulate serve --data /var/lib/circulate
 Restart=on-failure
 
 [Install]
 WantedBy=multi-user.target
 ```
 
-Then run `sudo systemctl enable --now bleam`. The user it runs as needs to be able to read your media.
+Then run `sudo systemctl enable --now circulate`. The user it runs as needs to be able to read your media.
 
 ## Being found on your network
 
-The Apple apps list servers by name, so nobody has to type an address on a TV. For that, Bleam answers multicast DNS on UDP port 5353, next to whatever else on the machine does. If a server doesn't show up:
+The Apple apps list servers by name, so nobody has to type an address on a TV. For that, Circulate answers multicast DNS on UDP port 5353, next to whatever else on the machine does. If a server doesn't show up:
 
 - A firewall may be closing UDP port 5353.
 - Many routers keep devices on a guest network apart from the others.
@@ -99,11 +99,11 @@ Typing the address always works. A server started with `--host 127.0.0.1` doesn'
 
 When you invite someone, or later under People, choose the libraries they can open and the ages their titles may be meant for. Titles above that age don't show up anywhere for them, search and shared collections included.
 
-Bleam reads the age from the mark in a title's details, such as PG-13, TV-14, 12A or FSK 16. Marks that only advise count as the age their makers suggest: PG is 8, for example. Home videos and other titles without a mark stay hidden from someone with a limit, unless you turn on "Show titles without an age mark". You can give a title its mark yourself with Edit details on its page.
+Circulate reads the age from the mark in a title's details, such as PG-13, TV-14, 12A or FSK 16. Marks that only advise count as the age their makers suggest: PG is 8, for example. Home videos and other titles without a mark stay hidden from someone with a limit, unless you turn on "Show titles without an age mark". You can give a title its mark yourself with Edit details on its page.
 
 ## Reaching it from outside
 
-Bleam speaks plain HTTP, and it trusts that whatever is in front of it handles HTTPS. Two good ways:
+Circulate speaks plain HTTP, and it trusts that whatever is in front of it handles HTTPS. Two good ways:
 
 - **A private network** such as Tailscale. Nothing is open to the internet, and each device you add can reach the server by name.
 - **A proxy with HTTPS** such as Caddy. This is its whole configuration:
@@ -114,10 +114,10 @@ Bleam speaks plain HTTP, and it trusts that whatever is in front of it handles H
   }
   ```
 
-  Run Bleam with `--host 127.0.0.1` so only the proxy can reach it.
+  Run Circulate with `--host 127.0.0.1` so only the proxy can reach it.
 
 Then set *Address for links* in the server's settings, so invitations and shared titles start with the right address.
 
 ## Converting video
 
-Bleam uses a Mac's, NVIDIA's or Intel's video encoder when ffmpeg can reach one, and the processor otherwise. If a server is slow, lower *Convert video to at most* in its settings. Files that play as they are aren't affected.
+Circulate uses a Mac's, NVIDIA's or Intel's video encoder when ffmpeg can reach one, and the processor otherwise. If a server is slow, lower *Convert video to at most* in its settings. Files that play as they are aren't affected.

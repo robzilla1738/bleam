@@ -1,4 +1,4 @@
-/// Bleam: a self-hosted media server and its web, iPhone, iPad and Apple TV apps.
+/// Circulate: a self-hosted media server and its web, iPhone, iPad and Apple TV apps.
 Workspace {
     members: ["api", "server", "stage", "app", "page", "web", "vendor/objc", "apple"]
     grants: [

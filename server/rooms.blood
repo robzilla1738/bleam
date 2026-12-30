@@ -1,0 +1,195 @@
+/// Watching together: a room keeps the players in it at one place in a film.
+///
+/// The server only says where the room is; each player takes itself there. Everything here is told what time
+/// it is, so a whole evening can be tested at once.
+namespace circulate.server.rooms
+
+/// One player in a room.
+pub struct Member {
+    /// Known only to that player: it is the permission to act for it.
+    pub key: str
+    pub user: i64
+    pub name: str
+    pub hue: i64
+    pub seen: i64
+    /// `coming` until its film has started, then `ready`, or `waiting` when it ran out of film to show.
+    pub state: str
+    /// Since when it is in that state.
+    pub since: i64
+}
+
+/// Something someone did, told to the others once.
+pub struct Deed { pub rev: i64, pub key: str, pub who: str, pub what: str, pub position: i64 }
+
+pub struct Room {
+    pub id: str
+    pub item: i64
+    pub card: circulate.api.Card
+    /// Whether people want it to play, and whether it does: it stands still while a player catches its breath.
+    pub going: bool
+    pub running: bool
+    /// Where the room was at the time `at`.
+    pub position: i64
+    pub at: i64
+    /// In parts of a hundred.
+    pub speed: i64
+    pub rev: i64
+    pub members: Vec<Member>
+    pub deeds: Vec<Deed>
+    /// Since when nobody is in it, or 0.
+    pub empty: i64
+    /// The last one left on purpose.
+    pub closed: bool
+}
+
+/// How long everyone waits for one player before going on without it.
+priv const PATIENCE: i64 = 12_000
+
+/// A player asks for news at least every twenty seconds. One that is silent for this long is gone.
+priv const SILENT: i64 = 45_000
+
+/// How long a room is kept when everyone fell silent, as phones do when they sleep.
+priv const KEPT: i64 = 10 * 60_000
+
+pub fn open(id: str, c: circulate.api.Card, position: i64, going: bool, now: i64) -> Room {
+    // Everyone sees the same card, so nobody learns how far someone else got on their own.
+    let card = circulate.api.Card { position: 0, watched: false, ..c.clone() }
+    Room { id: id.clone(), item: c.id, card, going, running: going, position, at: now, speed: 100, rev: 1, members: [], deeds: [], empty: 0, closed: false }
+}
+
+/// Where the room is now.
+pub fn Room.place(r: Room, now: i64) -> i64 {
+    let to = if r.running { r.position + (now - r.at) * r.speed / 100 } else { r.position }
+    let end = if r.card.duration > 0 { r.card.duration } else { to }
+    if to > end { end } else if to < 0 { 0 } else { to }
+}
+
+fn waited_for(m: Member, now: i64) -> bool { m.state == "waiting" && now - m.since < PATIENCE }
+
+/// Lets go of silent players, and stops or starts the room when that is due.
+pub fn Room.settle(mut r: Room, now: i64) {
+    let before = r.members.len()
+    let last = r.at
+    for m in r.members { if m.seen > last { last = m.seen } }
+    r.members.retain({ m => now - m.seen < SILENT })
+    if r.members.len() != before { r.rev += 1 }
+    if r.members.len() == 0 {
+        if r.empty == 0 { r.empty = now }
+        // It stands still until someone is back, where the last one was heard.
+        if r.going {
+            r.hold(last)
+            r.going = false
+            r.running = false
+        }
+        return
+    }
+    r.empty = 0
+    let on = r.going && !r.members.any({ m => waited_for(m, now) })
+    if on == r.running { return }
+    r.hold(now)
+    r.running = on
+    r.rev += 1
+}
+
+/// Notes where the room is, so that what follows counts from here.
+fn Room.hold(mut r: Room, now: i64) {
+    r.position = r.place(now)
+    r.at = now
+}
+
+/// Whether nobody will come back to it.
+pub fn Room.over(r: Room, now: i64) -> bool { r.closed || (r.empty > 0 && now - r.empty > KEPT) }
+
+fn Room.tell(mut r: Room, key: str, who: str, what: str, position: i64) {
+    r.rev += 1
+    r.deeds.push(Deed { rev: r.rev, key: key.clone(), who: who.clone(), what: what.clone(), position })
+    if r.deeds.len() > 12 { r.deeds = r.deeds[r.deeds.len() - 12..].to_vec() }
+}
+
+/// Lets a player in. The first one opened the room, so there is nobody to tell.
+pub fn Room.join(mut r: Room, key: str, p: circulate.server.auth.Person, now: i64) {
+    r.members.push(Member { key: key.clone(), user: p.id, name: p.name.clone(), hue: p.hue, seen: now, state: "coming", since: now })
+    r.settle(now)
+    if r.members.len() > 1 { r.tell(key, p.name, "join", 0) } else { r.rev += 1 }
+}
+
+/// Lets a player out. The room ends with the last one.
+pub fn Room.leave(mut r: Room, key: str, now: i64) {
+    let .Some(i) = r.members.find_index({ m => m.key == key }) else { return }
+    let name = r.members[i].name.clone()
+    r.members.retain({ m => m.key != key })
+    r.closed = r.members.len() == 0
+    r.tell(key, name, "leave", 0)
+    r.settle(now)
+}
+
+/// Notes that a player is there. Answers whether it is in this room.
+pub fn Room.hear(mut r: Room, key: str, now: i64) -> bool {
+    for m in mut r.members { if m.key == key { m.seen = now; return true } }
+    false
+}
+
+/// Does what a player asks. `next` is what to go on to, when it asks for that. Answers false for something no room knows.
+pub fn Room.act(mut r: Room, s: circulate.api.RoomStep, next: Option<circulate.api.Card>, now: i64) -> bool {
+    let .Some(i) = r.members.find_index({ m => m.key == s.key }) else { return false }
+    let name = r.members[i].name.clone()
+    match s.what {
+        // Playing or pausing doesn't move anyone: whoever presses the button may be a little behind the others.
+        "play" | "pause" => {
+            let on = s.what == "play"
+            if r.going == on { return true }
+            r.going = on
+            r.tell(s.key, name, s.what, 0)
+        },
+        "seek" => {
+            r.position = s.position
+            r.at = now
+            r.position = r.place(now)
+            let to = r.position
+            r.tell(s.key, name, "seek", to)
+        },
+        "speed" => {
+            if s.speed < 25 || s.speed > 400 { return false }
+            if r.speed == s.speed { return true }
+            r.hold(now)
+            r.speed = s.speed
+            r.tell(s.key, name, "speed", s.speed)
+        },
+        "next" => {
+            let .Some(c) = next else { return false }
+            // Everyone's film ends at about the same time, and each may ask. The first one is enough.
+            if r.item != s.after { return true }
+            r.item = c.id
+            r.card = circulate.api.Card { position: 0, watched: false, ..c.clone() }
+            r.position = 0
+            r.at = now
+            // It begins once everyone has it.
+            for m in mut r.members { m.state = "waiting"; m.since = now }
+            r.tell(s.key, name, "next", 0)
+        },
+        "ready" | "waiting" => {
+            if r.members[i].state == s.what { return true }
+            r.members[i].state = s.what.clone()
+            r.members[i].since = now
+            r.rev += 1
+        },
+        _ => return false,
+    }
+    r.settle(now)
+    true
+}
+
+/// The room as the player `key` sees it, with what others did after `since`.
+pub fn Room.seen_by(r: Room, key: str, since: i64, held: i64, now: i64) -> circulate.api.Room {
+    let people: Vec<circulate.api.Watcher> = []
+    for m in r.members {
+        let state = if m.state == "waiting" && !waited_for(m, now) { "behind" } else { m.state.clone() }
+        people.push(circulate.api.Watcher { name: m.name.clone(), hue: m.hue.to_u32(), state, you: m.key == key })
+    }
+    let news: Vec<circulate.api.News> = []
+    for d in r.deeds { if d.rev > since && d.key != key { news.push(circulate.api.News { who: d.who.clone(), what: d.what.clone(), value: d.position }) } }
+    circulate.api.Room {
+        id: r.id.clone(), item: r.card.clone(), going: r.going, running: r.running, position: r.place(now), speed: r.speed,
+        rev: r.rev, held, people, news,
+    }
+}

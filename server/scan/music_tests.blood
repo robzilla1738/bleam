@@ -1,4 +1,4 @@
-namespace bleam.server.scan
+namespace circulate.server.scan
 
 priv struct Tagged { path: str, title: str, artist: str, album: str = "", by: str = "", number: i64 = 0, explicit: bool = false }
 
@@ -6,14 +6,14 @@ priv struct Tagged { path: str, title: str, artist: str, album: str = "", by: st
 priv fn shelve(all: Vec<Tagged>) needs { sql.Db, std.sys.Clock } fails { sql.Error } {
     let lib = LibraryRow { id: 1, name: "Music", kind: "music", paths: "[]" }
     for t in all {
-        let p = bleam.server.media.Probe {
-            container: "flac", duration: 200_000, streams: [bleam.server.media.Stream { index: 0, kind: "audio", codec: "flac" }],
-            tags: bleam.server.media.Tags { title: t.title.clone(), artist: t.artist.clone(), album: t.album.clone(), album_artist: t.by.clone(), track: t.number, explicit: t.explicit },
+        let p = circulate.server.media.Probe {
+            container: "flac", duration: 200_000, streams: [circulate.server.media.Stream { index: 0, kind: "audio", codec: "flac" }],
+            tags: circulate.server.media.Tags { title: t.title.clone(), artist: t.artist.clone(), album: t.album.clone(), album_artist: t.by.clone(), track: t.number, explicit: t.explicit },
         }
         place(lib, Found { path: "/music/${t.path}", root: "/music", size: 1, modified: 5 }, p)?
     }
     prune(1)?
-    bleam.server.ages.grade()?
+    circulate.server.ages.grade()?
 }
 
 @derive(sql.Row, Eq, Show)
@@ -28,7 +28,7 @@ priv fn line(kind: str, title: str, under: str) -> Line { Line { kind: kind.clon
 
 test "tracks find their album and artist" {
     provide { std.sys.Host, sql.sqlite.Memory } {
-        let _ = sql.migrate(bleam.server.schema.migrations())?
+        let _ = sql.migrate(circulate.server.schema.migrations())?
         let _ = sql"INSERT INTO libraries(id, name, kind, paths, created_at) VALUES(1, 'Music', 'music', '[]', 0)".exec()?
         shelve([
             Tagged { path: "a/1.flac", title: "Low Water", artist: "Maren Holt", album: "Slow Rooms", number: 1 },
@@ -43,7 +43,7 @@ test "tracks find their album and artist" {
 
 test "a folder of different artists is a compilation, and new tags move a track" {
     provide { std.sys.Host, sql.sqlite.Memory } {
-        let _ = sql.migrate(bleam.server.schema.migrations())?
+        let _ = sql.migrate(circulate.server.schema.migrations())?
         let _ = sql"INSERT INTO libraries(id, name, kind, paths, created_at) VALUES(1, 'Music', 'music', '[]', 0)".exec()?
         shelve([
             Tagged { path: "mix/1.mp3", title: "One", artist: "Maren Holt", album: "Last Train" },
@@ -51,7 +51,7 @@ test "a folder of different artists is a compilation, and new tags move a track"
             Tagged { path: "mix/3.mp3", title: "Three", artist: "Maren Holt", album: "Last Train" },
         ])?
         let want: Vec<Line> = [
-            line("album", "Last Train", bleam.server.songs.VARIOUS), line("artist", bleam.server.songs.VARIOUS, ""),
+            line("album", "Last Train", circulate.server.songs.VARIOUS), line("artist", circulate.server.songs.VARIOUS, ""),
             line("track", "One", "Last Train"), line("track", "Three", "Last Train"), line("track", "Two", "Last Train"),
         ]
         assert lines()? == want

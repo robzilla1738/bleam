@@ -1,5 +1,5 @@
-/// Finding servers on this network, by asking the system who offers `_bleam._tcp`.
-namespace bleam.apple
+/// Finding servers on this network, by asking the system who offers `_circulate._tcp`.
+namespace circulate.apple
 
 /// Starts listening, or stops and forgets who was found.
 fn State.browse(mut s: State, on: bool) needs { Ui } {
@@ -17,11 +17,11 @@ fn State.browse(mut s: State, on: bool) needs { Ui } {
     s.seeker = .Some(b)
     s.neighbours = .Some(Ui.retain(array([])))
     Ui.set_delegate(b, host)
-    Ui.search(b, ns("_bleam._tcp."), ns("local."))
+    Ui.search(b, ns("_circulate._tcp."), ns("local."))
 }
 
 /// The system found a server, or lost one. It may say so in the middle of something else, so the news waits its turn.
-@c_fn("bleam_met")
+@c_fn("circulate_met")
 pub fn met(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, browser: Option<Obj>, service: Option<Obj>, more: bool) {
     provide { Ui, objc.Runtime } {
         let here = (Ui.name_of(cmd) ?? "").contains("didFind")
@@ -43,5 +43,5 @@ fn State.learn(mut s: State, n: Obj) needs { Ui, objc.Runtime, objc.ClassRuntime
     let .Some(d) = Ui.entries(Ui.neighbour_cls(), record) else { return }
     let .Some(address) = Ui.get(d, ns("url")) else { return }
     let title = match Ui.get(d, ns("name")) { .Some(t) => words_of(t), .None => "" }
-    s.step(.Near(bleam.app.Near { id: read(.Some(Ui.name(n))), name: if title == "" { "Bleam" } else { title }, address: words_of(address) }))
+    s.step(.Near(circulate.app.Near { id: read(.Some(Ui.name(n))), name: if title == "" { "Circulate" } else { title }, address: words_of(address) }))
 }

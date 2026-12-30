@@ -1,5 +1,5 @@
 /// How old someone should be for a title, from the many marks films and shows carry.
-namespace bleam.server.ages
+namespace circulate.server.ages
 
 /// No mark, or one that says nothing about age.
 pub const UNRATED: i64 = -1

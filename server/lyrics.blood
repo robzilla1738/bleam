@@ -1,20 +1,20 @@
 /// The words of a track, from the file beside it or from its own tags.
-namespace bleam.server.lyrics
+namespace circulate.server.lyrics
 
 /// Reads the words for the track at `path`: `Low Water.lrc` or `Low Water.txt` beside it, or what the file carries.
-pub fn read(path: str) -> bleam.api.Lyrics needs { std.sys.Fs, std.sys.Process } {
-    let beside = "${bleam.server.names.folder(path)}/${bleam.server.names.stem(path)}"
+pub fn read(path: str) -> circulate.api.Lyrics needs { std.sys.Fs, std.sys.Process } {
+    let beside = "${circulate.server.names.folder(path)}/${circulate.server.names.stem(path)}"
     for ext in ["lrc", "txt"] {
         let text = std.sys.Fs.read_text("$beside.$ext") ?? ""
         if text != "" { return parse(text) }
     }
-    parse(bleam.server.probe.lyrics(path))
+    parse(circulate.server.probe.lyrics(path))
 }
 
 /// Reads plain words, or the `[01:23.45]` times of an LRC file.
-pub fn parse(text: str) -> bleam.api.Lyrics {
-    let timed: Vec<bleam.api.Line> = []
-    let plain: Vec<bleam.api.Line> = []
+pub fn parse(text: str) -> circulate.api.Lyrics {
+    let timed: Vec<circulate.api.Line> = []
+    let plain: Vec<circulate.api.Line> = []
     let shift: i64 = 0
     for raw in text.lines() {
         let rest = raw.trim()
@@ -30,17 +30,17 @@ pub fn parse(text: str) -> bleam.api.Lyrics {
             else if !inside.contains(":") { break }
             rest = rest[close + 1..].trim()
         }
-        for ms in at { timed.push(bleam.api.Line { at: if ms > shift { ms - shift } else { 0 }, text: rest.clone() }) }
+        for ms in at { timed.push(circulate.api.Line { at: if ms > shift { ms - shift } else { 0 }, text: rest.clone() }) }
         let about = raw.trim().starts_with("[") && rest == ""
-        if at.len() == 0 && !about { plain.push(bleam.api.Line { text: rest }) }
+        if at.len() == 0 && !about { plain.push(circulate.api.Line { text: rest }) }
     }
     if timed.len() == 0 {
         let n = plain.len()
         while n > 0 && plain[n - 1].text == "" { n -= 1 }
-        return bleam.api.Lyrics { timed: false, lines: plain[0..n].to_vec() }
+        return circulate.api.Lyrics { timed: false, lines: plain[0..n].to_vec() }
     }
     timed.sort_by { a, b => a.at.cmp(b.at) }
-    bleam.api.Lyrics { timed: true, lines: timed }
+    circulate.api.Lyrics { timed: true, lines: timed }
 }
 
 /// `01:23.45` in milliseconds.

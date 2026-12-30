@@ -1,5 +1,5 @@
 /// Nodes as UIKit views: one view each, placed by numbers the app worked out.
-namespace bleam.apple
+namespace circulate.apple
 
 /// What a view's tag says besides its node: the node's number is in the lower half.
 priv const LIVE: i64 = 1 << 32
@@ -14,13 +14,13 @@ fn Spot.box(s: Spot) -> objc.CgRect { objc.CgRect.new(s.x, s.y, s.w, s.h) }
 
 /// Room a label gets above and below its box. A label leaves out a last line that doesn't fit to the pixel, and
 /// letters set tight reach outside their line. What a label shows stays in its middle, so the room changes nothing else.
-fn tail(n: stage.Node<bleam.app.Msg>) -> f32 {
+fn tail(n: stage.Node<circulate.app.Msg>) -> f32 {
     if !(n.kind is .Text) { return 0.0 }
     let t = n.text_type
     if t.lines != 1 { t.size * t.leading * 0.5 } else if t.leading < 1.25 { t.size * 0.2 } else { 0.0 }
 }
 
-fn spot(n: stage.Node<bleam.app.Msg>, scale: f64) -> Spot {
+fn spot(n: stage.Node<circulate.app.Msg>, scale: f64) -> Spot {
     let more = tail(n)
     let x = (n.x.to_f64() * scale).round() / scale
     let y = ((n.y - more).to_f64() * scale).round() / scale
@@ -53,7 +53,7 @@ fn split(s: stage.Style) -> bool { s.shadow != .None && (s.clip || s.fill is .Fa
 @derive(Copy)
 struct Suit { style: stage.Style, kind: stage.Kind, flow: stage.Flow, width: f32, height: f32 }
 
-fn suit(n: stage.Node<bleam.app.Msg>) -> Suit { Suit { style: n.style, kind: n.kind, flow: n.flow, width: n.width, height: n.height } }
+fn suit(n: stage.Node<circulate.app.Msg>) -> Suit { Suit { style: n.style, kind: n.kind, flow: n.flow, width: n.width, height: n.height } }
 
 /// Everything about a box but its place. `outer` is the node's view and `inner` holds its children.
 fn dress(outer: Obj, inner: Obj, n: Suit, animate: bool) needs { Ui } {
@@ -82,11 +82,63 @@ fn dress(outer: Obj, inner: Obj, n: Suit, animate: bool) needs { Ui } {
             Ui.set_end(l, objc.CgPoint.new((x + reach).to_f64(), (y + reach * n.width / n.height.max(1.0)).to_f64()))
             shine(l, [from, to], [], ms)
         },
+        .Hatch { .. } => plain(inner, .None, false),
+        .Grain => if Ui.image_named(Ui.image_cls(), ns("grain")) is .Some(i) { Ui.set_ground(inner, .Some(Ui.pattern(Ui.color_cls(), i))) },
     }
+    if s.fill is .Hatch { color: c, step } { hatch(l, c, step.to_f64(), n.width.to_f64(), n.height.to_f64()) } else { unhatch(l) }
+    Ui.set_mask(Ui.layer(outer), if s.torn { ragged(n.width, n.height) } else { Option<Obj>.None })
     let slope = s.fill is .Fade { .. } | .Blend { .. } | .Glow { .. }
-    if !(n.flow is .ScrollX | .ScrollY) { Ui.set_clips(inner, s.clip || n.kind is .Image || (r > 0.0 && (slope || s.blur > 0.0))) }
+    if !(n.flow is .ScrollX | .ScrollY) { Ui.set_clips(inner, s.clip || n.kind is .Image || s.fill is .Hatch { .. } || (r > 0.0 && (slope || s.blur > 0.0))) }
     Ui.set_alpha(outer, s.opacity.to_f64())
     shade(outer, s, n.width.to_f64(), n.height.to_f64(), r)
+}
+
+/// Slanted lines across a box, as a layer behind what the box holds. The box's layer keeps it by name.
+fn hatch(l: Obj, c: stage.Color, step: f64, w: f64, h: f64) needs { Ui } {
+    let lines = match Ui.value(l, ns("hatch")) {
+        .Some(x) => x,
+        .None => {
+            let x = Ui.new_layer(Ui.shape_cls())
+            Ui.set_path(l, x, ns("hatch"))
+            Ui.tuck(l, x, 0)
+            x
+        },
+    }
+    let p = Ui.path(Ui.path_cls())
+    // How far apart the lines are along the box, and how thick: as in CSS, which measures across them.
+    let every = step * 1.414_213_6
+    let thick = every * 0.42
+    let x = -h
+    while x < w {
+        Ui.move_to(p, objc.CgPoint.new(x, h))
+        Ui.line_to(p, objc.CgPoint.new(x + h, 0.0))
+        Ui.line_to(p, objc.CgPoint.new(x + h + thick, 0.0))
+        Ui.line_to(p, objc.CgPoint.new(x + thick, h))
+        Ui.close(p)
+        x += every
+    }
+    Ui.set_outline(lines, Ui.cg_path(p))
+    Ui.set_fill(lines, .Some(cg(c)))
+}
+
+fn unhatch(l: Obj) needs { Ui } {
+    if Ui.value(l, ns("hatch")) is .Some(x) {
+        Ui.unlayer(x)
+        Ui.unset(l, .None, ns("hatch"))
+    }
+}
+
+/// What shows of a torn box, for its layer to be cut out with.
+fn ragged(w: f32, h: f32) -> Option<Obj> needs { Ui } {
+    let around = stage.torn(w, h)
+    if around.len() < 3 { return .None }
+    let p = Ui.path(Ui.path_cls())
+    Ui.move_to(p, objc.CgPoint.new(around[0].0.to_f64(), around[0].1.to_f64()))
+    for at in around[1..] { Ui.line_to(p, objc.CgPoint.new(at.0.to_f64(), at.1.to_f64())) }
+    Ui.close(p)
+    let shape = Ui.new_layer(Ui.shape_cls())
+    Ui.set_outline(shape, Ui.cg_path(p))
+    .Some(shape)
 }
 
 /// A flat colour. Over a blur it goes on the blurred picture, not behind it.
@@ -190,10 +242,10 @@ fn grow(v: Obj, k: f64, ms: u32) needs { Ui, objc.BlockRuntime } { ease(ms, Ui.o
 /// Draws an icon into a view from its outline.
 fn trace(v: Obj, name: str, size: f64, c: stage.Color) needs { Ui } {
     let l = Ui.layer(v)
-    let d = bleam.page.icon(name)
+    let d = circulate.page.icon(name)
     let k = size / 24.0
     let p = Ui.path(Ui.path_cls())
-    for s in bleam.page.outline(d[2..]) {
+    for s in circulate.page.outline(d[2..]) {
         match s {
             .Move(x, y) => Ui.move_to(p, objc.CgPoint.new(x * k, y * k)),
             .Line(x, y) => Ui.line_to(p, objc.CgPoint.new(x * k, y * k)),
@@ -228,12 +280,12 @@ fn spin(l: Obj) needs { Ui } {
 // Making views ------------------------------------------------------------------------------------
 
 /// The view for a new node, and the one its children go in.
-fn State.build(mut s: State, n: stage.Node<bleam.app.Msg>, host: Obj) -> (Obj, Obj) needs { Ui, objc.Runtime } {
+fn State.build(mut s: State, n: stage.Node<circulate.app.Msg>, host: Obj) -> (Obj, Obj) needs { Ui, objc.Runtime } {
     let tv = s.app.env.device is .Tv
     match n.kind {
         .Box => {
             if n.flow is .ScrollX | .ScrollY {
-                let v = make(class_named(c"BleamScroll") ?? Ui.scroll_cls())
+                let v = make(class_named(c"CirculateScroll") ?? Ui.scroll_cls())
                 let down = n.flow is .ScrollY
                 Ui.set_bar_x(v, false)
                 Ui.set_bar_y(v, false)
@@ -247,7 +299,7 @@ fn State.build(mut s: State, n: stage.Node<bleam.app.Msg>, host: Obj) -> (Obj, O
                 }
                 return (v, v)
             }
-            let c = class_named(c"BleamBox") ?? Ui.control_cls()
+            let c = class_named(c"CirculateBox") ?? Ui.control_cls()
             let v = make(c)
             let inner = v
             if split(n.style) {
@@ -296,7 +348,7 @@ fn State.build(mut s: State, n: stage.Node<bleam.app.Msg>, host: Obj) -> (Obj, O
             if n.text == "airplay" { if class_named(c"AVRoutePickerView") is .Some(c) {
                 let v = make(c)
                 Ui.set_path(v, color(n.text_type.color), ns("tintColor"))
-                Ui.set_path(v, color(bleam.app.look(s.app).tint), ns("activeTintColor"))
+                Ui.set_path(v, color(circulate.app.look(s.app).tint), ns("activeTintColor"))
                 return (v, v)
             } }
             let v = make(Ui.view_cls())
@@ -304,13 +356,13 @@ fn State.build(mut s: State, n: stage.Node<bleam.app.Msg>, host: Obj) -> (Obj, O
             (v, v)
         },
         .Field => {
-            let v = make(if n.entry is .Long { Ui.long_cls() } else { class_named(c"BleamField") ?? Ui.field_cls() })
+            let v = make(if n.entry is .Long { Ui.long_cls() } else { class_named(c"CirculateField") ?? Ui.field_cls() })
             Ui.set_delegate(v, .Some(host))
             if !(n.entry is .Long) { Ui.target(v, host, sel(c"typed:"), 1 << 17) }
             (v, v)
         },
         .Video => {
-            let v = make(class_named(c"BleamFilm") ?? Ui.view_cls())
+            let v = make(class_named(c"CirculateFilm") ?? Ui.view_cls())
             Ui.set_touchable(v, false)
             Ui.set_ground(v, .Some(color(stage.hex(0))))
             (v, v)
@@ -319,7 +371,7 @@ fn State.build(mut s: State, n: stage.Node<bleam.app.Msg>, host: Obj) -> (Obj, O
 }
 
 /// Says what a view is: whose it is, whether it can be pressed, and what assistive technology calls it.
-fn mark(v: Obj, n: stage.Node<bleam.app.Msg>) needs { Ui } {
+fn mark(v: Obj, n: stage.Node<circulate.app.Msg>) needs { Ui } {
     let live = n.tap is .Some(_) || n.slide is .Some(_) || n.kind is .Field || n.flow is .ScrollX | .ScrollY
     let bits: i64 = (if live { LIVE } else { 0i64 }) | (if n.style.ghost && !live { GHOST } else { 0i64 }) | (if n.style.hover is .Lift { LIFTS } else { 0i64 })
     Ui.set_tag(v, n.id.to_i64() | bits)
@@ -337,7 +389,7 @@ fn mark(v: Obj, n: stage.Node<bleam.app.Msg>) needs { Ui } {
 }
 
 /// Gives a view its colours, letters and behaviour.
-fn State.paint(mut s: State, v: Obj, inner: Obj, n: stage.Node<bleam.app.Msg>) needs { Ui } {
+fn State.paint(mut s: State, v: Obj, inner: Obj, n: stage.Node<circulate.app.Msg>) needs { Ui } {
     mark(v, n)
     match n.kind {
         .Box | .Image | .Video => dress(v, inner, suit(n), false),
@@ -355,7 +407,7 @@ fn State.paint(mut s: State, v: Obj, inner: Obj, n: stage.Node<bleam.app.Msg>) n
     }
 }
 
-fn State.field(mut s: State, v: Obj, n: stage.Node<bleam.app.Msg>) needs { Ui } {
+fn State.field(mut s: State, v: Obj, n: stage.Node<circulate.app.Msg>) needs { Ui } {
     let t = n.text_type
     let f = s.shelf.font(t)
     Ui.set_font(v, f)
@@ -388,7 +440,7 @@ fn State.field(mut s: State, v: Obj, n: stage.Node<bleam.app.Msg>) needs { Ui } 
 }
 
 /// A node's text, picture or value.
-fn State.fill(mut s: State, v: Obj, n: stage.Node<bleam.app.Msg>, fresh: bool) needs { Ui, objc.Runtime, objc.BlockRuntime } {
+fn State.fill(mut s: State, v: Obj, n: stage.Node<circulate.app.Msg>, fresh: bool) needs { Ui, objc.Runtime, objc.BlockRuntime } {
     match n.kind {
         .Text => if !fresh { Ui.set_styled(v, styled(n.text, n.text_type, s.shelf.font(n.text_type), true)) },
         .Icon => if !fresh && n.text != "airplay" { trace(v, n.text, n.text_type.size.to_f64(), n.text_type.color) },
@@ -445,8 +497,9 @@ fn State.draw(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.Bl
                 let place = spot(n, scale)
                 let scrolls = n.flow is .ScrollX | .ScrollY
                 if n.style.ease > 0 { ease(n.style.ease, Ui.once({ => put(v, place, scrolls) })) } else { put(v, place, scrolls) }
-                // Corners, shadows and slanted light all depend on the size.
-                if n.kind is .Box { if n.style.fill is .Glow { .. } | .Fade { .. } | .Blend { .. } || n.style.shadow != .None || n.style.radius > 0.0 { dress(v, s.room(id) ?? v, suit(n), false) } }
+                // Corners, torn edges, shadows and slanted light all depend on the size.
+                let sized = n.style.fill is .Glow { .. } | .Fade { .. } | .Blend { .. } | .Hatch { .. }
+                if n.kind is .Box { if sized || n.style.torn || n.style.shadow != .None || n.style.radius > 0.0 { dress(v, s.room(id) ?? v, suit(n), false) } }
             },
             .Paint { id, at } => {
                 let n = s.screen.nodes[at.to_u64()]

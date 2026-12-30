@@ -1,15 +1,15 @@
 /// Home, libraries, search and the watch list.
-namespace bleam.app
+namespace circulate.app
 
 /// Space the navigation takes at the top and bottom of a page.
 pub fn Look.head(l: Look) -> f32 { match l.form { .Phone => l.top + 56.0, .Wide => l.top + 76.0, .Tv => 128.0 } }
 pub fn Look.foot(l: Look) -> f32 { l.strip + (match l.form { .Phone => l.bottom + 96.0, .Wide => 72.0, .Tv => 88.0 }) }
 
 /// The title in the home page's banner, if it has one.
-pub fn App.featured(a: App) -> Option<bleam.api.Card> {
+pub fn App.featured(a: App) -> Option<circulate.api.Card> {
     match a.home {
-        .Ready(h) => if h.shelves.len() > 0 && h.shelves[0].id == "hero" && a.hero < h.shelves[0].items.len() { .Some(h.shelves[0].items[a.hero].clone()) } else { Option<bleam.api.Card>.None },
-        _ => Option<bleam.api.Card>.None,
+        .Ready(h) => if h.shelves.len() > 0 && h.shelves[0].id == "hero" && a.hero < h.shelves[0].items.len() { .Some(h.shelves[0].items[a.hero].clone()) } else { Option<circulate.api.Card>.None },
+        _ => Option<circulate.api.Card>.None,
     }
 }
 
@@ -25,13 +25,17 @@ pub fn home(mut v: stage.Ui<Msg>, a: App, l: Look) {
                 v.col(stage.Style { gap: (if l.form is .Phone { 30.0f32 } else { 38.0f32 }) * l.k, pad: stage.edges(0.0, 0.0, l.foot(), 0.0) }) { mut v =>
                     let gathered = a.of_kind("collection")
                     let shown = gathered.len() == 0
+                    if h.shelves[0].id != "hero" { open_rooms(mut v, a, l) }
                     for s in h.shelves {
                         // Collections come after what is new and before the genres.
                         if !shown && s.id.starts_with("genre-") {
                             decks(mut v, a, l, "Collections", gathered, .Some(Msg.Go(.Collections)))
                             shown = true
                         }
-                        if s.id == "hero" { hero(mut v, a, l, s.items) } else {
+                        if s.id == "hero" {
+                            hero(mut v, a, l, s.items)
+                            open_rooms(mut v, a, l)
+                        } else {
                             let library = if s.id.starts_with("library-") { std.num.parse_i64(s.id[8..]) ?? 0 } else { 0 }
                             shelf(mut v, a, l, s, if library > 0 { Option<Msg>.Some(Msg.Go(.Library(library))) } else { Option<Msg>.None })
                         }
@@ -51,14 +55,14 @@ priv fn welcome_home(mut v: stage.Ui<Msg>, a: App, l: Look) {
     if scanning {
         blank(mut v, l, "spinner", "Going through your files", "Titles appear here as they're found. The first look through a large library can take a while.", .None)
     } else if a.owner() {
-        blank(mut v, l, "library", "Add your first library", "Point Bleam at a folder of films, shows or home videos. Your files stay where they are.", .Some(("Add a library", Msg.Open(.Library(0)))))
+        blank(mut v, l, "library", "Add your first library", "Point Circulate at a folder of films, shows or home videos. Your files stay where they are.", .Some(("Add a library", Msg.Open(.Library(0)))))
     } else {
         blank(mut v, l, "library", "Nothing shared with you yet", "Ask the owner of this server to give you access to a library.", .None)
     }
 }
 
 /// The banner: one title's picture lighting the top of the page.
-priv fn hero(mut v: stage.Ui<Msg>, a: App, l: Look, items: Vec<bleam.api.Card>) {
+priv fn hero(mut v: stage.Ui<Msg>, a: App, l: Look, items: Vec<circulate.api.Card>) {
     if a.hero >= items.len() { return }
     let c = items[a.hero]
     let tall: f32 = match l.form { .Phone => (l.w * 1.24).min(l.h * 0.72), .Tv => 760.0, .Wide => (l.w * 0.46).min(l.h * 0.80).max(460.0) }
@@ -68,7 +72,7 @@ priv fn hero(mut v: stage.Ui<Msg>, a: App, l: Look, items: Vec<bleam.api.Card>) 
         v.col(stage.Style { pin: .Some(stage.Pin { left: .Some(l.gutter), right: .Some(l.gutter), bottom: .Some(match l.form { .Phone => 4.0, .Tv => 60.0, .Wide => 36.0 }) }), gap: 14.0 * l.k, align: .Start }) { mut v =>
             v.keyed("words-${c.id}")
             v.col(stage.Style { gap: 12.0 * l.k, align: .Start, enter: .Rise, max_w: 720.0 * l.k }) { mut v =>
-                let size: f32 = match l.form { .Phone => 38.0, .Tv => 58.0, .Wide => (l.w * 0.050).clamp(44.0, 80.0) }
+                let size: f32 = match l.form { .Phone => 64.0, .Tv => 100.0, .Wide => (l.w * 0.086).clamp(72.0, 150.0) }
                 v.text(c.title, stage.Type { lines: 3, ..l.display(size) })
                 facts(mut v, l, c, .None)
                 if l.form != .Phone { v.text(c.overview, stage.Type { lines: 2, ..tinted(l.body(), l.ink.fade(0.82)) }, stage.Style { max_w: 560.0 * l.k }) }
@@ -82,14 +86,14 @@ priv fn hero(mut v: stage.Ui<Msg>, a: App, l: Look, items: Vec<bleam.api.Card>) 
         if items.len() > 1 {
             if l.form is .Phone {
                 v.row(stage.Style { pin: .Some(stage.Pin { right: .Some(l.gutter), bottom: .Some(22.0) }), gap: 6.0, align: .Center }) { mut v =>
-                    for i in 0..items.len() { v.stack(stage.Style { w: .Px(if i == a.hero { 16.0 } else { 6.0 }), h: .Px(6.0), radius: 3.0, fill: .Flat(if i == a.hero { l.tint } else { l.ink.fade(0.34) }), ease: 300 }) { _ => } }
+                    for i in 0..items.len() { v.stack(stage.Style { w: .Px(if i == a.hero { 18.0 } else { 7.0 }), h: .Px(3.0), fill: .Flat(if i == a.hero { l.tint } else { l.ink.fade(0.34) }), ease: 300 }) { _ => } }
                 }
             } else if l.w > 980.0 && l.form is .Wide {
                 v.row(stage.Style { pin: .Some(stage.Pin { right: .Some(l.gutter), bottom: .Some(38.0) }), gap: 8.0, align: .End }) { mut v =>
                     for i in 0..items.len() {
                         let on = i == a.hero
                         v.tap(stage.Tap { send: .Hero(i), label: "Show ${items[i].title}", on }, stage.Style {
-                            w: .Px(if on { 92.0 } else { 58.0 }), h: .Px(52.0), radius: 7.0, clip: true, opacity: if on { 1.0 } else { 0.55 }, ease: 320, border: if on { 2.0 } else { 0.0 }, line: l.tint, hover: .Glow, fill: .Flat(stage.hex(items[i].glow)),
+                            w: .Px(if on { 92.0 } else { 58.0 }), h: .Px(52.0), clip: true, opacity: if on { 1.0 } else { 0.55 }, ease: 320, border: if on { 2.0 } else { 0.0 }, line: l.tint, hover: .Glow, fill: .Flat(stage.hex(items[i].glow)),
                         }) { mut v => if items[i].wide != "" { v.image(a.picture(items[i].wide, 160.0), stage.Style { pin: stage.cover() }) } }
                     }
                 }
@@ -99,13 +103,13 @@ priv fn hero(mut v: stage.Ui<Msg>, a: App, l: Look, items: Vec<bleam.api.Card>) 
 }
 
 /// A title's picture, melting into the page at its foot and on its reading side.
-pub fn backdrop(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Card, tall: f32) {
+pub fn backdrop(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, tall: f32) {
     if c.wide != "" { v.image(a.picture(c.wide, l.w), stage.Style { pin: stage.cover(), enter: .Fade }) } else {
         v.stack(stage.Style { pin: stage.cover(), fill: .Glow { x: 0.7, y: 0.2, reach: 0.8, from: l.glow, to: l.paper } }) { _ => }
     }
     let p = l.paper
-    // The beam: this title's own light, falling across its page.
-    v.stack(stage.Style { pin: stage.cover(), ease: 700, fill: .Glow { x: 0.06, y: 0.9, reach: 0.62, from: l.glow.fade(0.50), to: l.glow.fade(0.0) } }) { _ => }
+    // Smoke in the corner, where the words are.
+    v.stack(stage.Style { pin: stage.cover(), ease: 700, fill: .Glow { x: 0.06, y: 0.9, reach: 0.62, from: l.smoke().fade(0.38), to: l.smoke().fade(0.0) } }) { _ => }
     if l.form is .Phone {
         v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), bottom: .Some(0.0) }), h: .Px(tall * 0.62), ease: 700, fill: .Fade { angle: 180.0, from: p.fade(0.0), to: p.fade(0.92) } }) { _ => }
     } else {
@@ -117,9 +121,9 @@ pub fn backdrop(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Card, tall: 
 }
 
 /// Year, length and the like, on one line.
-pub fn facts(mut v: stage.Ui<Msg>, l: Look, c: bleam.api.Card, d: Option<bleam.api.Detail>) {
+pub fn facts(mut v: stage.Ui<Msg>, l: Look, c: circulate.api.Card, d: Option<circulate.api.Detail>) {
     v.row(stage.Style { gap: 12.0 * l.k, align: .Center }) { mut v =>
-        let t = stage.Type { weight: 550, tabular: true, ..tinted(one_line(l.body()), l.ink.fade(0.86)) }
+        let t = l.data()
         if c.year > 0 { v.text("${c.year}", t) }
         if c.duration > 0 && c.kind != "show" { v.text(length(c.duration), t) }
         if c.kind == "show" && c.unwatched > 0 { v.text(count(c.unwatched, "episode to watch", "episodes to watch"), t) }
@@ -174,7 +178,7 @@ pub fn grid_of(mut v: stage.Ui<Msg>, l: Look, n: u64, shape: Shape, tile: (mut s
 }
 
 /// Titles in rows.
-priv fn tiles(mut v: stage.Ui<Msg>, a: App, l: Look, items: Vec<bleam.api.Card>, wide: bool, focus: bool = false) {
+priv fn tiles(mut v: stage.Ui<Msg>, a: App, l: Look, items: Vec<circulate.api.Card>, wide: bool, focus: bool = false) {
     grid_of(mut v, l, items.len(), if wide { .Wide } else { .Poster }) { mut v, i, width =>
         if wide { wide_tile(mut v, a, l, items[i], width, false, focus && i == 0) } else { poster_tile(mut v, a, l, items[i], width, focus && i == 0) }
     }
@@ -185,7 +189,7 @@ pub fn sort_name(sort: str) -> str { match sort { "added" => "Newest here", "yea
 /// The heading of a page without a banner.
 pub fn page_title(mut v: stage.Ui<Msg>, l: Look, title: str, under: str) {
     v.col(stage.Style { pad: stage.edges(l.head() + (if l.form is .Phone { 4.0f32 } else { 22.0f32 }), l.gutter, 20.0 * l.k, l.gutter), gap: 6.0 * l.k }) { mut v =>
-        v.text(title, stage.Type { lines: 2, ..l.display(if l.form is .Phone { 32.0 } else { 44.0 }) })
+        v.text(title, stage.Type { lines: 2, ..l.display(if l.form is .Phone { 54.0 } else if l.form is .Tv { 72.0 } else { 84.0 }) })
         if under != "" { v.text(under, l.body()) }
     }
 }
@@ -204,7 +208,7 @@ pub fn library(mut v: stage.Ui<Msg>, a: App, l: Look, id: i64) {
         } }
         page_title(mut v, l, name, many)
         if music && g.total > 0 { v.row(stage.Style { pad: stage.edges(0.0, l.gutter, 18.0 * l.k, l.gutter) }) { mut v => button(mut v, l, .Bright, "shuffle", "Shuffle everything", .MixLibrary(id)) } }
-        v.shelf("filters-$id", stage.Style { pad: stage.sides(l.gutter, l.halo()), gap: 8.0 * l.k, align: .Center }) { mut v =>
+        v.shelf("filters-$id", stage.Style { pad: stage.sides(l.gutter, l.halo()), gap: l.apart(), align: .Center }) { mut v =>
             if music {
                 for x in [("album", "Albums"), ("artist", "Artists"), ("track", "Songs")] { choice(mut v, l, x.1, what == x.0, .SetKind(id, x.0.clone())) }
                 divide(mut v, l)
@@ -220,7 +224,7 @@ pub fn library(mut v: stage.Ui<Msg>, a: App, l: Look, id: i64) {
         else if g.items.len() == 0 && g.busy { pending(mut v, l) }
         else if g.items.len() == 0 {
             if g.genre != "" || g.unwatched { blank(mut v, l, "check", "Nothing matches", "No title here fits those choices.", .Some(("Show everything", if g.genre != "" { Msg.SetGenre(id, "") } else { Msg.SetUnwatched(id, false) }))) }
-            else { blank(mut v, l, "library", "No titles yet", "Bleam looks through this library's folders every fifteen minutes.", if a.owner() { Option<(str, Msg)>.Some(("Look now", Msg.Scan(id))) } else { Option<(str, Msg)>.None }) }
+            else { blank(mut v, l, "library", "No titles yet", "Circulate looks through this library's folders every fifteen minutes.", if a.owner() { Option<(str, Msg)>.Some(("Look now", Msg.Scan(id))) } else { Option<(str, Msg)>.None }) }
         } else if !music { tiles(mut v, a, l, g.items, kind == "videos", true) }
         else if what == "track" { track_list(mut v, a, l, g.items, Rows { from: .Library(id), album: true }, true) }
         else { grid_of(mut v, l, g.items.len(), .Square) { mut v, i, width =>
@@ -247,17 +251,17 @@ pub fn browse(mut v: stage.Ui<Msg>, a: App, l: Look) {
 }
 
 /// How much is in a library.
-pub fn holds_of(x: bleam.api.Library) -> str { if x.kind == "music" { count(x.count, "album", "albums") } else { count(x.count, "title", "titles") } }
+pub fn holds_of(x: circulate.api.Library) -> str { if x.kind == "music" { count(x.count, "album", "albums") } else { count(x.count, "title", "titles") } }
 
 /// A wide button with a picture behind it.
 priv fn band(mut v: stage.Ui<Msg>, a: App, l: Look, name: str, under: str, art: str, send: Msg) {
-    v.tap(stage.Tap { send: send.clone(), label: name.clone() }, stage.Style { h: .Px(92.0), radius: 14.0, clip: true, fill: .Flat(l.panel), align: .Center, hover: .Glow }) { mut v =>
+    v.tap(stage.Tap { send: send.clone(), label: name.clone() }, stage.Style { h: .Px(92.0), clip: true, fill: .Flat(l.panel), align: .Center, hover: .Glow }) { mut v =>
         v.stack(stage.Style { pin: stage.cover() }) { mut v =>
             if art != "" { v.image(a.picture(art, l.w), stage.Style { pin: stage.cover() }) }
             v.stack(stage.Style { pin: stage.cover(), fill: .Fade { angle: 90.0, from: DARK.fade(0.86), to: DARK.fade(0.18) } }) { _ => }
         }
         v.col(stage.Style { pad: stage.sides(20.0, 0.0), gap: 2.0, grow: 1.0 }) { mut v =>
-            v.text(name, one_line(l.display(21.0)))
+            v.text(name, one_line(l.display(30.0)))
             v.text(under, one_line(l.small()))
         }
     }
@@ -268,10 +272,10 @@ priv fn band(mut v: stage.Ui<Msg>, a: App, l: Look, name: str, under: str, art: 
 pub fn search(mut v: stage.Ui<Msg>, a: App, l: Look) {
     leaf(mut v, a, l, "/search", .None) { mut v =>
         v.col(stage.Style { pad: stage.edges(l.head() + (if l.form is .Phone { 2.0f32 } else { 26.0f32 }), l.gutter, 26.0 * l.k, l.gutter) }) { mut v =>
-            v.row(stage.Style { h: .Px((if l.form is .Phone { 50.0f32 } else { 64.0f32 }) * l.k), max_w: 760.0 * l.k, pad: stage.sides(18.0 * l.k, 0.0), gap: 12.0 * l.k, align: .Center, radius: 16.0 * l.k, fill: .Flat(l.ink.fade(0.08)), border: 1.0, line: l.ink.fade(0.14) }) { mut v =>
+            v.row(stage.Style { h: .Px((if l.form is .Phone { 50.0f32 } else { 64.0f32 }) * l.k), max_w: 760.0 * l.k, pad: stage.sides(18.0 * l.k, 0.0), gap: 12.0 * l.k, align: .Center, fill: .Flat(l.ink.fade(0.08)), border: 1.0, line: l.ink.fade(0.14) }) { mut v =>
                 v.icon("search", 20.0 * l.k, l.soft)
                 v.field(stage.Input { value: a.forms.query.clone(), hint: if a.has_music() { "Titles, people, songs" } else { "Titles, people, episodes" }, entry: .Search, change: Msg.Type(.Query, ""), label: "Search", submit: .None, focus: true },
-                    stage.Type { size: (if l.form is .Phone { 17.0f32 } else { 21.0f32 }) * l.k, weight: 500, leading: 1.3, color: l.ink }, stage.Style { grow: 1.0, h: .Full })
+                    stage.Type { size: (if l.form is .Phone { 17.0f32 } else { 20.0f32 }) * l.k, ..l.strong() }, stage.Style { grow: 1.0, h: .Full })
             }
         }
         match a.results {

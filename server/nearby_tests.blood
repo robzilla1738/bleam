@@ -1,8 +1,8 @@
-namespace bleam.server.nearby
+namespace circulate.server.nearby
 
 priv fn here() -> std.sys.Ipv4Addr { std.sys.Ipv4Addr.from_octets([192, 168, 1, 20]) }
 
-priv fn attic() -> Sign { Sign { title: "The Attic", label: "bleam-1a2b3c4d", port: 8_420 } }
+priv fn attic() -> Sign { Sign { title: "The Attic", label: "circulate-1a2b3c4d", port: 8_420 } }
 
 /// A question as an app sends it.
 priv fn question(names: Vec<(str, u16)>, id: u64 = 0) -> Vec<u8> {
@@ -32,16 +32,16 @@ priv fn holds(p: Vec<u8>, text: str) -> bool {
 }
 
 test "an app that asks who is here learns the name and the address" {
-    let a = said(question([("_Bleam._tcp.local", PTR)]))
+    let a = said(question([("_Circulate._tcp.local", PTR)]))
     // One answer, and the rest of what it needs beside it.
     assert short(a, 2) == .Some(0x8400) && short(a, 4) == .Some(0) && short(a, 6) == .Some(1) && short(a, 10) == .Some(3)
-    assert holds(a, "name=The Attic") && holds(a, "url=http://192.168.1.20:8420") && holds(a, "bleam-1a2b3c4d")
+    assert holds(a, "name=The Attic") && holds(a, "url=http://192.168.1.20:8420") && holds(a, "circulate-1a2b3c4d")
     // Answers are not questions.
     assert read(a) is .None
 }
 
 test "questions about other things get no answer" {
-    for n in ["_airplay._tcp.local", "other._bleam._tcp.local", "bleam-ffffffff.local"] {
+    for n in ["_airplay._tcp.local", "other._circulate._tcp.local", "circulate-ffffffff.local"] {
         assert heard(question([(n.clone(), ANY)])).asks.len() == 1 && said(question([(n.clone(), ANY)])) == []
     }
 }

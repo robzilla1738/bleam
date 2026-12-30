@@ -1,0 +1,101 @@
+namespace circulate.server.rooms
+
+/// A film someone already watched, and was in the middle of again.
+priv fn card() -> circulate.api.Card {
+    circulate.api.Card {
+        id: 7, kind: "movie", title: "Paper Moons", library: 1, show: 0, show_title: "", season: 0, episode: 0, last_episode: 0, overview: "", year: 2020,
+        poster: "", wide: "", tint: 0, glow: 0, duration: 100_000, position: 40_000, watched: true, unwatched: 0,
+    }
+}
+
+priv fn person(id: i64, name: str) -> circulate.server.auth.Person { circulate.server.auth.Person { id, name: name.clone(), owner: false, hue: 200, can_download: false } }
+
+/// A room two players are in, both with their film on, at 10 seconds into it. The clock says 1,000.
+priv fn evening() -> Room {
+    let r = open("R", card(), 10_000, false, 1_000)
+    r.join("a", person(1, "Ada"), 1_000)
+    r.join("b", person(2, "Bo"), 1_000)
+    for k in ["a", "b"] { assert r.act(does(k, "ready"), .None, 1_000) }
+    r
+}
+
+priv fn does(key: str, what: str) -> circulate.api.RoomStep { circulate.api.RoomStep { key: key.clone(), what: what.clone() } }
+
+test "a room runs from where it was put, at the speed it was given, and not past the end" {
+    let r = evening()
+    assert r.place(5_000) == 10_000
+    assert r.act(does("a", "play"), .None, 5_000)
+    assert r.place(9_000) == 14_000
+    assert r.act(circulate.api.RoomStep { key: "b", what: "speed", speed: 200 }, .None, 9_000)
+    assert r.place(10_000) == 16_000
+    assert r.act(circulate.api.RoomStep { key: "b", what: "seek", position: 50_000 }, .None, 10_000)
+    assert r.place(11_000) == 52_000 && r.place(900_000) == 100_000
+    assert r.act(does("b", "pause"), .None, 12_000)
+    assert r.place(20_000) == 54_000 && !r.running
+}
+
+test "everyone waits for a player that ran dry, but not forever" {
+    let r = evening()
+    assert r.act(does("a", "play"), .None, 1_000)
+    assert r.act(does("b", "waiting"), .None, 3_000)
+    assert !r.running && r.going && r.place(8_000) == 12_000
+    assert r.act(does("b", "ready"), .None, 8_000)
+    assert r.running && r.place(9_000) == 13_000
+    assert r.act(does("b", "waiting"), .None, 9_000)
+    r.settle(9_000 + PATIENCE)
+    assert r.running
+    assert r.seen_by("a", 0, 0, 9_000 + PATIENCE).people[1].state == "behind"
+}
+
+test "someone who comes in later holds nobody up" {
+    let r = evening()
+    assert r.act(does("a", "play"), .None, 1_000)
+    r.join("c", person(3, "Cleo"), 2_000)
+    assert r.running && r.place(4_000) == 13_000
+}
+
+test "the next film starts when everyone has it" {
+    let r = evening()
+    assert r.act(does("a", "play"), .None, 1_000)
+    let next = circulate.api.Card { id: 8, ..card() }
+    assert r.act(circulate.api.RoomStep { after: 7, ..does("a", "next") }, .Some(next), 2_000)
+    // The other one asks a moment later, and has something else in mind.
+    let other = circulate.api.Card { id: 9, ..card() }
+    assert r.act(circulate.api.RoomStep { after: 7, ..does("b", "next") }, .Some(other), 2_100)
+    assert r.item == 8 && !r.running && r.place(4_000) == 0
+    assert r.act(does("a", "ready"), .None, 3_000) && !r.running
+    assert r.act(does("b", "ready"), .None, 3_500) && r.running && r.place(4_500) == 1_000
+    assert r.deeds.filter({ d => d.what == "next" }).len() == 1
+}
+
+test "people hear what the others did, once, and not what they did themselves" {
+    let r = evening()
+    let before = r.rev
+    assert r.act(does("a", "play"), .None, 2_000)
+    assert r.seen_by("b", before, 0, 2_000).news == [circulate.api.News { who: "Ada", what: "play" }]
+    assert r.seen_by("a", before, 0, 2_000).news.len() == 0
+    assert r.seen_by("b", r.rev, 0, 2_000).news.len() == 0
+    // Pressing play when it plays is nothing new.
+    let now = r.rev
+    assert r.act(does("b", "play"), .None, 2_500) && r.rev == now
+}
+
+test "nobody learns from a room how far someone got on their own" {
+    let c = evening().seen_by("b", 0, 0, 1_000).item
+    assert c.position == 0 && !c.watched
+}
+
+test "a room ends with the last one who leaves, and waits for those who fell silent" {
+    let r = evening()
+    assert r.act(does("a", "play"), .None, 1_000)
+    r.leave("a", 2_000)
+    assert !r.over(2_000) && r.members.len() == 1
+    r.settle(1_000 + SILENT)
+    assert r.members.len() == 0 && !r.running && !r.over(1_000 + SILENT)
+    // Bo was last heard at 1,000, when it had just begun.
+    let kept = r.place(1_000 + SILENT)
+    r.join("b2", person(2, "Bo"), 500_000)
+    assert r.place(500_000) == kept && !r.going
+    r.leave("b2", 500_000)
+    assert r.over(500_000)
+}

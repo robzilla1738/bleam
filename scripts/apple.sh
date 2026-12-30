@@ -1,9 +1,9 @@
 #!/bin/sh
 # Builds the iPhone, iPad and Apple TV app on a Mac with Xcode.
-#   scripts/apple.sh ios-sim|tvos-sim     an app for the simulator, in build/apple/<target>/Bleam.app
+#   scripts/apple.sh ios-sim|tvos-sim     an app for the simulator, in build/apple/<target>/Circulate.app
 #   scripts/apple.sh ios|tvos             the same for a device, not signed
 #   ... --dev                             quick to build and slower to run
-# To run it on your own iPhone or Apple TV, open apple/Bleam.xcodeproj and choose your team. Xcode then calls
+# To run it on your own iPhone or Apple TV, open apple/Circulate.xcodeproj and choose your team. Xcode then calls
 # this script with --xcode for the program itself, and does the resources and the signing.
 set -eu
 cd "$(dirname "$0")/.."
@@ -27,12 +27,12 @@ case "$target" in
 esac
 out="build/apple/$target"
 mkdir -p "$out"
-blood build bleam.apple $dev --target "$target-arm64" --emit staticlib -o "$out/libbleam.a"
+blood build circulate.apple $dev --target "$target-arm64" --emit staticlib -o "$out/libcirculate.a"
 
-# The program starts in Blood: `bleam_main` takes the place of C's `main`.
+# The program starts in Blood: `circulate_main` takes the place of C's `main`.
 link() {
     mkdir -p "$(dirname "$1")"
-    xcrun -sdk "$platform" clang -target "$triple" -o "$1" "$out/libbleam.a" -Wl,-e,_bleam_main -Wl,-dead_strip \
+    xcrun -sdk "$platform" clang -target "$triple" -o "$1" "$out/libcirculate.a" -Wl,-e,_circulate_main -Wl,-dead_strip \
         -framework UIKit -framework Foundation -framework QuartzCore -framework CoreGraphics -framework AVFoundation -framework AVKit \
         -framework CoreMedia -framework CoreText -framework Security -framework MediaPlayer -lobjc
 }
@@ -41,11 +41,11 @@ if [ -n "$xcode" ]; then
     exit 0
 fi
 
-app="$out/Bleam.app"
+app="$out/Circulate.app"
 rm -rf "$app"
-link "$app/Bleam"
-sed -e "s/\$(PRODUCT_BUNDLE_IDENTIFIER)/app.bleam.client/" -e "s/\$(EXECUTABLE_NAME)/Bleam/" "apple/res/$plist.plist" > "$app/Info.plist"
-cp apple/res/Archivo.ttf apple/res/Archivo-license.txt "$app/"
+link "$app/Circulate"
+sed -e "s/\$(PRODUCT_BUNDLE_IDENTIFIER)/app.circulate.client/" -e "s/\$(EXECUTABLE_NAME)/Circulate/" "apple/res/$plist.plist" > "$app/Info.plist"
+cp apple/res/*.ttf apple/res/*-license.txt "apple/res/grain@2x.png" "$app/"
 if [ "$res" = tv ]; then icon="--app-icon Icon --target-device tv"; families=3
 else icon="--app-icon AppIcon --target-device iphone --target-device ipad"; families="1 2"; fi
 xcrun actool "apple/res/$res/Assets.xcassets" --compile "$app" --platform "$platform" --minimum-deployment-target 17.4 $icon \

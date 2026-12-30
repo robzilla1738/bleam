@@ -2,7 +2,7 @@
 ///
 /// The clients light their screens with them, so each has to stay readable on a near-black
 /// background. Both are moved to a fixed range of lightness in OKLCH and keep their hue.
-namespace bleam.server.palette
+namespace circulate.server.palette
 
 @derive(Eq, Show, Copy, std.Json)
 pub struct Palette {

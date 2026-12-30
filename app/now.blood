@@ -1,5 +1,5 @@
 /// The music that is on: its own page, and the bar that stays while someone looks around.
-namespace bleam.app
+namespace circulate.app
 
 /// The page of the track that is on.
 pub fn now(mut v: stage.Ui<Msg>, a: App, l: Look) {
@@ -26,11 +26,11 @@ priv fn in_hand(mut v: stage.Ui<Msg>, a: App, l: Look) {
         }
         if a.side == .Cover {
             v.col(stage.Style { grow: 1.0, align: .Center, justify: .Center, enter: .Fade }) { mut v => cover(mut v, a, l, c, (l.w - l.gutter * 2.0).min(l.h - l.top - l.bottom - 390.0)) }
-            v.col(stage.Style { gap: 2.0 }) { mut v => title_of(mut v, a, l, c, 25.0) }
+            v.col(stage.Style { gap: 2.0 }) { mut v => title_of(mut v, a, l, c, 42.0) }
         } else {
             v.row(stage.Style { gap: 14.0, align: .Center }) { mut v =>
                 cover(mut v, a, l, c, 60.0)
-                v.col(stage.Style { grow: 1.0, gap: 1.0 }) { mut v => title_of(mut v, a, l, c, 18.0) }
+                v.col(stage.Style { grow: 1.0, gap: 1.0 }) { mut v => title_of(mut v, a, l, c, 28.0) }
             }
             beside(mut v, a, l, l.gutter)
         }
@@ -54,12 +54,12 @@ priv fn at_desk(mut v: stage.Ui<Msg>, a: App, l: Look) {
         v.col(stage.Style { w: .Px(size.max(320.0)), justify: .Center, gap: 18.0 }) { mut v =>
             v.keyed("cover${c.show}")
             v.row(stage.Style { justify: .Center, enter: .Fade }) { mut v => cover(mut v, a, l, c, size) }
-            v.col(stage.Style { gap: 3.0 }) { mut v => title_of(mut v, a, l, c, 28.0) }
+            v.col(stage.Style { gap: 3.0 }) { mut v => title_of(mut v, a, l, c, 48.0) }
             timeline(mut v, a, l, size.max(320.0))
             v.row(stage.Style { justify: .Between, align: .Center }) { mut v => transport(mut v, a, l, 62.0) }
         }
         v.col(stage.Style { grow: 1.0, gap: 14.0 }) { mut v =>
-            v.row(stage.Style { gap: 8.0, align: .Center }) { mut v =>
+            v.row(stage.Style { gap: l.apart(), align: .Center }) { mut v =>
                 choice(mut v, l, "Up next", a.side != .Words, .Beside(.Queue))
                 choice(mut v, l, "Words", a.side == .Words, .Beside(.Words))
                 v.space()
@@ -80,10 +80,10 @@ priv fn on_tv(mut v: stage.Ui<Msg>, a: App, l: Look) {
             cover(mut v, a, l, c, 620.0)
             v.col(stage.Style { grow: 1.0, gap: 30.0 }) { mut v =>
                 v.gap(30.0)
-                v.col(stage.Style { gap: 8.0 }) { mut v => title_of(mut v, a, l, c, 40.0) }
+                v.col(stage.Style { gap: 8.0 }) { mut v => title_of(mut v, a, l, c, 66.0) }
                 timeline(mut v, a, l, l.w - l.gutter * 2.0 - 710.0)
                 v.row(stage.Style { gap: 26.0, align: .Center }) { mut v => transport(mut v, a, l, 62.0) }
-                v.row(stage.Style { gap: 18.0 }) { mut v =>
+                v.row(stage.Style { gap: l.apart() }) { mut v =>
                     choice(mut v, l, "Up next", a.side != .Words, .Beside(.Queue))
                     choice(mut v, l, "Words", a.side == .Words, .Beside(.Words))
                 }
@@ -94,11 +94,11 @@ priv fn on_tv(mut v: stage.Ui<Msg>, a: App, l: Look) {
 }
 
 /// A track's name and who plays it.
-priv fn title_of(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Card, size: f32) {
+priv fn title_of(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, size: f32) {
     let p = a.playing[0]
-    v.text(c.title, stage.Type { lines: if size > 20.0 { 2 } else { 1 }, ..l.display(size) })
-    if p.phase is .Broken { v.text(p.error, stage.Type { lines: 2, ..tinted(l.small(), stage.hex(0xffc4b8)) }) }
-    else { v.text(if l.form is .Phone { c.artist } else { "${c.artist} · ${c.show_title}" }, one_line(tinted(stage.Type { weight: 600, ..l.body() }, l.tint))) }
+    v.text(c.title, stage.Type { lines: if size > 30.0 { 2 } else { 1 }, ..l.display(size) })
+    if p.phase is .Broken { v.text(p.error, stage.Type { lines: 2, ..tinted(l.small(), ALARM) }) }
+    else { v.text(if l.form is .Phone { c.artist } else { "${c.artist} · ${c.show_title}" }, one_line(tinted(l.body(), l.tint))) }
 }
 
 /// Where the track is, how much is left, and the line to move along.
@@ -108,7 +108,7 @@ priv fn timeline(mut v: stage.Ui<Msg>, a: App, l: Look, wide: f32) {
     v.col(stage.Style {}) { mut v =>
         scrubber(mut v, a, l, p, wide)
         v.row(stage.Style { justify: .Between }) { mut v =>
-            let t = stage.Type { tabular: true, weight: 550, ..one_line(l.small()) }
+            let t = one_line(l.small())
             v.text(clock(at), t)
             v.text("−${clock(p.info.duration - at)}", t)
         }
@@ -152,12 +152,12 @@ priv fn waiting(mut v: stage.Ui<Msg>, a: App, l: Look, most: u64) {
         v.keyed("q${c.id}-$i")
         v.row(stage.Style { gap: 2.0 * l.k, align: .Center }) { mut v =>
             v.tap(stage.Tap { send: .Jump(i), label: "Play ${c.title}", on }, stage.Style {
-                grow: 1.0, pad: stage.sides(10.0 * l.k, 7.0 * l.k), gap: 14.0 * l.k, radius: 12.0 * l.k, align: .Center, hover: .Fill(l.ink.fade(0.07)), ease: 140,
+                grow: 1.0, pad: stage.sides(10.0 * l.k, 7.0 * l.k), gap: 14.0 * l.k, align: .Center, hover: .Fill(l.ink.fade(0.07)), ease: 140,
                 fill: if on { .Flat(l.ink.fade(0.08)) } else { .None },
             }) { mut v =>
                 thumb(mut v, a, l, c, 44.0 * l.k, on)
                 words_of(mut v, l, c, on, c.artist, of(l, c))
-                v.text(clock(c.duration), stage.Type { tabular: true, ..one_line(tinted(l.small(), l.faint)) })
+                v.text(clock(c.duration), one_line(tinted(l.small(), l.faint)))
             }
             if !guest { dots(mut v, l, "More about ${c.title}", .Open(.Track { card: c.clone(), turn: .Some(i) })) }
         }
@@ -176,7 +176,7 @@ priv fn verses(mut v: stage.Ui<Msg>, a: App, l: Look) {
     if w.lines.len() == 0 {
         v.col(stage.Style { pad: stage.sides(10.0, 40.0), gap: 6.0 }) { mut v =>
             v.text("No words for this song", l.heading())
-            v.text("Bleam shows the ones in a file's tags, or in a .lrc file next to it.", l.body(), stage.Style { max_w: 380.0 })
+            v.text("Circulate shows the ones in a file's tags, or in a .lrc file next to it.", l.body(), stage.Style { max_w: 380.0 })
         }
         return
     }
@@ -187,15 +187,15 @@ priv fn verses(mut v: stage.Ui<Msg>, a: App, l: Look) {
         let on = line == .Some(i)
         v.keyed("line$i")
         if !w.timed {
-            v.row(stage.Style { pad: stage.sides(10.0, 0.0), min_h: 14.0 }) { mut v => v.text(x.text, stage.Type { size: 17.0, weight: 500, leading: 1.6, color: l.ink.fade(0.88) }, stage.Style { grow: 1.0 }) }
+            v.row(stage.Style { pad: stage.sides(10.0, 0.0), min_h: 14.0 }) { mut v => v.text(x.text, stage.Type { size: 16.0, ..l.prose() }, stage.Style { grow: 1.0 }) }
         } else if x.text == "" { v.gap(18.0) } else {
-            v.tap(stage.Tap { send: .Seek(x.at), label: x.text.clone(), on }, stage.Style { pad: stage.sides(10.0, 7.0), radius: 12.0, hover: .Fill(l.ink.fade(0.05)) }) { mut v => v.text(x.text, sung(l, 25.0, on), stage.Style { grow: 1.0 }) }
+            v.tap(stage.Tap { send: .Seek(x.at), label: x.text.clone(), on }, stage.Style { pad: stage.sides(10.0, 7.0), hover: .Fill(l.ink.fade(0.05)) }) { mut v => v.text(x.text, sung(l, 30.0, on), stage.Style { grow: 1.0 }) }
         }
     }
 }
 
 /// The line that is sung is bright; the others wait.
-priv fn sung(l: Look, size: f32, on: bool) -> stage.Type { stage.Type { size, weight: 750, stretch: 112, leading: 1.22, track: -6.0, color: if on { l.ink } else { l.ink.fade(0.30) } } }
+priv fn sung(l: Look, size: f32, on: bool) -> stage.Type { stage.Type { size, weight: 750, stretch: 76, leading: 1.16, color: if on { l.ink } else { l.ink.fade(0.30) } } }
 
 /// The few lines around the one that is sung, for a screen nobody touches.
 priv fn chorus(mut v: stage.Ui<Msg>, a: App, l: Look) {
@@ -209,7 +209,7 @@ priv fn chorus(mut v: stage.Ui<Msg>, a: App, l: Look) {
     v.col(stage.Style { gap: 16.0 }) { mut v =>
         for i in from..from + 7 { if i < w.lines.len() {
             v.keyed("line$i")
-            v.row(stage.Style { enter: .Fade }) { mut v => v.text(w.lines[i].text, if w.timed { sung(l, 40.0, a.line() == .Some(i)) } else { stage.Type { size: 30.0, leading: 1.4, color: l.ink.fade(0.86) } }, stage.Style { grow: 1.0 }) }
+            v.row(stage.Style { enter: .Fade }) { mut v => v.text(w.lines[i].text, if w.timed { sung(l, 48.0, a.line() == .Some(i)) } else { stage.Type { size: 26.0, ..l.prose() } }, stage.Style { grow: 1.0 }) }
         } }
     }
 }
@@ -229,17 +229,17 @@ pub fn strip(mut v: stage.Ui<Msg>, a: App, page: Look) {
     let c = p.info.item
     let l = of(page, c)
     let done = if p.info.duration > 0 { (p.position.to_f32() / p.info.duration.to_f32()).clamp(0.0, 1.0) } else { 0.0 }
-    let ground = stage.mix(stage.mix(DARK, l.glow, 0.42), l.ink, 0.06)
+    let ground = if l.follows { stage.mix(stage.mix(DARK, l.glow, 0.42), l.ink, 0.06) } else { l.panel }
     v.keyed("strip")
     if l.form is .Phone {
         v.row(stage.Style {
-            pin: .Some(stage.Pin { left: .Some(8.0), right: .Some(8.0), bottom: .Some((if inside(a.page()) { 64.0f32 } else { 10.0f32 }) + l.bottom) }), h: .Px(58.0), pad: stage.edges(0.0, 4.0, 0.0, 8.0), radius: 14.0, clip: true, align: .Center,
-            fill: .Flat(ground.fade(0.92)), blur: 22.0, shadow: .Deep, enter: .Rise, ease: 700,
+            pin: .Some(stage.Pin { left: .Some(8.0), right: .Some(8.0), bottom: .Some((if inside(a.page()) { 64.0f32 } else { 10.0f32 }) + l.bottom) }), h: .Px(58.0), pad: stage.edges(0.0, 4.0, 0.0, 8.0), clip: true, align: .Center,
+            fill: .Flat(ground.fade(0.94)), border: 1.0, line: l.hair, blur: 22.0, shadow: .Deep, enter: .Rise, ease: 700,
         }) { mut v =>
             v.tap(stage.Tap { send: .Go(.Now), label: "Now playing: ${c.title}" }, stage.Style { grow: 1.0, h: .Full, gap: 11.0, align: .Center }) { mut v => label_of(mut v, a, l, 42.0) }
             small(mut v, l, if p.phase is .Playing | .Waiting { "pause" } else { "play" }, if p.phase is .Playing | .Waiting { "Pause" } else { "Play" }, .Toggle)
             small(mut v, l, "next", "The next song", .Next)
-            v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), bottom: .Some(0.0) }), w: .Px((l.w - 16.0) * done), h: .Px(2.0), fill: .Flat(l.tint), ghost: true }) { _ => }
+            v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), bottom: .Some(0.0) }), w: .Px((l.w - 16.0) * done), h: .Px(3.0), fill: .Flat(l.tint), ghost: true }) { _ => }
         }
         return
     }
@@ -250,7 +250,7 @@ pub fn strip(mut v: stage.Ui<Msg>, a: App, page: Look) {
             v.row(stage.Style { gap: 4.0, align: .Center }) { mut v => transport(mut v, a, l, 46.0) }
             v.row(stage.Style { w: .Px(side), gap: 2.0, align: .Center, justify: .End }) { mut v =>
                 if l.w > 1_000.0 {
-                    v.text("${clock(if p.drag >= 0 { p.drag } else { p.position })} / ${clock(p.info.duration)}", stage.Type { tabular: true, weight: 550, ..one_line(l.small()) })
+                    v.text("${clock(if p.drag >= 0 { p.drag } else { p.position })} / ${clock(p.info.duration)}", one_line(l.small()))
                     v.gap(8.0)
                     small(mut v, l, if p.muted || a.saved.volume == 0 { "muted" } else { "volume" }, if p.muted { "Unmute" } else { "Mute" }, .Mute)
                     volume(mut v, a, l, p)
@@ -279,9 +279,9 @@ pub fn chip(mut v: stage.Ui<Msg>, a: App, l: Look) {
     if !a.tuned() || a.page() is .Now { return }
     let c = a.playing[0].info.item
     v.tap(stage.Tap { send: .Go(.Now), label: "Now playing: ${c.title}" }, stage.Style {
-        h: .Px(38.0 * l.k), pad: stage.edges(0.0, 14.0 * l.k, 0.0, 5.0 * l.k), gap: 10.0 * l.k, radius: 19.0 * l.k, align: .Center, fill: .Flat(l.ink.fade(0.10)), hover: .Glow,
+        h: .Px(38.0 * l.k), pad: stage.edges(0.0, 14.0 * l.k, 0.0, 5.0 * l.k), gap: 10.0 * l.k, align: .Center, fill: .Flat(l.ink.fade(0.10)), hover: .Glow,
     }) { mut v =>
         thumb(mut v, a, l, c, 28.0 * l.k, true)
-        v.text(c.title, one_line(stage.Type { size: 14.5 * l.k, weight: 600, leading: 1.2, color: l.ink }), stage.Style { max_w: 200.0 * l.k })
+        v.text(c.title, one_line(l.strong()), stage.Style { max_w: 200.0 * l.k })
     }
 }

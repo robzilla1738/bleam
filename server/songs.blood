@@ -1,7 +1,7 @@
 /// Reads artists, albums and tracks out of a music file's tags, and out of its path where tags are missing.
 ///
 /// Nothing here touches the disk or the database, so every rule can be tested with a name and a few tags.
-namespace bleam.server.songs
+namespace circulate.server.songs
 
 /// What an album with several artists is filed under.
 pub const VARIOUS: str = "Various Artists"
@@ -26,21 +26,21 @@ pub struct Song {
 }
 
 /// Reads the track at `path`, which is relative to its library.
-pub fn read(path: str, tags: bleam.server.media.Tags) -> Song {
-    let folder = bleam.server.names.folder(path)
+pub fn read(path: str, tags: circulate.server.media.Tags) -> Song {
+    let folder = circulate.server.names.folder(path)
     let disc = tags.disc
-    if disc_of(bleam.server.names.base(folder)) is .Some(n) {
+    if disc_of(circulate.server.names.base(folder)) is .Some(n) {
         if disc == 0 { disc = n }
-        folder = bleam.server.names.folder(folder)
+        folder = circulate.server.names.folder(folder)
     }
-    let named = track_name(bleam.server.names.stem(path))
-    let place = album_name(bleam.server.names.base(folder))
-    let above = bleam.server.names.base(bleam.server.names.folder(folder))
+    let named = track_name(circulate.server.names.stem(path))
+    let place = album_name(circulate.server.names.base(folder))
+    let above = circulate.server.names.base(circulate.server.names.folder(folder))
 
     let whose = first_of([tags.album_artist.clone(), if tags.compilation { VARIOUS } else { "" }])
     let artist = first_of([tags.artist.clone(), named.artist.clone(), tags.album_artist.clone(), place.artist.clone(), above, NOBODY])
     Song {
-        title: first_of([tags.title.clone(), named.title.clone(), bleam.server.names.base(path)]), artist: artist.clone(),
+        title: first_of([tags.title.clone(), named.title.clone(), circulate.server.names.base(path)]), artist: artist.clone(),
         album: first_of([tags.album.clone(), place.title.clone(), "Unknown album"]),
         sure: whose != "", album_artist: if whose != "" { whose } else { lead(artist) }, folder,
         disc: if disc > 0 { disc } else if named.disc > 0 { named.disc } else { 1 }, track: if tags.track > 0 { tags.track } else { named.track },

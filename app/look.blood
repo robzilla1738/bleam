@@ -1,9 +1,11 @@
-/// How Bleam looks: sizes for each kind of screen, and colours lent by whatever is on it.
+/// How Circulate looks: sizes for each kind of screen, its colours and its letters.
 ///
-/// The interface itself is close to black and white. Every title brings two colours, taken from its
-/// picture: `tint`, bright enough to put dark text on, and `glow`, deep enough to light a dark page.
-/// A page about one title is lit by that title.
-namespace bleam.app
+/// Nearly black, nearly white, and one red. Titles are set in heavy, narrow capitals; everything else in
+/// letters that all take the same room. What matters most is stamped: dark words on a torn block of red.
+///
+/// Every title also brings two colours of its own, taken from its picture. `glow` lies under pictures that are
+/// still on their way. `tint` colours a title's page only for someone who chose that over red.
+namespace circulate.app
 
 @derive(Eq, Show, Copy)
 pub enum Form { Phone, Wide, Tv }
@@ -33,22 +35,31 @@ pub struct Look {
     pub panel: stage.Color
     pub tint: stage.Color
     pub glow: stage.Color
+    /// Titles colour what is about them, instead of the red.
+    pub follows: bool
 }
 
-/// Bleam's own light, for pages that aren't about one title: the green-white of a limelight.
-priv const LIME: u32 = 0xdff5a6
-priv const MOSS: u32 = 0x2c3520
+/// Circulate's red, as light as dark words on it need.
+pub const RED: u32 = 0xe52f44
+priv const EMBER: u32 = 0x2a0b10
 
-pub fn look(a: App) -> Look { lit(a, LIME, MOSS) }
+/// Letters that say something went wrong.
+pub const ALARM: stage.Color = stage.Color { argb: 0xffff_93a0 }
+
+/// The corners of everything that has any.
+pub const CORNER: f32 = 2.0
+
+pub fn look(a: App) -> Look { lit(a, RED, EMBER) }
 
 /// The look of a page lit by a title's two colours.
 pub fn lit(a: App, tint: u32, glow: u32) -> Look {
     let w = a.env.width
     let form: Form = if a.env.device is .Tv { .Tv } else if w < 720.0 { .Phone } else { .Wide }
-    let bright = if tint == 0 { LIME } else { tint }
-    let deep = if glow == 0 { MOSS } else { glow }
-    let paper = stage.mix(DARK, stage.hex(deep), 0.17)
-    let ink = stage.hex(0xf5f7f8)
+    let follows = a.saved.accent == "title"
+    let bright = if tint == 0 || !follows { RED } else { tint }
+    let deep = if glow == 0 { EMBER } else { glow }
+    let paper = if follows { stage.mix(DARK, stage.hex(deep), 0.17) } else { DARK }
+    let ink = stage.hex(0xf2f2f2)
     let gutter: f32 = match form { .Phone => 20.0, .Tv => 88.0, .Wide => if w < 1_100.0 { 32.0 } else { 56.0 } }
     let gap: f32 = match form { .Phone => 12.0, .Tv => 32.0, .Wide => 18.0 }
     Look {
@@ -57,8 +68,8 @@ pub fn lit(a: App, tint: u32, glow: u32) -> Look {
         poster: match form { .Phone => (w - 20.0 - 36.0) / 3.3, .Tv => 232.0, .Wide => tile(w, gutter, gap, 176.0) },
         wide: match form { .Phone => w * 0.66, .Tv => 416.0, .Wide => tile(w, gutter, gap, 300.0) },
         square: match form { .Phone => (w - 20.0 - 24.0) / 2.35, .Tv => 280.0, .Wide => tile(w, gutter, gap, 190.0) }, strip: a.strip(form),
-        paper, ink, soft: ink.fade(0.68), faint: ink.fade(0.42), hair: ink.fade(0.12), panel: stage.mix(paper, ink, 0.07),
-        tint: stage.hex(bright), glow: stage.hex(deep),
+        paper, ink, soft: ink.fade(0.68), faint: ink.fade(0.50), hair: ink.fade(0.14), panel: stage.mix(paper, ink, 0.045),
+        tint: stage.hex(bright), glow: stage.hex(deep), follows,
     }
 }
 
@@ -70,27 +81,52 @@ priv fn tile(w: f32, gutter: f32, gap: f32, want: f32) -> f32 {
 
 // Text --------------------------------------------------------------------------------------------
 
-/// Titles: wide, heavy letters, set tight like a poster's.
+/// Titles: heavy, narrow capitals, set as tight as a poster's.
 pub fn Look.display(l: Look, size: f32) -> stage.Type {
-    stage.Type { size: size * l.k, weight: 800, stretch: 125, leading: 1.02, track: -14.0, color: l.ink }
+    stage.Type { size: size * l.k, weight: 850, stretch: 62, leading: 0.94, color: l.ink, caps: true }
 }
 
 /// Headings above shelves and sections.
-pub fn Look.heading(l: Look) -> stage.Type { stage.Type { size: (if l.form is .Phone { 18.0f32 } else { 20.0f32 }) * l.k, weight: 700, stretch: 112, leading: 1.2, track: -4.0, color: l.ink } }
+pub fn Look.heading(l: Look) -> stage.Type {
+    let size: f32 = if l.form is .Phone { 18.0 } else { 20.0 }
+    stage.Type { size: size * l.k, weight: 600, stretch: 72, leading: 1.2, track: 42.0, color: l.ink, caps: true }
+}
 
-pub fn Look.body(l: Look) -> stage.Type { stage.Type { size: 15.0 * l.k, leading: 1.5, color: l.soft } }
+pub fn Look.body(l: Look) -> stage.Type { l.plain(14.0, 1.6, l.soft) }
 
-/// What stands out in running text and on buttons.
-pub fn Look.strong(l: Look) -> stage.Type { stage.Type { size: 15.0 * l.k, weight: 600, leading: 1.3, color: l.ink } }
+/// What stands out: names, and what a row is about.
+pub fn Look.strong(l: Look) -> stage.Type { l.plain(14.5, 1.4, l.ink) }
 
-pub fn Look.small(l: Look) -> stage.Type { stage.Type { size: 13.0 * l.k, leading: 1.4, color: l.soft } }
+pub fn Look.small(l: Look) -> stage.Type { l.plain(12.5, 1.5, l.soft) }
+
+/// Running text: what a title is about.
+pub fn Look.prose(l: Look) -> stage.Type { l.plain(14.5, 1.68, l.ink.fade(0.80)) }
+
+/// Years, lengths and times.
+pub fn Look.data(l: Look) -> stage.Type { one_line(l.plain(14.0, 1.4, l.ink.fade(0.86))) }
+
+/// Words to press: tabs, choices and quiet buttons.
+pub fn Look.word(l: Look, color: stage.Color) -> stage.Type { stage.Type { track: 24.0, caps: true, lines: 1, ..l.plain(13.5, 1.2, color) } }
+
+/// Words on a stamp.
+pub fn Look.stamp(l: Look, size: f32, color: stage.Color) -> stage.Type {
+    stage.Type { weight: 700, track: 24.0, caps: true, lines: 1, ..l.plain(size, 1.2, color) }
+}
+
+/// Says what the choices or boxes under it are for.
+pub fn Look.label(l: Look) -> stage.Type { stage.Type { track: 50.0, caps: true, ..l.plain(12.0, 1.4, l.soft) } }
+
+priv fn Look.plain(l: Look, size: f32, leading: f32, color: stage.Color) -> stage.Type { stage.Type { size: size * l.k, face: .Mono, leading, color } }
 
 pub fn one_line(t: stage.Type) -> stage.Type { stage.Type { lines: 1, ..t } }
 pub fn tinted(t: stage.Type, c: stage.Color) -> stage.Type { stage.Type { color: c, ..t } }
 pub fn centered(t: stage.Type) -> stage.Type { stage.Type { align: .Center, ..t } }
 
-/// Dark letters for a bright button.
-pub fn Look.on_tint(l: Look) -> stage.Color { stage.mix(stage.hex(0x050607), l.glow, 0.25) }
+/// The light in the corner of a page: red smoke, or a title's own colour.
+pub fn Look.smoke(l: Look) -> stage.Color { if l.follows { stage.mix(l.glow, l.tint, 0.14) } else { stage.hex(0x7d1226) } }
+
+/// Dark letters for a stamp.
+pub fn Look.on_tint(l: Look) -> stage.Color { if l.follows { stage.mix(DARK, l.glow, 0.25) } else { DARK } }
 
 /// Room above and below a row of small buttons for the ring a TV draws around the one with focus.
 pub fn Look.halo(l: Look) -> f32 { if l.form is .Tv { 11.0 } else { 0.0 } }

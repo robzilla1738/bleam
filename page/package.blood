@@ -1,6 +1,6 @@
 /// What a browser needs worked out and nothing it has to be asked for: styles, icons and playlists.
 Package {
-    name: "bleam.page"
+    name: "circulate.page"
     caps: []
     deps: [Dep { name: "stage" }]
 }

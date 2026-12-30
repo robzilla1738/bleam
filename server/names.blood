@@ -2,7 +2,7 @@
 ///
 /// People name files in many ways. These rules cover the common ones and fall back to the
 /// file name itself, so every video ends up somewhere sensible even when nothing matches.
-namespace bleam.server.names
+namespace circulate.server.names
 
 /// What a file name says about a film or a home video.
 @derive(Eq, Show)
@@ -71,10 +71,10 @@ pub fn stem(path: str) -> str {
     if dot == 0 { name } else { name[0..dot].clone() }
 }
 
-/// Whether Bleam treats `path` as a video.
+/// Whether Circulate treats `path` as a video.
 pub fn is_video(path: str) -> bool { ends_in(path, VIDEO_EXTENSIONS) }
 
-/// Whether Bleam treats `path` as music.
+/// Whether Circulate treats `path` as music.
 pub fn is_music(path: str) -> bool { ends_in(path, MUSIC_EXTENSIONS) }
 
 priv fn ends_in(path: str, extensions: [str; 16]) -> bool {

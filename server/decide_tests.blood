@@ -1,18 +1,18 @@
-namespace bleam.server.decide
+namespace circulate.server.decide
 
-priv fn file(container: str, video: str, audio: str, height: i64) -> bleam.server.media.Probe {
-    bleam.server.media.Probe {
+priv fn file(container: str, video: str, audio: str, height: i64) -> circulate.server.media.Probe {
+    circulate.server.media.Probe {
         container: container.clone(), duration: 60_000,
         streams: [
-            bleam.server.media.Stream { index: 0, kind: "video", codec: video.clone(), width: height * 16 / 9, height },
-            bleam.server.media.Stream { index: 1, kind: "audio", codec: audio.clone(), channels: 6, default: true, language: "eng" },
-            bleam.server.media.Stream { index: 2, kind: "audio", codec: "aac", channels: 2, language: "fre" },
+            circulate.server.media.Stream { index: 0, kind: "video", codec: video.clone(), width: height * 16 / 9, height },
+            circulate.server.media.Stream { index: 1, kind: "audio", codec: audio.clone(), channels: 6, default: true, language: "eng" },
+            circulate.server.media.Stream { index: 2, kind: "audio", codec: "aac", channels: 2, language: "fre" },
         ],
     }
 }
 
-priv fn browser() -> bleam.api.Caps {
-    bleam.api.Caps { containers: ["mp4", "webm"], video: ["h264", "vp9"], audio: ["aac", "opus"], hls: false, max_height: 0 }
+priv fn browser() -> circulate.api.Caps {
+    circulate.api.Caps { containers: ["mp4", "webm"], video: ["h264", "vp9"], audio: ["aac", "opus"], hls: false, max_height: 0 }
 }
 
 test "the original file plays when the device opens it" {
@@ -43,7 +43,7 @@ test "conversion is the last resort" {
 }
 
 test "a device without H.264 gets VP9 and Opus" {
-    let caps = bleam.api.Caps { video: ["vp9"], audio: ["opus"], ..browser() }
+    let caps = circulate.api.Caps { video: ["vp9"], audio: ["opus"], ..browser() }
     let p = plan(file("mp4", "h264", "aac", 720), caps, 0, -1, true)
     assert p.video == "vp9" && p.audio == "opus"
 }
@@ -60,19 +60,19 @@ test "the owner's limit holds conversions and nothing else" {
     assert untouched.held_to(720).height == 2160
 }
 
-priv fn song(container: str, codec: str) -> bleam.server.media.Probe {
-    bleam.server.media.Probe {
-        container: container.clone(), duration: 200_000, streams: [bleam.server.media.Stream { index: 0, kind: "audio", codec: codec.clone() }],
+priv fn song(container: str, codec: str) -> circulate.server.media.Probe {
+    circulate.server.media.Probe {
+        container: container.clone(), duration: 200_000, streams: [circulate.server.media.Stream { index: 0, kind: "audio", codec: codec.clone() }],
     }
 }
 
 test "music plays as it is when the device knows the file, and is converted when it doesn't" {
-    let chrome = bleam.api.Caps { music: ["mp3/mp3", "flac/flac", "ogg/opus", "wav/pcm", "mp4/aac", "webm/opus"], ..browser() }
+    let chrome = circulate.api.Caps { music: ["mp3/mp3", "flac/flac", "ogg/opus", "wav/pcm", "mp4/aac", "webm/opus"], ..browser() }
     assert listen(song("flac", "flac"), chrome).mode == DIRECT && listen(song("wav", "pcm_s24le"), chrome).mode == DIRECT
-    let apple = bleam.api.Caps { music: ["mp3/mp3", "flac/flac", "mp4/alac", "mp4/aac"], ..browser() }
+    let apple = circulate.api.Caps { music: ["mp3/mp3", "flac/flac", "mp4/alac", "mp4/aac"], ..browser() }
     let made = listen(song("ogg", "opus"), apple)
     assert made.mode == TRANSCODE && made.audio == "aac"
     assert listen(song("mp4", "alac"), chrome).audio == "aac" && listen(song("mp4", "alac"), apple).mode == DIRECT
     // A browser without AAC gets Opus.
-    assert listen(song("mp3", "mp3"), bleam.api.Caps { music: ["webm/opus"], ..browser() }).audio == "opus"
+    assert listen(song("mp3", "mp3"), circulate.api.Caps { music: ["webm/opus"], ..browser() }).audio == "opus"
 }

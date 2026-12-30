@@ -1,4 +1,4 @@
-namespace bleam.server.nfo
+namespace circulate.server.nfo
 
 test "a film's details" {
     let n = parse("""

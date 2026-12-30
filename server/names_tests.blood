@@ -1,4 +1,4 @@
-namespace bleam.server.names
+namespace circulate.server.names
 
 test "films: release names" {
     assert movie("The.Matrix.1999.1080p.BluRay.x264-GROUP.mkv") == Title { title: "The Matrix", year: 1999 }

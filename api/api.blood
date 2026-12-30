@@ -1,10 +1,10 @@
-/// The JSON contract between the Bleam server and its clients.
+/// The JSON contract between the Circulate server and its clients.
 ///
 /// Both sides compile against these types, so a field can't drift between them.
 /// Times are Unix milliseconds. Durations and positions are milliseconds.
 /// A title's `kind` is `movie`, `show`, `season`, `episode`, `video`, `artist`, `album` or `track`; a library's is
 /// `movies`, `shows`, `videos` or `music`.
-namespace bleam.api
+namespace circulate.api
 
 pub const VERSION: str = "0.1.0"
 
@@ -452,6 +452,56 @@ pub struct Address { pub url: str }
 pub struct LinkState {
     pub approved: bool
     pub session: Option<Session>
+}
+
+/// Someone in a room. `state` is `coming`, `ready`, `waiting` while everyone waits for them, or `behind` once they no longer do.
+@derive(std.Json, Eq, Show)
+pub struct Watcher { pub name: str, pub hue: u32, pub state: str, pub you: bool = false }
+
+/// What someone else in a room did: `join`, `leave`, `play`, `pause`, `seek`, `speed` or `next`. `value` is where to, or how fast.
+@derive(std.Json, Eq, Show)
+pub struct News { pub who: str, pub what: str, pub value: i64 = 0 }
+
+/// People watching one film at the same moment.
+@derive(std.Json, Eq, Show)
+pub struct Room {
+    pub id: str
+    pub item: Card
+    /// Whether people want it to play, and whether it does right now: it waits for a player that has to catch up.
+    pub going: bool
+    pub running: bool
+    /// Where everyone should be at the moment of this answer.
+    pub position: i64
+    pub speed: i64
+    /// Goes up with every change. A request that names the last one is answered when there is a newer one.
+    pub rev: i64
+    /// How long the server kept the request, in milliseconds.
+    pub held: i64 = 0
+    pub people: Vec<Watcher>
+    pub news: Vec<News> = []
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Rooms { pub rooms: Vec<Room> }
+
+/// Opens a room for a film, from where its viewer is.
+@derive(std.Json, Eq, Show, Copy)
+pub struct RoomDraft { pub item: i64, pub position: i64 = 0, pub going: bool = false }
+
+/// A place in a room. `key` is the permission to act in it.
+@derive(std.Json, Eq, Show)
+pub struct Joined { pub key: str, pub room: Room }
+
+/// Something a player does in its room: `play`, `pause`, `seek`, `speed`, `next`, `ready` or `waiting`.
+@derive(std.Json, Eq, Show)
+pub struct RoomStep {
+    pub key: str
+    pub what: str
+    pub position: i64 = 0
+    pub speed: i64 = 100
+    /// What to go on to, and from what: several players may ask when a film ends, and the first one is enough.
+    pub item: i64 = 0
+    pub after: i64 = 0
 }
 
 @derive(std.Json, Eq, Show)

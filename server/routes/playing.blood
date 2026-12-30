@@ -1,32 +1,32 @@
 /// Starting a film, feeding it to a player, and keeping the viewer's place.
-namespace bleam.server.routes
+namespace circulate.server.routes
 
-priv fn play(r: bleam.api.PlayRequest, lens: bleam.server.catalog.Lens, who: bleam.server.auth.Person, device: str, share: str, site: Site, hub: std.sync.Mutex<bleam.server.hub.State>) -> bleam.api.PlayInfo
-    needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random } fails { bleam.server.auth.Refused, sql.Error }
+priv fn play(r: circulate.api.PlayRequest, lens: circulate.server.catalog.Lens, who: circulate.server.auth.Person, device: str, share: str, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.api.PlayInfo
+    needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error }
 {
-    let row = bleam.server.catalog.item(lens, r.item)?
-    let card = bleam.server.catalog.card(lens.key, row)
+    let row = circulate.server.catalog.item(lens, r.item)?
+    let card = circulate.server.catalog.card(lens.key, row)
     if row.kind == "show" || row.kind == "season" {
-        let d = bleam.server.catalog.detail(lens, row.id)?
-        let .Some(n) = d.next else { fail bleam.server.auth.no(404, "There's nothing to play here yet.") }
+        let d = circulate.server.catalog.detail(lens, row.id)?
+        let .Some(n) = d.next else { fail circulate.server.auth.no(404, "There's nothing to play here yet.") }
         card = n.clone()
     }
-    if row.kind == "album" || row.kind == "artist" { fail bleam.server.auth.no(400, "Choose a track to play.") }
-    let files = bleam.server.catalog.files(card.id)?
-    if files.len() == 0 { fail bleam.server.auth.no(404, "The file for this title is missing.") }
-    let most = std.num.parse_i64(bleam.server.schema.setting("transcode_height")?) ?? 0
-    let next = if card.kind == "episode" { bleam.server.catalog.next_after(lens, card.show, card.id)? } else { Option<bleam.api.Card>.None }
-    bleam.server.stream.open(bleam.server.stream.Opening {
+    if row.kind == "album" || row.kind == "artist" { fail circulate.server.auth.no(400, "Choose a track to play.") }
+    let files = circulate.server.catalog.files(card.id)?
+    if files.len() == 0 { fail circulate.server.auth.no(404, "The file for this title is missing.") }
+    let most = std.num.parse_i64(circulate.server.schema.setting("transcode_height")?) ?? 0
+    let next = if card.kind == "episode" { circulate.server.catalog.next_after(lens, card.show, card.id)? } else { Option<circulate.api.Card>.None }
+    circulate.server.stream.open(circulate.server.stream.Opening {
         user: who.id, user_name: who.name.clone(), hue: who.hue, device: device.clone(), card, file: best(files, r), request: r.clone(), next, most, share: share.clone(),
-        strips: bleam.server.schema.setting("strips")? != "0",
+        strips: circulate.server.schema.setting("strips")? != "0",
     }, site.data, site.tools, hub)?
 }
 
 /// The version asked for, or the largest one this device plays untouched, or the largest.
-priv fn best(files: Vec<bleam.server.catalog.FileRow>, r: bleam.api.PlayRequest) -> bleam.server.catalog.FileRow {
+priv fn best(files: Vec<circulate.server.catalog.FileRow>, r: circulate.api.PlayRequest) -> circulate.server.catalog.FileRow {
     for f in files { if f.id == r.file { return f.clone() } }
     for f in files {
-        if bleam.server.decide.plan(f.read(), r.caps, r.quality, r.audio, true).mode != bleam.server.decide.TRANSCODE { return f.clone() }
+        if circulate.server.decide.plan(f.read(), r.caps, r.quality, r.audio, true).mode != circulate.server.decide.TRANSCODE { return f.clone() }
     }
     files[0].clone()
 }
@@ -34,73 +34,73 @@ priv fn best(files: Vec<bleam.server.catalog.FileRow>, r: bleam.api.PlayRequest)
 priv const M3U8: str = "application/vnd.apple.mpegurl"
 
 /// `/play/{session}/…`: what a player fetches. The session's name is the permission.
-priv fn playback(ask: bleam.server.wire.Ask, site: Site, hub: std.sync.Mutex<bleam.server.hub.State>, orders: std.sync.Channel<bleam.server.hub.Order>) -> bleam.server.wire.Answer
-    needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { bleam.server.auth.Refused }
+priv fn playback(ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>, orders: std.sync.Channel<circulate.server.hub.Order>) -> circulate.server.wire.Answer
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { circulate.server.auth.Refused }
 {
     let id = seg(ask, 1)
     let name = seg(ask, 2)
-    let now = bleam.server.schema.now()
+    let now = circulate.server.schema.now()
     let found = hub.with({ mut s => match s.play(id) {
         .Some(i) => { s.plays[i].seen = now; Option<Brief>.Some(brief(s.plays[i])) },
         .None => Option<Brief>.None,
     } })
-    let .Some(p) = found else { fail bleam.server.auth.no(404, "This playback has ended.") }
-    if name == "file" && p.direct { return bleam.server.wire.file(p.path, bleam.server.wire.mime_of(p.path), "private, no-store") }
-    if name == "index.m3u8" { return text(bleam.server.hls.master(p.codecs, p.width, p.height, p.kbps, p.subtitles), M3U8) }
-    if name == "video.m3u8" { return text(bleam.server.hls.media(p.bounds), M3U8) }
-    if name == "init.mp4" { return bytes(bleam.server.stream.header(site.data, hub, orders, id)?, "video/mp4") }
+    let .Some(p) = found else { fail circulate.server.auth.no(404, "This playback has ended.") }
+    if name == "file" && p.direct { return circulate.server.wire.file(p.path, circulate.server.wire.mime_of(p.path), "private, no-store") }
+    if name == "index.m3u8" { return text(circulate.server.hls.master(p.codecs, p.width, p.height, p.kbps, p.subtitles), M3U8) }
+    if name == "video.m3u8" { return text(circulate.server.hls.media(p.bounds), M3U8) }
+    if name == "init.mp4" { return bytes(circulate.server.stream.header(site.data, hub, orders, id)?, "video/mp4") }
     if name.ends_with(".m4s") {
         let k = std.num.parse_i64(name[0..name.len() - 4]) catch { _ => fail missing() }
-        return bytes(bleam.server.stream.segment(site.data, hub, orders, id, k)?, "video/iso.segment")
+        return bytes(circulate.server.stream.segment(site.data, hub, orders, id, k)?, "video/iso.segment")
     }
     if name.starts_with("strip-") && p.strip != "" {
         let k = std.num.parse_i64(name[6..name.rfind(".") ?? name.len()]) catch { std.Malformed { .. } | std.Overflow { .. } => fail missing() }
-        return bleam.server.wire.file("${p.strip}/$k.jpg", "image/jpeg", "private, max-age=86400")
+        return circulate.server.wire.file("${p.strip}/$k.jpg", "image/jpeg", "private, max-age=86400")
     }
     if name.starts_with("sub-") {
         let dot = name.rfind(".") ?? name.len()
         let index = std.num.parse_i64(name[4..dot]) catch { _ => fail missing() }
-        if name.ends_with(".m3u8") { return text(bleam.server.hls.subtitle(index, p.duration), M3U8) }
-        let path = bleam.server.stream.subtitle(site.data, hub, id, index)?
+        if name.ends_with(".m3u8") { return text(circulate.server.hls.subtitle(index, p.duration), M3U8) }
+        let path = circulate.server.stream.subtitle(site.data, hub, id, index)?
         // Apple's player needs to be told where captions sit on the video's clock.
         if ask.param("apple") == "1" {
-            let vtt = std.sys.Fs.read_text(path) catch { _ => fail bleam.server.auth.no(500, "The subtitles couldn't be read.") }
+            let vtt = std.sys.Fs.read_text(path) catch { _ => fail circulate.server.auth.no(500, "The subtitles couldn't be read.") }
             let cut = vtt.find("\n") ?? vtt.len()
-            return text("WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:${bleam.server.fmp4.BASE_MS * 90},LOCAL:00:00:00.000${vtt[cut..]}", "text/vtt; charset=utf-8")
+            return text("WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:${circulate.server.fmp4.BASE_MS * 90},LOCAL:00:00:00.000${vtt[cut..]}", "text/vtt; charset=utf-8")
         }
-        return bleam.server.wire.file(path, "text/vtt; charset=utf-8", "private, max-age=3600")
+        return circulate.server.wire.file(path, "text/vtt; charset=utf-8", "private, max-age=3600")
     }
     fail missing()
 }
 
 priv struct Brief {
     path: str, direct: bool, codecs: str, width: i64, height: i64, kbps: i64
-    subtitles: Vec<bleam.api.Subtitle>, bounds: Vec<i64>, duration: i64, strip: str
+    subtitles: Vec<circulate.api.Subtitle>, bounds: Vec<i64>, duration: i64, strip: str
 }
 
-priv fn brief(p: bleam.server.hub.Play) -> Brief {
-    let v = p.probe.video() ?? bleam.server.media.Stream { index: 0, kind: "video", codec: "" }
+priv fn brief(p: circulate.server.hub.Play) -> Brief {
+    let v = p.probe.video() ?? circulate.server.media.Stream { index: 0, kind: "video", codec: "" }
     let wide = if v.height > 0 { (v.width * p.plan.height / v.height) / 2 * 2 } else { 0 }
     Brief {
-        path: p.path.clone(), direct: p.plan.mode == bleam.server.decide.DIRECT || p.probe.is_music(), codecs: bleam.server.convert.codecs(p.plan, p.probe),
+        path: p.path.clone(), direct: p.plan.mode == circulate.server.decide.DIRECT || p.probe.is_music(), codecs: circulate.server.convert.codecs(p.plan, p.probe),
         width: wide, height: p.plan.height,
-        kbps: if p.plan.copy_video && p.probe.bitrate > 0 { p.probe.bitrate / 1_000 } else { bleam.server.decide.bitrate(p.plan.height) },
+        kbps: if p.plan.copy_video && p.probe.bitrate > 0 { p.probe.bitrate / 1_000 } else { circulate.server.decide.bitrate(p.plan.height) },
         subtitles: p.subtitles.clone(), bounds: p.bounds.clone(), duration: p.probe.duration, strip: p.strip.clone(),
     }
 }
 
-priv fn text(t: str, mime: str) -> bleam.server.wire.Answer { bleam.server.wire.Answer { mime: mime.clone(), content: .Text(t.clone()) } }
-priv fn bytes(move b: Vec<u8>, mime: str) -> bleam.server.wire.Answer { bleam.server.wire.Answer { mime: mime.clone(), content: .Bytes(b) } }
+priv fn text(t: str, mime: str) -> circulate.server.wire.Answer { circulate.server.wire.Answer { mime: mime.clone(), content: .Text(t.clone()) } }
+priv fn bytes(move b: Vec<u8>, mime: str) -> circulate.server.wire.Answer { circulate.server.wire.Answer { mime: mime.clone(), content: .Bytes(b) } }
 
 /// What a report needs to know of its playback. `begun` is set when this is the first report of one that waited its turn.
-priv struct Watching { user: i64, item: i64, music: bool, credits: i64, watched: i64, strip: str, begun: Option<bleam.server.hub.Play> }
+priv struct Watching { user: i64, item: i64, music: bool, credits: i64, watched: i64, strip: str, begun: Option<circulate.server.hub.Play> }
 
 /// A player's report of where it is. The session's name is the permission, so guests can report too.
-priv fn progress(ask: bleam.server.wire.Ask, hub: std.sync.Mutex<bleam.server.hub.State>) -> bleam.server.wire.Answer
-    needs { sql.Db, std.sys.Clock, std.sys.Fs } fails { bleam.server.auth.Refused, sql.Error }
+priv fn progress(ask: circulate.server.wire.Ask, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.server.wire.Answer
+    needs { sql.Db, std.sys.Clock, std.sys.Fs } fails { circulate.server.auth.Refused, sql.Error }
 {
-    let r = body<bleam.api.Progress>(ask)?
-    let now = bleam.server.schema.now()
+    let r = body<circulate.api.Progress>(ask)?
+    let now = circulate.server.schema.now()
     let who = hub.with({ mut s => match s.play(r.session) {
         .Some(i) => {
             let waited = s.plays[i].state == "ready"
@@ -118,18 +118,18 @@ priv fn progress(ask: bleam.server.wire.Ask, hub: std.sync.Mutex<bleam.server.hu
     } })
     let .Some(w) = who else {
         // A player may carry on after a restart by asking again, but not after the owner stopped it.
-        if hub.with({ mut s => s.halted.contains(r.session) }) { fail bleam.server.auth.no(410, "The server's owner stopped this.") }
-        fail bleam.server.auth.no(404, "This playback has ended.")
+        if hub.with({ mut s => s.halted.contains(r.session) }) { fail circulate.server.auth.no(410, "The server's owner stopped this.") }
+        fail circulate.server.auth.no(404, "This playback has ended.")
     }
-    if w.begun is .Some(p) { bleam.server.stream.write_down(p)? }
+    if w.begun is .Some(p) { circulate.server.stream.write_down(p)? }
     let _ = sql"UPDATE viewings SET watched_ms = ${w.watched} WHERE session = ${r.session}".exec()?
     // A song isn't something to resume or to have finished with.
     if w.user > 0 && !w.music { remember(w.user, w.item, r.position, w.credits, now)? }
-    bleam.server.wire.json(bleam.api.Noted { strips: if w.strip == "" { 0 } else { bleam.server.strip.ready(w.strip) } })
+    circulate.server.wire.json(circulate.api.Noted { strips: if w.strip == "" { 0 } else { circulate.server.strip.ready(w.strip) } })
 }
 
 /// Where the end credits begin: a chapter that says so, or the last twentieth.
-pub fn credits(p: bleam.server.media.Probe) -> i64 {
+pub fn credits(p: circulate.server.media.Probe) -> i64 {
     for c in p.chapters {
         let t = std.text.ascii_lower_str(c.title)
         if c.start > p.duration * 3 / 4 && (t.contains("credits") || t == "outro") { return c.start }

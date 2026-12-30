@@ -1,5 +1,5 @@
 /// The one door in: a message changes the app, and out come the things to do.
-namespace bleam.app
+namespace circulate.app
 
 pub fn App.step(mut a: App, msg: Msg) -> Vec<Effect> {
     let fx = a.take(msg)
@@ -116,12 +116,12 @@ fn App.take(mut a: App, msg: Msg) -> Vec<Effect> {
         .Arrange(on) => a.arranging = on,
         .Watched(id, on) => {
             a.sheet = .None
-            a.ask(mut fx, .Marked(id), "POST", "/api/items/$id/watched", std.json.encode(bleam.api.Flag { on }))
+            a.ask(mut fx, .Marked(id), "POST", "/api/items/$id/watched", std.json.encode(circulate.api.Flag { on }))
         },
         .Keep(id, on) => {
             for d in mut a.titles { if d.card.id == id { d.in_list = on } }
             a.say(if on { "Added to your list" } else { "Removed from your list" }, false)
-            a.ask(mut fx, .Listed(id), "POST", "/api/items/$id/list", std.json.encode(bleam.api.Flag { on }))
+            a.ask(mut fx, .Listed(id), "POST", "/api/items/$id/list", std.json.encode(circulate.api.Flag { on }))
         },
         .Refresh(id) => {
             a.sheet = .None
@@ -142,7 +142,7 @@ fn App.take(mut a: App, msg: Msg) -> Vec<Effect> {
             fx.push(.Copy(t.clone()))
             a.say("Copied", false)
         },
-        .SendLink(url) => fx.push(.Share { title: "Bleam", url: url.clone() }),
+        .SendLink(url) => fx.push(.Share { title: "Circulate", url: url.clone() }),
         .Quality(n) => {
             a.saved.quality = n
             fx.push(.Save { key: "quality", value: "$n" })
@@ -203,12 +203,23 @@ fn App.take(mut a: App, msg: Msg) -> Vec<Effect> {
             fx.push(.Save { key: "caption_size", value: "$n" })
             a.wake()
         },
+        .Accent(x) => {
+            a.saved.accent = x.clone()
+            fx.push(.Save { key: "accent", value: x.clone() })
+        },
         .Audio(i) => if a.on() { a.reopen(mut fx, i) },
         .Speed(n) => a.set_speed(mut fx, n),
         .Next => { let _ = a.media_key(mut fx, "Next") },
         .Stay => if a.on() { a.playing[0].stay = true },
         .Full => if a.on() { fx.push(.FullScreen(!a.playing[0].full)) },
         .Leave => a.leave(mut fx),
+        .Together(item, position) => a.open_room(mut fx, item, position),
+        .Gather => if a.sociable() && a.together.len() == 0 {
+            let p = a.playing[0]
+            a.open_room(mut fx, p.info.item.id, p.position)
+        },
+        .Join(id) => a.join_room(mut fx, id),
+        .Part => a.part(mut fx),
     }
     fx
 }
@@ -223,6 +234,7 @@ priv fn read<T: std.Json>(body: str) -> Option<T> {
 fn App.reply(mut a: App, mut fx: Vec<Effect>, id: u32, status: i64, body: str) {
     let .Some(i) = a.requests.find_index({ r => r.id == id }) else { return }
     let want = a.requests[i].want.clone()
+    let asked = a.requests[i].sent
     a.requests.retain({ r => r.id != id })
     // The answer to a report never shows anywhere, so it isn't worth drawing the page again.
     if want is .Report(_) { a.dirty = false }
@@ -230,15 +242,15 @@ fn App.reply(mut a: App, mut fx: Vec<Effect>, id: u32, status: i64, body: str) {
         a.failed(mut fx, want, status, body)
         return
     }
-    let good = a.answered(mut fx, want, body)
+    let good = a.answered(mut fx, want, body, asked)
     if !good { a.failed(mut fx, want, 0, "") }
 }
 
-/// Uses an answer; `false` when it can't be read.
-fn App.answered(mut a: App, mut fx: Vec<Effect>, want: Want, body: str) -> bool {
+/// Uses an answer to a request that left at `asked`; `false` when it can't be read.
+fn App.answered(mut a: App, mut fx: Vec<Effect>, want: Want, body: str, asked: i64) -> bool {
     match want {
         .Info => {
-            let .Some(i) = read<bleam.api.ServerInfo>(body) else { return false }
+            let .Some(i) = read<circulate.api.ServerInfo>(body) else { return false }
             a.info = .Some(i.clone())
             a.forms = Forms {}
             if a.env.origin == "" { fx.push(.Save { key: "server", value: a.saved.server.clone() }) }
@@ -249,41 +261,41 @@ fn App.answered(mut a: App, mut fx: Vec<Effect>, want: Want, body: str) -> bool 
             } else if a.saved.token != "" { a.ask(mut fx, .Me, "GET", "/api/me", "") } else { a.gate(mut fx) }
         },
         .Me => {
-            let .Some(u) = read<bleam.api.User>(body) else { return false }
+            let .Some(u) = read<circulate.api.User>(body) else { return false }
             a.me = .Some(u)
             a.enter(mut fx)
         },
         .SignedIn => {
-            let .Some(s) = read<bleam.api.Session>(body) else { return false }
+            let .Some(s) = read<circulate.api.Session>(body) else { return false }
             a.signed_in(mut fx, s)
         },
         .Welcome(_) => {
-            let .Some(w) = read<bleam.api.Welcome>(body) else { return false }
+            let .Some(w) = read<circulate.api.Welcome>(body) else { return false }
             a.welcome = .Ready(w)
         },
         .PairStart => {
-            let .Some(l) = read<bleam.api.Link>(body) else { return false }
+            let .Some(l) = read<circulate.api.Link>(body) else { return false }
             a.pair = .Some(l)
         },
         .PairCheck => {
-            let .Some(s) = read<bleam.api.LinkState>(body) else { return false }
+            let .Some(s) = read<circulate.api.LinkState>(body) else { return false }
             if s.session is .Some(session) {
                 a.pair = .None
                 a.signed_in(mut fx, session)
             }
         },
         .Home => {
-            let .Some(h) = read<bleam.api.Home>(body) else { return false }
+            let .Some(h) = read<circulate.api.Home>(body) else { return false }
             let n = if h.shelves.len() > 0 { h.shelves[0].items.len() } else { 0 }
             if a.hero >= n { a.hero = 0 }
             a.home = .Ready(h)
         },
         .Libraries => {
-            let .Some(l) = read<bleam.api.Libraries>(body) else { return false }
+            let .Some(l) = read<circulate.api.Libraries>(body) else { return false }
             a.libraries = l.libraries
         },
         .Grid(id) => {
-            let .Some(p) = read<bleam.api.Page>(body) else { return false }
+            let .Some(p) = read<circulate.api.Page>(body) else { return false }
             if a.grid(id) is .Some(i) {
                 // A first page replaces what is there; later ones are added to it.
                 if a.grids[i].total < 0 { a.grids[i].items = [] }
@@ -294,7 +306,7 @@ fn App.answered(mut a: App, mut fx: Vec<Effect>, want: Want, body: str) -> bool 
             }
         },
         .Title(_) | .Marked(_) | .Edited(_) => {
-            let .Some(d) = read<bleam.api.Detail>(body) else { return false }
+            let .Some(d) = read<circulate.api.Detail>(body) else { return false }
             let track = d.card.kind == "track"
             let album = d.card.show
             a.store_title(d)
@@ -305,38 +317,38 @@ fn App.answered(mut a: App, mut fx: Vec<Effect>, want: Want, body: str) -> bool 
             } else if want is .Marked(_) { a.ask(mut fx, .Home, "GET", "/api/home", "") }
         },
         .Search(q) => {
-            let .Some(r) = read<bleam.api.Results>(body) else { return false }
+            let .Some(r) = read<circulate.api.Results>(body) else { return false }
             // Answers can arrive out of order; only the one for what is typed now counts.
             if q == a.forms.query.trim() { a.results = .Ready(r) }
         },
         .List => {
-            let .Some(p) = read<bleam.api.Page>(body) else { return false }
+            let .Some(p) = read<circulate.api.Page>(body) else { return false }
             a.list = .Ready(p)
         },
         .Collections => {
-            let .Some(c) = read<bleam.api.Collections>(body) else { return false }
+            let .Some(c) = read<circulate.api.Collections>(body) else { return false }
             a.collections = c.collections
         },
         .Collection(_) | .CollectionMade | .CollectionSaved | .Collected(_, _) => {
-            let .Some(c) = read<bleam.api.Collection>(body) else { return false }
+            let .Some(c) = read<circulate.api.Collection>(body) else { return false }
             a.collected(mut fx, want, c)
         },
         .Play | .PlayShared(_) => {
-            let .Some(p) = read<bleam.api.PlayInfo>(body) else { return false }
+            let .Some(p) = read<circulate.api.PlayInfo>(body) else { return false }
             // The viewer may have gone back while the server was thinking.
             if a.opening is .Some(_) { a.begin(mut fx, p, match want { .PlayShared(t) => t.clone(), _ => "" }) }
         },
         .Tracks(how) => {
-            let .Some(p) = read<bleam.api.Page>(body) else { return false }
+            let .Some(p) = read<circulate.api.Page>(body) else { return false }
             a.gathered(mut fx, how, p.items)
         },
         .Ahead(id) => {
-            let .Some(p) = read<bleam.api.PlayInfo>(body) else { return false }
+            let .Some(p) = read<circulate.api.PlayInfo>(body) else { return false }
             a.dirty = false
             a.ready(mut fx, id, p)
         },
         .Words(id) => {
-            let .Some(w) = read<bleam.api.Lyrics>(body) else { return false }
+            let .Some(w) = read<circulate.api.Lyrics>(body) else { return false }
             if a.tuned() { if a.playing[0].info.item.id == id { a.words = .Ready(w) } }
             a.follow_words(mut fx)
         },
@@ -346,11 +358,11 @@ fn App.answered(mut a: App, mut fx: Vec<Effect>, want: Want, body: str) -> bool 
             a.ask(mut fx, .Libraries, "GET", "/api/libraries", "")
         },
         .Shares => {
-            let .Some(s) = read<bleam.api.Shares>(body) else { return false }
+            let .Some(s) = read<circulate.api.Shares>(body) else { return false }
             a.shares = s.shares
         },
         .ShareMade => {
-            let .Some(s) = read<bleam.api.Shares>(body) else { return false }
+            let .Some(s) = read<circulate.api.Shares>(body) else { return false }
             a.shares = s.shares.clone()
             a.forms.busy = false
             if s.shares.len() > 0 {
@@ -359,11 +371,11 @@ fn App.answered(mut a: App, mut fx: Vec<Effect>, want: Want, body: str) -> bool 
             }
         },
         .Invites => {
-            let .Some(i) = read<bleam.api.Invites>(body) else { return false }
+            let .Some(i) = read<circulate.api.Invites>(body) else { return false }
             a.invites = i.invites
         },
         .InviteMade => {
-            let .Some(i) = read<bleam.api.Invites>(body) else { return false }
+            let .Some(i) = read<circulate.api.Invites>(body) else { return false }
             a.invites = i.invites.clone()
             a.forms.busy = false
             if i.invites.len() > 0 {
@@ -372,11 +384,11 @@ fn App.answered(mut a: App, mut fx: Vec<Effect>, want: Want, body: str) -> bool 
             }
         },
         .Shared(_) => {
-            let .Some(s) = read<bleam.api.Shared>(body) else { return false }
+            let .Some(s) = read<circulate.api.Shared>(body) else { return false }
             a.shared = .Ready(s)
         },
         .People => {
-            let .Some(p) = read<bleam.api.People>(body) else { return false }
+            let .Some(p) = read<circulate.api.People>(body) else { return false }
             a.people = p.people
         },
         .PersonSaved => {
@@ -385,39 +397,57 @@ fn App.answered(mut a: App, mut fx: Vec<Effect>, want: Want, body: str) -> bool 
         },
         .PasswordReset => a.done("Password changed"),
         .Activity => {
-            let .Some(x) = read<bleam.api.Activity>(body) else { return false }
+            let .Some(x) = read<circulate.api.Activity>(body) else { return false }
             a.activity = .Some(x)
         },
         .Settings | .SettingsSaved => {
-            let .Some(s) = read<bleam.api.Settings>(body) else { return false }
+            let .Some(s) = read<circulate.api.Settings>(body) else { return false }
             a.forms.server_name = s.server_name.clone()
             a.forms.public_url = s.public_url.clone()
             a.forms.height = s.transcode_height
             a.forms.strips = s.strips
             a.forms.nearby = s.nearby
             a.forms.tmdb_key = ""
-            if a.info is .Some(i) { a.info = .Some(bleam.api.ServerInfo { name: s.server_name.clone(), address: s.public_url.clone(), ..i.clone() }) }
+            if a.info is .Some(i) { a.info = .Some(circulate.api.ServerInfo { name: s.server_name.clone(), address: s.public_url.clone(), ..i.clone() }) }
             a.settings = .Some(s)
             if want is .SettingsSaved { a.done("Saved") }
         },
         .Folders => {
-            let .Some(f) = read<bleam.api.Folder>(body) else { return false }
+            let .Some(f) = read<circulate.api.Folder>(body) else { return false }
             a.folder = .Some(f)
         },
         .LibrarySaved => {
-            let .Some(l) = read<bleam.api.Libraries>(body) else { return false }
+            let .Some(l) = read<circulate.api.Libraries>(body) else { return false }
             a.libraries = l.libraries
             a.done("Looking for titles")
         },
         .History(before) => {
-            let .Some(h) = read<bleam.api.History>(body) else { return false }
-            let entries: Vec<bleam.api.Viewing> = if before > 0 { match a.history { .Ready(old) => old.entries.clone(), _ => [] } } else { [] }
+            let .Some(h) = read<circulate.api.History>(body) else { return false }
+            let entries: Vec<circulate.api.Viewing> = if before > 0 { match a.history { .Ready(old) => old.entries.clone(), _ => [] } } else { [] }
             for e in h.entries { entries.push(e.clone()) }
-            a.history = .Ready(bleam.api.History { entries, more: h.more })
+            a.history = .Ready(circulate.api.History { entries, more: h.more })
         },
-        .Forgotten => a.dirty = false,
+        .Forgotten | .Nothing => a.dirty = false,
+        .Rooms => {
+            let .Some(r) = read<circulate.api.Rooms>(body) else { return false }
+            let now = Load<circulate.api.Rooms>.Ready(r)
+            a.dirty = a.rooms != now
+            a.rooms = now
+        },
+        .Entered => {
+            let .Some(j) = read<circulate.api.Joined>(body) else { return false }
+            a.entered(mut fx, j)
+        },
+        .Followed(key) => {
+            let .Some(r) = read<circulate.api.Room>(body) else { return false }
+            a.followed(mut fx, key, r, asked)
+        },
+        .Acted(key) => {
+            let .Some(r) = read<circulate.api.Room>(body) else { return false }
+            a.acted(mut fx, key, r, asked)
+        },
         .Devices => {
-            let .Some(d) = read<bleam.api.Devices>(body) else { return false }
+            let .Some(d) = read<circulate.api.Devices>(body) else { return false }
             a.devices = d.devices
         },
         .PasswordChanged => {
@@ -426,12 +456,12 @@ fn App.answered(mut a: App, mut fx: Vec<Effect>, want: Want, body: str) -> bool 
             a.ask(mut fx, .Devices, "GET", "/api/devices", "")
         },
         .Approved => {
-            let .Some(d) = read<bleam.api.LinkDraft>(body) else { return false }
+            let .Some(d) = read<circulate.api.LinkDraft>(body) else { return false }
             a.forms = Forms {}
             a.say("${d.device} is signed in", false)
         },
         .Download => {
-            let .Some(x) = read<bleam.api.Address>(body) else { return false }
+            let .Some(x) = read<circulate.api.Address>(body) else { return false }
             fx.push(.Download("${a.saved.server}${x.url}"))
         },
         .Gone => {
@@ -440,15 +470,15 @@ fn App.answered(mut a: App, mut fx: Vec<Effect>, want: Want, body: str) -> bool 
         },
         .Listed(_) => a.ask(mut fx, .List, "GET", "/api/list", ""),
         .Report(_) => {
-            let n = match read<bleam.api.Noted>(body) { .Some(x) => x.strips, .None => 0 }
-            if a.on() { if a.playing[0].info.strip is .Some(s) { if n > s.ready { a.playing[0].info.strip = .Some(bleam.api.Strip { ready: n, ..s.clone() }) } } }
+            let n = match read<circulate.api.Noted>(body) { .Some(x) => x.strips, .None => 0 }
+            if a.on() { if a.playing[0].info.strip is .Some(s) { if n > s.ready { a.playing[0].info.strip = .Some(circulate.api.Strip { ready: n, ..s.clone() }) } } }
         },
     }
     true
 }
 
 /// Keeps a collection's newest state, and says what became of it.
-fn App.collected(mut a: App, mut fx: Vec<Effect>, want: Want, c: bleam.api.Collection) {
+fn App.collected(mut a: App, mut fx: Vec<Effect>, want: Want, c: circulate.api.Collection) {
     let id = c.id
     a.opened.retain({ x => x.id != id })
     a.opened.push(c.clone())
@@ -473,7 +503,7 @@ fn App.done(mut a: App, text: str) {
     a.say(text, false)
 }
 
-fn App.signed_in(mut a: App, mut fx: Vec<Effect>, s: bleam.api.Session) {
+fn App.signed_in(mut a: App, mut fx: Vec<Effect>, s: circulate.api.Session) {
     a.saved.token = s.token.clone()
     a.me = .Some(s.user.clone())
     a.info = .Some(s.server.clone())
@@ -486,15 +516,15 @@ fn App.signed_in(mut a: App, mut fx: Vec<Effect>, s: bleam.api.Session) {
 fn App.failed(mut a: App, mut fx: Vec<Effect>, want: Want, status: i64, body: str) {
     let name = match a.info { .Some(i) => i.name.clone(), .None => "the server" }
     let why = if status == 0 { "Can't reach $name. Check that it's running and that you're on the right network." }
-        else { match read<bleam.api.Fault>(body) { .Some(f) => f.error.clone(), .None => "The server answered with an error ($status)." } }
-    if status == 401 && !(want is .SignedIn | .Report(_)) {
+        else { match read<circulate.api.Fault>(body) { .Some(f) => f.error.clone(), .None => "The server answered with an error ($status)." } }
+    if status == 401 && !(want is .SignedIn | .Report(_) | .Nothing) {
         a.forget(mut fx)
         return
     }
     match want {
         .Info => {
             a.forms.busy = false
-            a.forms.error = if status == 0 { "Nothing answered at ${a.saved.server}. Check the address, and that the server is running." } else { "There's no Bleam server at ${a.saved.server}." }
+            a.forms.error = if status == 0 { "Nothing answered at ${a.saved.server}. Check the address, and that the server is running." } else { "There's no Circulate server at ${a.saved.server}." }
             if a.env.origin == "" { a.pages = [.Connect]; if a.forms.address == "" { a.forms.address = a.saved.server.clone() } }
         },
         .Home => if !(a.home is .Ready(_)) { a.home = .Failed(why) },
@@ -525,10 +555,12 @@ fn App.failed(mut a: App, mut fx: Vec<Effect>, want: Want, status: i64, body: st
             let turn = o.turn
             let onward = o.onward && a.on()
             a.opening = .None
+            // Nothing to watch, so nothing to watch together.
+            if !a.on() { a.part(mut fx) }
             // Whatever was on stays on when something else doesn't start.
             if !onward { a.say(why, true) }
             // A server that says why it can't is there; one that doesn't may be back in a moment.
-            else if !(read<bleam.api.Fault>(body) is .None && a.hopes()) {
+            else if !(read<circulate.api.Fault>(body) is .None && a.hopes()) {
                 if a.tuned() { a.pass_over(mut fx, turn, why) } else { a.playing[0].phase = .Broken; a.playing[0].error = why }
             }
         },
@@ -546,7 +578,12 @@ fn App.failed(mut a: App, mut fx: Vec<Effect>, want: Want, status: i64, body: st
         // The code ran out: show a new one.
         .PairCheck => if status == 404 { a.pair = .None; a.visit(mut fx, .Pair) },
         .Me => a.home = .Failed(why),
-        .Cues(_) | .Activity => {},
+        .Cues(_) | .Activity | .Rooms | .Nothing => {},
+        .Followed(_) | .Acted(_) => a.room_failed(mut fx, want, status),
+        .Entered => {
+            if a.together.len() > 0 { a.end_room(mut fx) }
+            a.say(why, true)
+        },
         // The next track is asked for again when its turn comes.
         .Ahead(_) => a.ahead = .Some(.Failed(why)),
         .Words(_) => a.words = .Failed(why),
@@ -559,10 +596,11 @@ fn App.failed(mut a: App, mut fx: Vec<Effect>, want: Want, status: i64, body: st
 
 // Time and keys -----------------------------------------------------------------------------------
 
-/// Called about once a second.
+/// Called about twice a second.
 fn App.tick(mut a: App, mut fx: Vec<Effect>, now: i64) {
-    let before = a.env.now
+    let before = a.ticked
     a.env.now = now
+    a.ticked = now
     a.dirty = false
     if a.toast is .Some(t) { if now >= t.until { a.toast = .None; a.dirty = true } }
     let beat = now / 3_000 != before / 3_000
@@ -580,6 +618,8 @@ fn App.tick(mut a: App, mut fx: Vec<Effect>, now: i64) {
         .Server(t) => if t == .Activity && beat && !a.waiting_for(.Activity) { a.ask(mut fx, .Activity, "GET", "/api/activity", "") },
         _ => {},
     }
+    if page is .Home && now / 9_000 != before / 9_000 { a.look_for_rooms(mut fx) }
+    a.tend_room(mut fx)
     // While a library fills, keep showing what arrives.
     let scanning = false
     for l in a.libraries { if l.scanning { scanning = true } }
@@ -616,6 +656,13 @@ fn App.went(mut a: App, mut fx: Vec<Effect>, path: str) {
     if a.me is .None && !(to is .Shared(_) | .Join(_)) { return }
     if a.page() is .Player { a.leave(mut fx) }
     a.sheet = .None
+    let room = room_in(path)
+    if room != "" {
+        a.sheet = .Room(room)
+        a.look_for_rooms(mut fx)
+        fx.push(.Path { path: path_of(a.page()), push: false })
+        return
+    }
     if a.page() == to { return }
     let n = a.pages.len()
     if n > 1 && a.pages[n - 2] == to { a.drop_page() } else { a.pages.push(to.clone()) }
@@ -660,17 +707,17 @@ fn App.sure(mut a: App, mut fx: Vec<Effect>, s: Sure) {
         .DropViewing(id) => {
             if a.history is .Ready(h) {
                 let left = h.clone()
-                if id == 0 { left = bleam.api.History { entries: [], more: false } } else { left.entries.retain({ e => e.id != id }) }
+                if id == 0 { left = circulate.api.History { entries: [], more: false } } else { left.entries.retain({ e => e.id != id }) }
                 a.history = .Ready(left)
             }
             a.ask(mut fx, .Forgotten, "DELETE", if id == 0 { "/api/history" } else { "/api/history/$id" }, "")
         },
         .SignOut => {
-            a.ask(mut fx, .Report(""), "POST", "/api/sign-out", "")
+            a.ask(mut fx, .Nothing, "POST", "/api/sign-out", "")
             a.forget(mut fx)
         },
         .Elsewhere => {
-            a.ask(mut fx, .Report(""), "POST", "/api/sign-out", "")
+            a.ask(mut fx, .Nothing, "POST", "/api/sign-out", "")
             a.leave_server(mut fx)
         },
     }
@@ -771,6 +818,8 @@ fn App.toggle(mut a: App, mut fx: Vec<Effect>) {
     a.playing[0].phase = if going { .Paused } else { .Playing }
     fx.push(if going { Effect.Hold } else { Effect.Run })
     a.report(mut fx, if going { "paused" } else { "playing" })
+    a.act_together(mut fx, if going { "pause" } else { "play" }, 0)
+    if !going && a.playing[0].menu == .Together { a.playing[0].menu = .None }
     a.wake()
     a.dirty = true
 }
@@ -787,6 +836,7 @@ fn App.seek(mut a: App, mut fx: Vec<Effect>, to: i64) {
         a.playing[0].position = at
         a.playing[0].stay = false
         fx.push(.SeekTo(at))
+        a.act_together(mut fx, "seek", at)
         a.follow_words(mut fx)
     }
     a.wake()
@@ -824,6 +874,7 @@ fn App.set_speed(mut a: App, mut fx: Vec<Effect>, n: i64) {
     if !a.on() { return }
     a.playing[0].speed = n
     fx.push(.Speed(n))
+    a.act_together(mut fx, "speed", n)
     a.wake()
     a.dirty = true
 }
@@ -855,6 +906,10 @@ fn App.video(mut a: App, mut fx: Vec<Effect>, v: Video) {
     let closed = false
     let tell = ""
     let failed = ""
+    let act = ""
+    // In a room, whatever the player does of itself was done by its viewer on a lock screen or a remote.
+    let among = a.together.len() > 0
+    let echo = among && now < a.together[0].echo
     let line = a.line()
     if a.on() {
         match v {
@@ -863,20 +918,28 @@ fn App.video(mut a: App, mut fx: Vec<Effect>, v: Video) {
                 let words = caption(a.playing[0])
                 let offers = (skippable(a.playing[0]) is .Some(_), next_due(a.playing[0]))
                 let second = a.playing[0].position / 1_000
+                if among { if a.wandered(position) { act = "seek" } }
                 a.playing[0].position = position
                 a.playing[0].buffered = buffered
                 a.dirty = (second != position / 1_000 && (showing(a.playing[0], now) || a.tuned())) || words != caption(a.playing[0]) || offers != (skippable(a.playing[0]) is .Some(_), next_due(a.playing[0]))
             },
+            .Ready => if a.playing[0].phase == .Loading { a.playing[0].phase = .Paused },
             .Playing => {
                 if a.playing[0].phase != .Playing { tell = "playing" }
+                if among && !echo && a.playing[0].phase == .Paused { act = "play" }
                 a.playing[0].phase = .Playing
                 a.playing[0].shown_until = now + LINGER
             },
             .Paused => {
                 if a.playing[0].phase == .Playing { tell = "paused" }
-                if a.playing[0].phase != .Ended && a.playing[0].phase != .Broken { a.playing[0].phase = .Paused }
+                if among && !echo && a.playing[0].phase == .Playing { act = "pause" }
+                let held = among && a.together[0].held
+                if !held && a.playing[0].phase != .Ended && a.playing[0].phase != .Broken { a.playing[0].phase = .Paused }
             },
-            .Waiting => if a.playing[0].phase == .Playing { a.playing[0].phase = .Waiting },
+            .Waiting => if a.playing[0].phase == .Playing {
+                a.playing[0].phase = .Waiting
+                if among { a.together[0].dry = now }
+            },
             .Ended => { a.playing[0].phase = .Ended; a.playing[0].position = a.playing[0].info.duration; ended = true },
             .Failed(why) => if a.tuned() { failed = why.clone() } else { a.playing[0].phase = .Broken; a.playing[0].error = why.clone() },
             .Lost(why) => if !(a.playing[0].phase is .Broken) && !a.hopes() { a.playing[0].phase = .Broken; a.playing[0].error = why.clone() },
@@ -886,6 +949,10 @@ fn App.video(mut a: App, mut fx: Vec<Effect>, v: Video) {
         }
     }
     if tell != "" { a.report(mut fx, tell) }
+    if among {
+        if act != "" { a.act_together(mut fx, act, a.playing[0].position) }
+        if v is .Playing | .Ready { a.fall_in(mut fx) } else if v is .At { .. } { a.keep_pace(mut fx) }
+    }
     if a.tuned() {
         if a.line() != line {
             a.dirty = true

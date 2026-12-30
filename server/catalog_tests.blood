@@ -1,8 +1,8 @@
-namespace bleam.server.catalog
+namespace circulate.server.catalog
 
 /// Two film libraries and a show, an owner who sees everything, and Bo who sees only the first library.
 priv fn stock() needs { sql.Db } fails { sql.Error } {
-    let _ = sql.migrate(bleam.server.schema.migrations())?
+    let _ = sql.migrate(circulate.server.schema.migrations())?
     let _ = sql"INSERT INTO users(id, name, name_key, password, owner, created_at) VALUES(1, 'Ada', 'ada', '', 1, 0), (2, 'Bo', 'bo', '', 0, 0)".exec()?
     let _ = sql"INSERT INTO libraries(id, name, kind, paths, created_at) VALUES(1, 'Films', 'movies', '[]', 0), (2, 'Late films', 'movies', '[]', 0), (3, 'Shows', 'shows', '[]', 0)".exec()?
     for f in [(10i64, 1i64, "Paper Moons", 2_023i64), (11, 1, "Eleven Lanterns", 2_019), (12, 2, "Night Ferry", 2_020), (13, 1, "Red Static", 2_016)] {
@@ -18,7 +18,7 @@ priv fn stock() needs { sql.Db } fails { sql.Error } {
 priv fn ada() -> Lens { Lens { user: 1, libraries: [1, 2, 3], owner: true, key: "k" } }
 priv fn bo() -> Lens { Lens { user: 2, libraries: [1], key: "k" } }
 
-priv fn ids(items: Vec<bleam.api.Card>) -> Vec<i64> {
+priv fn ids(items: Vec<circulate.api.Card>) -> Vec<i64> {
     let out: Vec<i64> = []
     for c in items { out.push(c.id) }
     out
@@ -26,31 +26,31 @@ priv fn ids(items: Vec<bleam.api.Card>) -> Vec<i64> {
 
 /// Each of these answers the status it is turned down with, or 200.
 priv fn opens(lens: Lens, title: i64) -> u16 needs { sql.Db } fails { sql.Error } {
-    let _ = item(lens, title) catch { bleam.server.auth.Refused { status, .. } => return status, e => fail e }
+    let _ = item(lens, title) catch { circulate.server.auth.Refused { status, .. } => return status, e => fail e }
     200
 }
 
 priv fn opens_library(lens: Lens, id: i64) -> u16 needs { sql.Db } fails { sql.Error } {
-    let _ = library(lens, id, "movies", Filter {}) catch { bleam.server.auth.Refused { status, .. } => return status, e => fail e }
+    let _ = library(lens, id, "movies", Filter {}) catch { circulate.server.auth.Refused { status, .. } => return status, e => fail e }
     200
 }
 
 priv fn opens_collection(lens: Lens, id: i64) -> u16 needs { sql.Db } fails { sql.Error } {
-    let _ = collection(lens, id) catch { bleam.server.auth.Refused { status, .. } => return status, e => fail e }
+    let _ = collection(lens, id) catch { circulate.server.auth.Refused { status, .. } => return status, e => fail e }
     200
 }
 
 priv fn makes(lens: Lens, kind: str, title: str) -> u16 needs { sql.Db, std.sys.Clock } fails { sql.Error } {
-    let _ = make(lens, bleam.api.CollectionDraft { kind: kind.clone(), title: title.clone() }) catch { bleam.server.auth.Refused { status, .. } => return status, e => fail e }
+    let _ = make(lens, circulate.api.CollectionDraft { kind: kind.clone(), title: title.clone() }) catch { circulate.server.auth.Refused { status, .. } => return status, e => fail e }
     200
 }
 
 priv fn puts(lens: Lens, id: i64, title: i64) -> u16 needs { sql.Db } fails { sql.Error } {
-    put(lens, id, title, true) catch { bleam.server.auth.Refused { status, .. } => return status, e => fail e }
+    put(lens, id, title, true) catch { circulate.server.auth.Refused { status, .. } => return status, e => fail e }
     200
 }
 
-priv fn everything(shelves: Vec<bleam.api.Shelf>) -> Vec<i64> {
+priv fn everything(shelves: Vec<circulate.api.Shelf>) -> Vec<i64> {
     let out: Vec<i64> = []
     for s in shelves { for c in s.items { out.push(c.id) } }
     out
@@ -94,7 +94,7 @@ test "a collection is the owner's to change, and shows only what each person can
     provide { std.sys.Host, sql.sqlite.Memory } {
         stock()?
         assert makes(bo(), "collection", "Night")? == 403
-        let c = make(ada(), bleam.api.CollectionDraft { kind: "collection", title: " Night ", items: [12, 10, 22] })?
+        let c = make(ada(), circulate.api.CollectionDraft { kind: "collection", title: " Night ", items: [12, 10, 22] })?
         assert c.title == "Night" && ids(c.items) == [20, 12, 10]
         assert ids(collection(bo(), c.id)?.items) == [10]
         assert puts(bo(), c.id, 11)? == 403
@@ -112,7 +112,7 @@ test "a collection is the owner's to change, and shows only what each person can
 test "a playlist is one person's own, keeps its order, and takes a show as its episodes" {
     provide { std.sys.Host, sql.sqlite.Memory } {
         stock()?
-        let p = make(bo(), bleam.api.CollectionDraft { title: "Friday", items: [13, 10] })?
+        let p = make(bo(), circulate.api.CollectionDraft { title: "Friday", items: [13, 10] })?
         assert ids(p.items) == [13, 10] && p.mine && p.duration == 120_000
         put(bo(), p.id, 11, true)?
         put(bo(), p.id, 13, true)?
@@ -121,7 +121,7 @@ test "a playlist is one person's own, keeps its order, and takes a show as its e
         assert opens_collection(ada(), p.id)? == 404
         assert puts(bo(), p.id, 12)? == 404
         assert makes(bo(), "playlist", "  ")? == 400
-        let mine = make(ada(), bleam.api.CollectionDraft { title: "Shows", items: [20] })?
+        let mine = make(ada(), circulate.api.CollectionDraft { title: "Shows", items: [20] })?
         assert ids(mine.items) == [22, 23, 24] && detail(ada(), 20)?.within == [mine.id] && detail(ada(), 23)?.within == [mine.id]
         put(ada(), mine.id, 21, false)?
         assert collection(ada(), mine.id)?.count == 0

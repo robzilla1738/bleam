@@ -1,0 +1,60 @@
+/// Edges as uneven as a rubber stamp's.
+namespace stage
+
+/// How far an edge may move in, in points.
+priv const DEEPEST: f32 = 2.0
+
+/// The corners of a torn box, in order around it. The same size always tears the same way, so nothing
+/// flickers when a page is drawn again.
+pub fn torn(w: f32, h: f32) -> Vec<(f32, f32)> {
+    let out: Vec<(f32, f32)> = []
+    if w <= 0.0 || h <= 0.0 { return out }
+    // A thin line loses less of itself than a box does.
+    let deep = DEEPEST.min(h * 0.30)
+    let dice = (w * 7.0 + h * 131.0).to_u32() | 1
+    let top = edge(mut dice, w, deep, 13.0)
+    let right = edge(mut dice, h, deep * 0.6, 7.0)
+    let bottom = edge(mut dice, w, deep, 11.0)
+    let left = edge(mut dice, h, deep * 0.6, 7.0)
+    for p in top { out.push((p.0, p.1)) }
+    for p in right { out.push((w - p.1, p.0)) }
+    for i in 0..bottom.len() { let p = bottom[bottom.len() - 1 - i]; out.push((p.0, h - p.1)) }
+    for i in 0..left.len() { let p = left[left.len() - 1 - i]; out.push((p.1, p.0)) }
+    out
+}
+
+/// Points along an edge `long`: how far along, and how far in.
+priv fn edge(mut dice: u32, long: f32, deep: f32, stride: f32) -> Vec<(f32, f32)> {
+    let out: Vec<(f32, f32)> = []
+    let at: f32 = 0.0
+    while at < long {
+        // Most of an edge is nearly straight; about one stretch in three is a nick, and shorter. Ink gives
+        // way at a slant, so each stretch starts a little after the last one ended.
+        let pick = roll(mut dice)
+        let nick = pick > 0.64
+        let inward = if nick { (0.3 + (pick - 0.64) / 0.36 * 0.7) * deep } else { roll(mut dice) * deep * 0.18 }
+        let next = (at + 1.2 + roll(mut dice) * stride * (if nick { 0.42f32 } else { 1.0f32 })).min(long)
+        let slant = roll(mut dice) * 1.4
+        out.push(((at + slant).min(next), inward))
+        out.push((next, (inward + (roll(mut dice) - 0.5) * deep * 0.3).max(0.0)))
+        at = next
+    }
+    out
+}
+
+/// The next number from 0 to 1.
+priv fn roll(mut dice: u32) -> f32 {
+    dice ^= dice << 13
+    dice ^= dice >> 17
+    dice ^= dice << 5
+    (dice & 0xffff).to_f32() / 65_536.0
+}
+
+test "a torn box stays inside itself, and tears the same way each time" {
+    for size in [(96.0f32, 40.0f32), (64.0f32, 3.0f32), (20.0f32, 20.0f32)] {
+        let a = torn(size.0, size.1)
+        assert a.len() > 8 && a == torn(size.0, size.1)
+        for p in a { assert p.0 >= 0.0 && p.0 <= size.0 && p.1 >= 0.0 && p.1 <= size.1 }
+    }
+    assert torn(0.0, 10.0).len() == 0
+}

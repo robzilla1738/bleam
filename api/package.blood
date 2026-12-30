@@ -1,6 +1,6 @@
 /// Wire types shared by the server and every client. Pure: no capabilities.
 Package {
-    name: "bleam.api"
+    name: "circulate.api"
     version: "0.1.0"
     caps: []
 }

@@ -1,12 +1,12 @@
 /// Albums, artists and their tracks.
-namespace bleam.app
+namespace circulate.app
 
 // Covers ------------------------------------------------------------------------------------------
 
 /// A square cover. An album without one gets a sleeve made here: its record, and its title set large.
-pub fn cover(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Card, width: f32) {
+pub fn cover(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, width: f32) {
     let small = width < SMALL
-    let style = stage.Style { radius: if small { 6.0 * l.k } else { 9.0 * l.k }, shadow: if small { .None } else { .Soft }, ease: 220 }
+    let style = stage.Style { radius: CORNER, shadow: if small { .None } else { .Soft }, ease: 220 }
     front(mut v, a, l, c, width, style)
 }
 
@@ -14,8 +14,8 @@ pub fn cover(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Card, width: f3
 priv const SMALL: f32 = 96.0
 
 /// What is printed on a cover, for one that stands alone and for one in a mosaic.
-pub fn front(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Card, width: f32, style: stage.Style = stage.Style {}) {
-    let o = of(l, c)
+pub fn front(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, width: f32, style: stage.Style = stage.Style {}) {
+    let o = art(l, c)
     v.stack(stage.Style {
         w: .Px(width), h: .Px(width), clip: true,
         fill: .Fade { angle: 200.0, from: o.glow, to: stage.mix(o.glow, DARK, 0.72) }, ..style
@@ -28,11 +28,7 @@ pub fn front(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Card, width: f3
         disc(mut v, o, width)
         if width < SMALL { return }
         let pad = width * 0.08
-        v.col(stage.Style { pin: stage.cover(), pad: stage.all(pad), gap: width * 0.02 }) { mut v =>
-            let size = letters(name, width - pad * 2.0, width * 0.15)
-            let t = stage.Type { size, weight: 850, stretch: 125, leading: 0.98, track: -16.0, color: stage.mix(l.ink, o.tint, 0.42), lines: 1 }
-            for w in lines_of(name) { v.text(w, t) }
-        }
+        v.col(stage.Style { pin: stage.cover(), pad: stage.all(pad) }) { mut v => lettering(mut v, name, c.tint, width - pad * 2.0, width * 0.24) }
     }
 }
 
@@ -49,36 +45,36 @@ priv fn disc(mut v: stage.Ui<Msg>, o: Look, width: f32) {
 }
 
 /// An artist's picture, in a circle. Without one, their initial.
-priv fn portrait(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Card, width: f32) {
-    let o = of(l, c)
+priv fn portrait(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, width: f32) {
+    let o = art(l, c)
     v.row(stage.Style {
         w: .Px(width), h: .Px(width), radius: width / 2.0, clip: true, shadow: .Soft, align: .Center, justify: .Center, fill: .Fade { angle: 200.0, from: o.glow, to: stage.mix(o.glow, DARK, 0.72) }, ease: 220,
     }) { mut v =>
         if c.poster != "" { v.image(a.picture(c.poster, width), stage.Style { pin: stage.cover() }, c.title) }
-        else { v.text(initial(c.title), stage.Type { size: width * 0.42, weight: 800, stretch: 125, leading: 1.0, color: o.tint }) }
+        else { v.text(initial(c.title), stage.Type { size: width * 0.54, color: o.tint, ..l.display(1.0) }) }
     }
 }
 
 /// An album that opens, with its name below, and `under` that: whose it is, or when it came out.
-pub fn album_tile(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Card, width: f32, under: str, focus: bool = false) {
+pub fn album_tile(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, width: f32, under: str, focus: bool = false) {
     v.keyed("t${c.id}")
     v.tap_col(stage.Tap { send: .Go(.Title(c.id)), label: "${c.title} by ${c.artist}", focus }, stage.Style { w: .Px(width), gap: (if l.form is .Tv { 15.0f32 } else { 10.0f32 }) * l.k, hover: .Lift }) { mut v =>
         cover(mut v, a, l, c, width)
         v.col(stage.Style { gap: 1.0 }) { mut v =>
-            v.text(c.title, one_line(stage.Type { size: 14.0 * l.k, weight: 600, leading: 1.35, color: l.ink }))
+            v.text(c.title, one_line(l.name()))
             v.text(under, one_line(tinted(l.small(), l.faint)))
         }
     }
 }
 
 /// When an album came out. Without a year it is a space, which keeps the line.
-priv fn year_of(c: bleam.api.Card) -> str { if c.year > 0 { "${c.year}" } else { " " } }
+priv fn year_of(c: circulate.api.Card) -> str { if c.year > 0 { "${c.year}" } else { " " } }
 
-pub fn artist_tile(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Card, width: f32, focus: bool = false) {
+pub fn artist_tile(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, width: f32, focus: bool = false) {
     v.keyed("t${c.id}")
     v.tap_col(stage.Tap { send: .Go(.Title(c.id)), label: c.title.clone(), focus }, stage.Style { w: .Px(width), gap: (if l.form is .Tv { 18.0f32 } else { 12.0f32 }) * l.k, hover: .Lift }) { mut v =>
         portrait(mut v, a, l, c, width)
-        v.text(c.title, centered(one_line(stage.Type { size: 14.0 * l.k, weight: 600, leading: 1.35, color: l.ink })))
+        v.text(c.title, centered(one_line(l.name())))
     }
 }
 
@@ -99,36 +95,36 @@ pub struct Rows {
 }
 
 /// One track: a touch plays the list from there on.
-pub fn track_row(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Card, r: Rows, focus: bool = false) {
+pub fn track_row(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, r: Rows, focus: bool = false) {
     let on = a.hearing(c)
     let phone = l.form is .Phone
     let o = of(l, c)
     v.keyed("s${c.id}")
     v.row(stage.Style { gap: 2.0 * l.k, align: .Center }) { mut v =>
         v.tap(stage.Tap { send: .PlayFromList(r.from, c.id), label: "Play ${c.title}", on, focus }, stage.Style {
-            grow: 1.0, pad: stage.sides(10.0 * l.k, (if r.numbered { 9.0f32 } else { 6.0f32 }) * l.k), gap: 14.0 * l.k, radius: 12.0 * l.k, align: .Center, hover: .Fill(l.ink.fade(0.07)), ease: 140,
+            grow: 1.0, pad: stage.sides(10.0 * l.k, (if r.numbered { 9.0f32 } else { 6.0f32 }) * l.k), gap: 14.0 * l.k, align: .Center, hover: .Fill(l.ink.fade(0.07)), ease: 140,
         }) { mut v =>
             if r.numbered { number_of(mut v, a, l, c, on) } else { thumb(mut v, a, l, c, 44.0 * l.k, on) }
             words_of(mut v, l, c, on, if c.artist == r.artist { "" } else { c.artist }, o)
             if r.album && !phone { v.text(c.show_title, one_line(l.small()), stage.Style { w: .Part(0.30) }) }
-            v.text(clock(c.duration), stage.Type { tabular: true, ..one_line(tinted(l.small(), l.faint)) })
+            v.text(clock(c.duration), one_line(tinted(l.small(), l.faint)))
         }
         if r.more { dots(mut v, l, "More about ${c.title}", .Open(.Track { card: c.clone(), turn: .None })) }
     }
 }
 
 /// A track's number, or a mark on the one that is on.
-priv fn number_of(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Card, on: bool) {
+priv fn number_of(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, on: bool) {
     v.row(stage.Style { w: .Px(24.0 * l.k), justify: .Center, align: .Center }) { mut v =>
         if on { v.icon(if a.playing[0].phase is .Paused { "pause" } else { "audio" }, 17.0 * l.k, l.tint) }
-        else if c.episode > 0 { v.text("${c.episode}", stage.Type { size: 15.0 * l.k, weight: 650, leading: 1.3, color: l.soft, tabular: true, lines: 1 }) }
+        else if c.episode > 0 { v.text("${c.episode}", one_line(tinted(l.strong(), l.soft))) }
         else { v.icon("music", 15.0 * l.k, l.faint) }
     }
 }
 
 /// A small cover, with the mark over it for the track that is on.
-pub fn thumb(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Card, size: f32, on: bool) {
-    v.stack(stage.Style { w: .Px(size), h: .Px(size), radius: 6.0 * l.k, clip: true }) { mut v =>
+pub fn thumb(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, size: f32, on: bool) {
+    v.stack(stage.Style { w: .Px(size), h: .Px(size), clip: true }) { mut v =>
         cover(mut v, a, l, c, size)
         if on { v.row(stage.Style { pin: stage.cover(), fill: .Flat(DARK.fade(0.62)), align: .Center, justify: .Center }) { mut v =>
             v.icon(if a.playing[0].phase is .Paused { "pause" } else { "audio" }, size * 0.42, of(l, c).tint)
@@ -137,7 +133,7 @@ pub fn thumb(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Card, size: f32
 }
 
 /// A track's name, and who plays it when that isn't clear from the list.
-pub fn words_of(mut v: stage.Ui<Msg>, l: Look, c: bleam.api.Card, on: bool, artist: str, o: Look) {
+pub fn words_of(mut v: stage.Ui<Msg>, l: Look, c: circulate.api.Card, on: bool, artist: str, o: Look) {
     v.col(stage.Style { grow: 1.0, gap: 1.0 }) { mut v =>
         v.text(c.title, one_line(tinted(l.strong(), if on { o.tint } else { l.ink })))
         if artist != "" { v.text(artist, one_line(l.small())) }
@@ -147,13 +143,13 @@ pub fn words_of(mut v: stage.Ui<Msg>, l: Look, c: bleam.api.Card, on: bool, arti
 /// A quiet button for more, at the end of a row.
 pub fn dots(mut v: stage.Ui<Msg>, l: Look, label: str, send: Msg) {
     let size = 40.0 * l.k
-    v.tap(stage.Tap { send: send.clone(), label: label.clone() }, stage.Style { w: .Px(size), h: .Px(size), radius: size / 2.0, align: .Center, justify: .Center, hover: .Fill(l.ink.fade(0.10)), ease: 120 }) { mut v =>
+    v.tap(stage.Tap { send: send.clone(), label: label.clone() }, stage.Style { w: .Px(size), h: .Px(size), align: .Center, justify: .Center, hover: .Fill(l.ink.fade(0.10)), ease: 120 }) { mut v =>
         v.icon("more", 18.0 * l.k, l.faint)
     }
 }
 
 /// Tracks one under the other.
-pub fn track_list(mut v: stage.Ui<Msg>, a: App, l: Look, items: Vec<bleam.api.Card>, r: Rows, focus: bool = false) {
+pub fn track_list(mut v: stage.Ui<Msg>, a: App, l: Look, items: Vec<circulate.api.Card>, r: Rows, focus: bool = false) {
     let side = l.gutter - 10.0 * l.k
     if !r.wide || l.w < 900.0 {
         v.col(stage.Style { pad: stage.sides(side, 0.0), gap: 2.0 * l.k }) { mut v => for i in 0..items.len() { track_row(mut v, a, l, items[i], r, focus && i == 0) } }
@@ -177,12 +173,12 @@ pub fn aura(mut v: stage.Ui<Msg>, l: Look, y: f32) {
     let tall = y + l.w * reach
     v.stack(stage.Style {
         pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), top: .Some(0.0) }), h: .Px(tall), ease: 700, ghost: true,
-        fill: .Glow { x: 0.16, y: y / tall, reach, from: stage.mix(l.glow, l.tint, 0.14).fade(0.92), to: l.glow.fade(0.0) },
+        fill: .Glow { x: 0.16, y: y / tall, reach, from: l.smoke().fade(0.44), to: l.smoke().fade(0.0) },
     }) { _ => }
 }
 
 /// The page of an album or an artist. `token` names the share link it was opened through, if any.
-pub fn record(mut v: stage.Ui<Msg>, a: App, l: Look, d: bleam.api.Detail, token: str) {
+pub fn record(mut v: stage.Ui<Msg>, a: App, l: Look, d: circulate.api.Detail, token: str) {
     let c = d.card
     let album = c.kind == "album"
     let size: f32 = match l.form { .Phone => l.w * (if album { 0.62f32 } else { 0.46f32 }), .Tv => 420.0, .Wide => (l.w * 0.25).clamp(200.0, 340.0) }
@@ -201,7 +197,7 @@ pub fn record(mut v: stage.Ui<Msg>, a: App, l: Look, d: bleam.api.Detail, token:
                 grid_of(mut v, l, d.albums.len(), .Square) { mut v, i, width => album_tile(mut v, a, l, d.albums[i], width, year_of(d.albums[i])) }
             }
         }
-        if album && d.overview != "" { v.row(stage.Style { pad: stage.sides(l.gutter, 0.0) }) { mut v => v.text(d.overview, stage.Type { size: 16.0 * l.k, leading: 1.55, color: l.ink.fade(0.80) }, stage.Style { max_w: 720.0 * l.k }) } }
+        if album && d.overview != "" { v.row(stage.Style { pad: stage.sides(l.gutter, 0.0) }) { mut v => v.text(d.overview, l.prose(), stage.Style { max_w: 720.0 * l.k }) } }
         if album && d.albums.len() > 0 { row_of(mut v, a, l, "More by ${c.artist}", "by-artist", .Some(Msg.Go(.Title(c.show)))) { mut v => for x in d.albums { album_tile(mut v, a, l, x, l.square, year_of(x)) } } }
         if d.similar.len() > 0 { row_of(mut v, a, l, if album { "More like this" } else { "Also on" }, "similar", .None) { mut v => for x in d.similar { album_tile(mut v, a, l, x, l.square, x.artist) } } }
         if album && d.files.len() == 0 && d.tracks.len() == 0 { blank(mut v, l, "music", "Nothing on it", "The files of this album are gone.", .None) }
@@ -229,20 +225,20 @@ pub fn bill(mut v: stage.Ui<Msg>, l: Look, size: f32, picture: (mut stage.Ui<Msg
 }
 
 /// An album's cover, or an artist's picture.
-priv fn likeness(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Card, size: f32) { if c.kind == "artist" { portrait(mut v, a, l, c, size) } else { cover(mut v, a, l, c, size) } }
+priv fn likeness(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, size: f32) { if c.kind == "artist" { portrait(mut v, a, l, c, size) } else { cover(mut v, a, l, c, size) } }
 
 /// A name, what is known about it, and what can be done with it.
-priv fn heading_of(mut v: stage.Ui<Msg>, a: App, l: Look, d: bleam.api.Detail, token: str) {
+priv fn heading_of(mut v: stage.Ui<Msg>, a: App, l: Look, d: circulate.api.Detail, token: str) {
     let c = d.card
     let album = c.kind == "album"
     v.col(stage.Style { gap: 14.0 * l.k, align: .Start }) { mut v =>
-        v.text(c.title, stage.Type { lines: 3, ..l.display(match l.form { .Phone => 32.0, .Tv => 46.0, .Wide => (l.w * 0.042).clamp(34.0, 66.0) }) }, stage.Style { max_w: 900.0 * l.k })
+        v.text(c.title, stage.Type { lines: 3, ..l.display(match l.form { .Phone => 52.0, .Tv => 80.0, .Wide => (l.w * 0.070).clamp(56.0, 112.0) }) }, stage.Style { max_w: 900.0 * l.k })
         v.row(stage.Style { gap: 12.0 * l.k, align: .Center, wrap: true }) { mut v =>
-            let t = stage.Type { weight: 550, tabular: true, ..tinted(one_line(l.body()), l.ink.fade(0.86)) }
+            let t = l.data()
             if album {
                 // Who made it leads to everything else by them. A guest has nowhere to go.
-                let name = stage.Type { weight: 700, ..tinted(one_line(l.body()), l.tint) }
-                if token == "" { v.tap(stage.Tap { send: .Go(.Title(c.show)), label: c.artist.clone() }, stage.Style { hover: .Glow, radius: 6.0 }) { mut v => v.text(c.artist, name) } } else { v.text(c.artist, name) }
+                let name = tinted(l.data(), l.tint)
+                if token == "" { v.tap(stage.Tap { send: .Go(.Title(c.show)), label: c.artist.clone() }, stage.Style { hover: .Glow }) { mut v => v.text(c.artist, name) } } else { v.text(c.artist, name) }
                 if c.year > 0 { v.text("${c.year}", t) }
                 v.text("${count(d.tracks.len().to_i64(), "song", "songs")}, ${length(c.duration)}", t)
             } else if d.albums.len() > 0 { v.text(count(d.albums.len().to_i64(), "album", "albums"), t) }
@@ -256,15 +252,15 @@ priv fn heading_of(mut v: stage.Ui<Msg>, a: App, l: Look, d: bleam.api.Detail, t
             }
             button(mut v, l, .Bright, if a.opening is .Some(_) { "spinner" } else { "play" }, "Play", .PlayMusic(c.id, .Play), true)
             button(mut v, l, .Quiet, "shuffle", "Shuffle", .PlayMusic(c.id, .Mix))
-            if album { round(mut v, l, "playlist", "Add to a playlist", .Open(.Gather(c.clone()))) }
-            if album && a.owner() && l.form is .Wide { round(mut v, l, "share", "Share with a link", .Open(.Share(c.id))) }
-            round(mut v, l, "more", "More", .Open(.More(c.id)))
+            if album { square(mut v, l, "playlist", "Add to a playlist", .Open(.Gather(c.clone()))) }
+            if album && a.owner() && l.form is .Wide { square(mut v, l, "share", "Share with a link", .Open(.Share(c.id))) }
+            square(mut v, l, "more", "More", .Open(.More(c.id)))
         }
     }
 }
 
 /// An album's tracks, disc by disc when there are several.
-priv fn sides(mut v: stage.Ui<Msg>, a: App, l: Look, d: bleam.api.Detail, token: str) {
+priv fn sides(mut v: stage.Ui<Msg>, a: App, l: Look, d: circulate.api.Detail, token: str) {
     let discs = d.tracks.len() > 0 && d.tracks[d.tracks.len() - 1].season != d.tracks[0].season
     let r = Rows { from: if token == "" { .Title(d.card.id) } else { .Shared }, numbered: true, artist: d.card.artist.clone(), more: token == "" }
     v.col(stage.Style { gap: 22.0 * l.k }) { mut v =>
@@ -285,7 +281,7 @@ priv fn sides(mut v: stage.Ui<Msg>, a: App, l: Look, d: bleam.api.Detail, token:
 // Panels ------------------------------------------------------------------------------------------
 
 /// What can be done with one track. `turn` is its place in the queue, when it was chosen there.
-pub fn track_panel(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Card, turn: Option<u64>) {
+pub fn track_panel(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, turn: Option<u64>) {
     v.row(stage.Style { gap: 14.0 * l.k, align: .Center }) { mut v =>
         cover(mut v, a, l, c, 64.0 * l.k)
         v.col(stage.Style { grow: 1.0, gap: 2.0 }) { mut v =>

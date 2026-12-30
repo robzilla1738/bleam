@@ -1,9 +1,9 @@
 /// The whole app as data: what it knows, what can happen, and what it asks its host to do.
 ///
-/// Nothing here touches the network or the screen. A host feeds in [[bleam.app.Msg]] values, carries
-/// out the [[bleam.app.Effect]] values that come back, and shows what `view` builds. The web page, the
+/// Nothing here touches the network or the screen. A host feeds in [[circulate.app.Msg]] values, carries
+/// out the [[circulate.app.Effect]] values that come back, and shows what `view` builds. The web page, the
 /// iPhone app and the Apple TV app are three hosts for this one app.
-namespace bleam.app
+namespace circulate.app
 
 @derive(Eq, Show, Copy)
 pub enum Device { Web, Phone, Tv }
@@ -27,7 +27,7 @@ pub struct Env {
     pub touch: bool = false
     /// Plays through the system's own player instead of the one drawn here.
     pub native_player: bool = false
-    pub caps: bleam.api.Caps
+    pub caps: circulate.api.Caps
     /// The address this page came from; empty in the installed apps.
     pub origin: str = ""
     pub path: str = "/"
@@ -45,6 +45,8 @@ pub struct Saved {
     pub captions: str = ""
     /// How large captions are, in parts of a hundred.
     pub caption_size: i64 = 100
+    /// `title` when each title's own colour takes the place of red.
+    pub accent: str = ""
 }
 
 @derive(Eq, Show)
@@ -124,11 +126,13 @@ pub enum Sheet {
     Reset(i64)
     More(i64)
     /// Which playlists and collections a title goes in.
-    Gather(bleam.api.Card)
+    Gather(circulate.api.Card)
     /// What can be done with a track, and its place in the queue if it was chosen there.
-    Track { card: bleam.api.Card, turn: Option<u64> }
+    Track { card: circulate.api.Card, turn: Option<u64> }
     /// A new playlist, or a collection's name.
     Collection(i64)
+    /// A room someone was sent a link to.
+    Room(str)
     Browse
     Confirm { title: str, text: str, yes: str, then: Sure }
 }
@@ -145,7 +149,7 @@ pub struct Grid {
     pub sort: str = "title"
     pub genre: str = ""
     pub unwatched: bool = false
-    pub items: Vec<bleam.api.Card> = []
+    pub items: Vec<circulate.api.Card> = []
     pub total: i64 = -1
     pub genres: Vec<str> = []
     pub busy: bool = false
@@ -153,7 +157,7 @@ pub struct Grid {
 }
 
 @derive(Eq, Show, Copy)
-pub enum Menu { None, Captions, Audio, Quality }
+pub enum Menu { None, Captions, Audio, Quality, Together }
 
 @derive(Eq, Show, Copy)
 pub enum Phase { Loading, Playing, Paused, Waiting, Ended, Broken }
@@ -164,7 +168,7 @@ pub struct Cue { pub from: i64, pub to: i64, pub text: str }
 /// The player: what is on, where it is, and what its controls show.
 @derive(Eq, Show)
 pub struct Playing {
-    pub info: bleam.api.PlayInfo
+    pub info: circulate.api.PlayInfo
     pub phase: Phase = .Loading
     pub position: i64 = 0
     pub buffered: i64 = 0
@@ -197,10 +201,10 @@ pub struct Playing {
 @derive(Eq, Show)
 pub struct Opening {
     /// The queue it is part of, and its place there.
-    pub queue: Vec<bleam.api.Card> = []
+    pub queue: Vec<circulate.api.Card> = []
     pub turn: u64 = 0
     /// That queue before it was mixed.
-    pub straight: Vec<bleam.api.Card> = []
+    pub straight: Vec<circulate.api.Card> = []
     /// Where to start, or -1 for the place the server remembers.
     pub start: i64 = -1
     /// It goes on from what is playing now: the same title again, or the next one.
@@ -232,7 +236,7 @@ pub enum Switch { Download, Unrated, Strips, Nearby }
 pub struct Near { pub id: str, pub name: str, pub address: str }
 
 @derive(Eq, Show)
-pub struct Toast { pub text: str, pub bad: bool, pub until: i64 }
+pub struct Toast { pub text: str, pub bad: bool, pub icon: str, pub until: i64 }
 
 /// What a request was for, kept until its answer comes.
 @derive(Eq, Show)
@@ -247,19 +251,24 @@ pub enum Want {
     Words(i64)
     Marked(i64), Listed(i64), Edited(i64), Refreshed
     Shares, Shared(str), ShareMade, Invites, InviteMade, People, PersonSaved, Activity, Settings, SettingsSaved, Folders, LibrarySaved
+    /// The rooms someone could join, coming into one, its next change, and what a step in it led to.
+    Rooms, Entered, Followed(str), Acted(str)
+    /// Nobody waits for this answer.
+    Nothing
     History(i64), Forgotten, Devices, PasswordChanged, PasswordReset, Approved, Download, Gone
 }
 
-pub struct Request { pub id: u32, pub want: Want, pub retry: bool }
+/// A request without an answer yet, and when it left.
+pub struct Request { pub id: u32, pub want: Want, pub sent: i64 }
 
 pub struct App {
     pub env: Env
     pub saved: Saved
-    pub info: Option<bleam.api.ServerInfo>
+    pub info: Option<circulate.api.ServerInfo>
     /// Servers on this network, while someone is choosing one, and whether the host is listening for them.
     pub nearby: Vec<Near>
     pub browsing: bool
-    pub me: Option<bleam.api.User>
+    pub me: Option<circulate.api.User>
     /// Where the viewer is, and the pages behind it.
     pub pages: Vec<Page>
     pub forms: Forms
@@ -267,53 +276,59 @@ pub struct App {
     pub toast: Option<Toast>
     /// What is playing: one or none.
     pub playing: Vec<Playing>
+    /// The room it plays in with others: one or none.
+    pub together: Vec<Together>
+    /// The rooms that are open.
+    pub rooms: Load<circulate.api.Rooms>
     /// What plays one after the other, and which of it is on. Empty when only one film was chosen.
-    pub queue: Vec<bleam.api.Card>
+    pub queue: Vec<circulate.api.Card>
     pub turn: u64
     /// The queue as it was before it was mixed, or empty.
-    pub straight: Vec<bleam.api.Card>
+    pub straight: Vec<circulate.api.Card>
     pub loops: Loop
     /// The next track, once it was asked for.
-    pub ahead: Option<Load<bleam.api.PlayInfo>>
+    pub ahead: Option<Load<circulate.api.PlayInfo>>
     /// The words of the track that is on, and what shows next to it.
-    pub words: Load<bleam.api.Lyrics>
+    pub words: Load<circulate.api.Lyrics>
     pub side: Side
     /// Set between pressing Play and hearing what to play.
     pub opening: Option<Opening>
     /// The page has moved from its top. The host keeps this true to its scroll view.
     pub scrolled: bool
 
-    pub home: Load<bleam.api.Home>
+    pub home: Load<circulate.api.Home>
     /// Which title the home page's banner shows.
     pub hero: u64
     pub hero_since: i64
-    pub libraries: Vec<bleam.api.Library>
+    pub libraries: Vec<circulate.api.Library>
     pub grids: Vec<Grid>
-    pub titles: Vec<bleam.api.Detail>
+    pub titles: Vec<circulate.api.Detail>
     pub title_error: str
-    pub results: Load<bleam.api.Results>
-    pub list: Load<bleam.api.Page>
+    pub results: Load<circulate.api.Results>
+    pub list: Load<circulate.api.Page>
     /// Every collection and playlist, with its first few titles.
-    pub collections: Vec<bleam.api.Collection>
+    pub collections: Vec<circulate.api.Collection>
     /// Those whose pages were opened, with all their titles.
-    pub opened: Vec<bleam.api.Collection>
-    pub history: Load<bleam.api.History>
+    pub opened: Vec<circulate.api.Collection>
+    pub history: Load<circulate.api.History>
     /// The titles of the collection on screen are being put in order.
     pub arranging: bool
-    pub shared: Load<bleam.api.Shared>
-    pub welcome: Load<bleam.api.Welcome>
-    pub pair: Option<bleam.api.Link>
+    pub shared: Load<circulate.api.Shared>
+    pub welcome: Load<circulate.api.Welcome>
+    pub pair: Option<circulate.api.Link>
 
-    pub activity: Option<bleam.api.Activity>
-    pub people: Vec<bleam.api.User>
-    pub invites: Vec<bleam.api.Invite>
-    pub shares: Vec<bleam.api.Share>
-    pub settings: Option<bleam.api.Settings>
-    pub devices: Vec<bleam.api.Device>
-    pub folder: Option<bleam.api.Folder>
+    pub activity: Option<circulate.api.Activity>
+    pub people: Vec<circulate.api.User>
+    pub invites: Vec<circulate.api.Invite>
+    pub shares: Vec<circulate.api.Share>
+    pub settings: Option<circulate.api.Settings>
+    pub devices: Vec<circulate.api.Device>
+    pub folder: Option<circulate.api.Folder>
 
     pub requests: Vec<Request>
     pub next_request: u32
+    /// When time last passed. `env.now` is the moment of the message being handled.
+    pub ticked: i64
     /// Something the view shows changed since it was last built.
     pub dirty: bool
 }
@@ -418,12 +433,21 @@ pub enum Msg {
     Pull(Menu)
     Captions(i64)
     CaptionSize(i64)
+    /// How Circulate is coloured: see [[Saved]].
+    Accent(str)
     Audio(i64)
     Speed(i64)
     Next
     Stay
     Full
     Leave
+    /// Opens a room for a title, from a position in it.
+    Together(i64, i64)
+    /// Opens one for what is on.
+    Gather
+    Join(str)
+    /// Leaves the room and plays on.
+    Part
 }
 
 impl stage.Carry for Msg {
@@ -437,6 +461,8 @@ impl stage.Carry for Msg {
 @derive(Eq, Show)
 pub enum Video {
     At { position: i64, buffered: i64 }
+    /// It's loaded, and stands still as it was asked to.
+    Ready
     Playing
     Paused
     Waiting
@@ -460,8 +486,8 @@ pub enum Effect {
     Save { key: str, value: str }
     /// Put a path in the address bar; `push` adds a step to the browser's history.
     Path { path: str, push: bool }
-    /// Play this. `music` has no picture, and plays on while someone looks around.
-    Load { url: str, mime: str, start: i64, hls: bool, music: bool, volume: i64, speed: i64 }
+    /// Play this. `music` has no picture, and plays on while someone looks around. With `still` it waits at its first picture.
+    Load { url: str, mime: str, start: i64, hls: bool, music: bool, still: bool, volume: i64, speed: i64 }
     /// What the system says is on: on a lock screen, or in a TV player's bar. `art` is a picture's address.
     Label { title: str, detail: str, album: str, art: str }
     /// Get this ready, and play it the moment the current track ends. Empty: never mind.

@@ -2,7 +2,7 @@
 ///
 /// Files beside the media always win: a lookup only writes what they left empty. It sends the
 /// titles and years of films and shows, and nothing about home videos, people or files.
-namespace bleam.server.lookup
+namespace circulate.server.lookup
 
 priv const API: str = "https://api.themoviedb.org/3"
 priv const IMAGES: str = "https://image.tmdb.org/t/p"
@@ -98,14 +98,14 @@ priv fn year_of(date: Option<str>) -> i64 {
 /// The result that is this title, or 0. A wrong answer is worse than none, so the names must match,
 /// and so must the years when both are known. Release dates differ by country, hence one year of slack.
 pub fn choose(found: Found, title: str, year: i64) -> i64 {
-    let want = bleam.server.names.match_key(title)
+    let want = circulate.server.names.match_key(title)
     let loose: i64 = 0
     for h in found.results {
         let when = year_of(if h.release_date is .Some(_) { h.release_date.clone() } else { h.first_air_date.clone() })
         let gap = if year == 0 || when == 0 { 0 } else if when > year { when - year } else { year - when }
         if gap > 1 { continue }
         for name in [h.title.clone(), h.name.clone(), h.original_title.clone(), h.original_name.clone()] {
-            if name is .Some(n) && bleam.server.names.match_key(n) == want {
+            if name is .Some(n) && circulate.server.names.match_key(n) == want {
                 if gap == 0 { return h.id }
                 if loose == 0 { loose = h.id }
             }
@@ -115,9 +115,9 @@ pub fn choose(found: Found, title: str, year: i64) -> i64 {
 }
 
 /// The same details an NFO file would have given.
-pub fn details(p: Page) -> bleam.server.nfo.Nfo {
+pub fn details(p: Page) -> circulate.server.nfo.Nfo {
     let date = if p.release_date is .Some(_) { p.release_date.clone() } else { p.first_air_date.clone() }
-    let n = bleam.server.nfo.Nfo {
+    let n = circulate.server.nfo.Nfo {
         title: if p.title is .Some(t) { t.clone() } else { p.name.clone() ?? "" }, overview: p.overview.clone() ?? "", tagline: p.tagline.clone() ?? "",
         year: year_of(date), released: date ?? "", score: p.vote_average ?? 0.0, tmdb: p.id,
         series: match p.belongs_to_collection { .Some(c) => c.name.clone(), .None => "" },
@@ -129,7 +129,7 @@ pub fn details(p: Page) -> bleam.server.nfo.Nfo {
     for c in crowd.cast {
         let role = c.character.clone() ?? ""
         if role == "" && c.roles.len() > 0 { role = c.roles[0].character.clone() ?? "" }
-        if c.name != "" && n.cast.len() < 30 { n.cast.push(bleam.server.nfo.Person { name: c.name.clone(), role }) }
+        if c.name != "" && n.cast.len() < 30 { n.cast.push(circulate.server.nfo.Person { name: c.name.clone(), role }) }
     }
     for w in crowd.crew {
         let job = w.job.clone() ?? ""
@@ -171,9 +171,9 @@ priv fn ask<T: std.Json>(path: str, key: str) -> Option<T> needs { http.Client }
     }
     let req = http.ClientRequest.get(url).with_timeout(http.ClientTimeout { total_ms: 20_000 }).with_max_response_bytes(MOST_JSON)
     if token { req = req.with_bearer(key) catch { _ => fail Stopped.Said { message: "The TMDB key isn't one: it has characters a key can't have." } } }
-    let r = http.Client.execute(req) catch { http.ClientError.Request { .. } | http.ClientError.Response { .. } => fail Stopped.Said { message: "The Movie Database couldn't be reached. Bleam tries again at the next check." } }
+    let r = http.Client.execute(req) catch { http.ClientError.Request { .. } | http.ClientError.Response { .. } => fail Stopped.Said { message: "The Movie Database couldn't be reached. Circulate tries again at the next check." } }
     if r.status == 401 { fail Stopped.Said { message: "The Movie Database didn't accept the key." } }
-    if r.status == 429 || r.status >= 500 { fail Stopped.Said { message: "The Movie Database is busy. Bleam tries again at the next check." } }
+    if r.status == 429 || r.status >= 500 { fail Stopped.Said { message: "The Movie Database is busy. Circulate tries again at the next check." } }
     if r.status != 200 { return .None }
     try r.json<T>()
 }
@@ -182,8 +182,8 @@ priv fn ask<T: std.Json>(path: str, key: str) -> Option<T> needs { http.Client }
 priv fn picture(item: i64, kind: str, path: Option<str>, data: str) -> str needs { http.Client, std.sys.Fs, std.sys.Process } {
     let name = path ?? ""
     if !name.starts_with("/") || name.contains("..") { return "" }
-    let version = bleam.server.art.version_of("$kind:tmdb:$name", 0)
-    let out = bleam.server.art.stored(data, item, kind, version)
+    let version = circulate.server.art.version_of("$kind:tmdb:$name", 0)
+    let out = circulate.server.art.stored(data, item, kind, version)
     if std.sys.Fs.exists(out) ?? false { return version }
     let size = if kind == "poster" { "w780" } else { "w1280" }
     let req = http.ClientRequest.get("$IMAGES/$size$name").with_timeout(http.ClientTimeout { total_ms: 30_000 }).with_max_response_bytes(MOST_IMAGE)
@@ -191,7 +191,7 @@ priv fn picture(item: i64, kind: str, path: Option<str>, data: str) -> str needs
     if r.status != 200 { return "" }
     let raw = "$out.download"
     std.sys.Fs.write(raw, r.bytes().to_vec()) catch { std.sys.IoError { .. } => return "" }
-    let good = bleam.server.art.from_image(raw, out, kind)
+    let good = circulate.server.art.from_image(raw, out, kind)
     std.sys.Fs.remove(raw) ?? ()
     if good { version } else { "" }
 }
@@ -205,10 +205,10 @@ priv struct Gap { id: i64, kind: str, title: str, year: i64, tmdb: i64, locked: 
 priv struct Room { id: i64, season: i64, poster: str }
 
 /// Looks up what `library` still lacks.
-pub fn library(library: i64, data: str, key: str, hub: std.sync.Mutex<bleam.server.hub.State>)
+pub fn library(library: i64, data: str, key: str, hub: std.sync.Mutex<circulate.server.hub.State>)
     needs { http.Client, sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process } fails { Stopped, sql.Error }
 {
-    let stale = bleam.server.schema.now() - AGAIN
+    let stale = circulate.server.schema.now() - AGAIN
     let gaps = sql"SELECT id, kind, title, year, tmdb, locked, poster, own_wide FROM items
         WHERE library = $library AND kind IN ('movie', 'show') AND (looked = 0 OR (looked < $stale AND tmdb = 0)) ORDER BY added_at DESC, id".query_as<Gap>()?
     for g in gaps {
@@ -229,7 +229,7 @@ pub fn library(library: i64, data: str, key: str, hub: std.sync.Mutex<bleam.serv
             if ask<Page>("/$area/$id?append_to_response=$more", key)? is .Some(p) { fill(g, p, data)? }
             if g.kind == "show" { seasons(g.id, id, data, key)? }
         }
-        let now = bleam.server.schema.now()
+        let now = circulate.server.schema.now()
         let _ = sql"UPDATE items SET looked = $now WHERE id = ${g.id}".exec()?
     }
 }
@@ -238,9 +238,9 @@ pub fn library(library: i64, data: str, key: str, hub: std.sync.Mutex<bleam.serv
 priv fn fill(g: Gap, p: Page, data: str) needs { http.Client, sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process } fails { sql.Error } {
     let n = details(p)
     // The database knows the hyphens and accents a file name drops.
-    let same = !g.locked && bleam.server.names.match_key(n.title) == bleam.server.names.match_key(g.title)
+    let same = !g.locked && circulate.server.names.match_key(n.title) == circulate.server.names.match_key(g.title)
     let title = if same { n.title.clone() } else { g.title.clone() }
-    let sort = bleam.server.names.sort_key(title)
+    let sort = circulate.server.names.sort_key(title)
     let _ = sql"UPDATE items SET title = $title, sort_title = $sort, tmdb = ${n.tmdb},
         year = CASE WHEN year = 0 THEN ${n.year} ELSE year END,
         overview = CASE WHEN overview = '' THEN ${n.overview} ELSE overview END,
@@ -252,9 +252,9 @@ priv fn fill(g: Gap, p: Page, data: str) needs { http.Client, sql.Db, std.sys.Cl
     if none("genres", g.id)? {
         for name in n.genres { let _ = sql"INSERT OR IGNORE INTO genres(item, name) VALUES(${g.id}, $name)".exec()? }
     }
-    if none("credits", g.id)? { bleam.server.scan.credit(g.id, n)? }
+    if none("credits", g.id)? { circulate.server.scan.credit(g.id, n)? }
 
-    if g.kind == "movie" && n.series != "" && !bleam.server.catalog.belongs(g.id)? { bleam.server.catalog.belong(g.id, n.series, "")? }
+    if g.kind == "movie" && n.series != "" && !circulate.server.catalog.belongs(g.id)? { circulate.server.catalog.belong(g.id, n.series, "")? }
 
     let poster = if g.poster == "" { picture(g.id, "poster", p.poster_path, data) } else { "" }
     let wide = if g.own_wide { "" } else { picture(g.id, "wide", p.backdrop_path, data) }
@@ -262,7 +262,7 @@ priv fn fill(g: Gap, p: Page, data: str) needs { http.Client, sql.Db, std.sys.Cl
     if wide != "" { let _ = sql"UPDATE items SET wide = $wide WHERE id = ${g.id}".exec()? }
     let (kind, version) = if poster != "" { ("poster", poster.clone()) } else if g.poster == "" && wide != "" { ("wide", wide.clone()) } else { ("", "") }
     if version != "" {
-        let c = bleam.server.art.colours(bleam.server.art.stored(data, g.id, kind, version), g.id.to_u64())
+        let c = circulate.server.art.colours(circulate.server.art.stored(data, g.id, kind, version), g.id.to_u64())
         let tint = c.tint.to_i64()
         let glow = c.glow.to_i64()
         let _ = sql"UPDATE items SET tint = $tint, glow = $glow WHERE id = ${g.id} OR (kind = 'season' AND show = ${g.id} AND poster = '')".exec()?

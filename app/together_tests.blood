@@ -1,0 +1,125 @@
+/// Watching together, from one player's side.
+namespace circulate.app
+
+fn watcher(name: str, state: str, you: bool) -> circulate.api.Watcher { circulate.api.Watcher { name: name.clone(), hue: 3, state: state.clone(), you } }
+
+/// A room showing film 4, where Bo already is.
+fn some_room(rev: i64, position: i64, running: bool) -> circulate.api.Room {
+    circulate.api.Room {
+        id: "ROOM", item: card(4, "One"), going: running, running, position, speed: 100, rev, people: [watcher("Bo", "ready", false), watcher("Ada", "ready", true)],
+    }
+}
+
+/// Someone in a room whose film is at `position`, with the film loaded and doing what the room does.
+fn joined(position: i64, running: bool) -> App {
+    let a = signed_in()
+    let fx = a.step(.Join("ROOM"))
+    let came = answer(mut a, fx, "/api/together/ROOM/join", 200, std.json.encode(circulate.api.Joined { key: "k", room: some_room(1, position, running) }))
+    let opened = answer(mut a, came, "/api/play", 200, play_info(.Some(card(5, "Two"))))
+    // In a room that stands still it loads without starting.
+    let waits = false
+    for f in opened { if f is .Load { still, .. } { waits = still } }
+    assert waits == !running
+    let begun = a.step(.Video(if running { .Playing } else { .Ready }))
+    let _ = answer(mut a, begun, "/api/together/ROOM", 200, std.json.encode(some_room(1, position, running)))
+    a
+}
+
+/// Lets `ms` go by for a player that is at `position` afterwards.
+fn later(mut a: App, ms: i64, position: i64) -> Vec<Effect> {
+    a.env.now += ms
+    a.step(.Video(.At { position, buffered: 0 }))
+}
+
+fn told(fx: Vec<Effect>, what: str) -> bool {
+    for f in fx { if f is .Send { url, body, .. } { if url.ends_with("/api/together/ROOM") && body.contains("\"what\":\"$what\"") { return true } } }
+    false
+}
+
+/// The room's next answer, as the request that waits for it gets it.
+fn hears(mut a: App, r: circulate.api.Room) -> Vec<Effect> {
+    for x in a.requests { if x.want is .Followed(_) { return a.step(.Reply { id: x.id, status: 200, body: std.json.encode(r) }) } }
+    assert "nobody follows the room" == ""
+    []
+}
+
+test "coming into a running room starts where it is, and gets back in step when it isn't" {
+    let a = joined(100_000, true)
+    assert a.page() == .Player && a.together[0].place(a.env.now) == 100_000
+    // Two seconds in the player is a little behind, so it goes a little faster.
+    let slow = later(mut a, 2_000, 101_500)
+    assert slow.contains(Effect.Speed(108))
+    let there = later(mut a, 6_000, 107_970)
+    assert there.contains(Effect.Speed(100))
+    // Then its film stops coming for a while. That far behind it jumps, and aims as far ahead as it started late.
+    let far = later(mut a, 6_000, 108_100)
+    assert far.contains(Effect.SeekTo(114_500))
+}
+
+test "what this viewer does happens at once and is told, and what others do is heard" {
+    let a = joined(100_000, true)
+    let held = a.step(.Toggle)
+    assert held.contains(Effect.Hold) && told(held, "pause") && a.playing[0].phase == .Paused
+    // An answer from before the pause doesn't start it again.
+    let old = hears(mut a, some_room(2, 100_500, true))
+    assert !old.contains(Effect.Run)
+    let settled = answer(mut a, held, "/api/together/ROOM", 200, std.json.encode(some_room(3, 100_000, false)))
+    assert !settled.contains(Effect.Run)
+    let news: Vec<circulate.api.News> = [circulate.api.News { who: "Bo", what: "play", value: 0 }]
+    let go = hears(mut a, circulate.api.Room { news, ..some_room(4, 100_000, true) })
+    assert go.contains(Effect.Run) && (a.toast is .Some(Toast { text: "Bo pressed play", .. }))
+}
+
+test "a jump takes everyone, and a player on its own can't drag the others back" {
+    let a = joined(100_000, true)
+    let sought = a.step(.Seek(300_000))
+    assert sought.contains(Effect.SeekTo(300_000)) && told(sought, "seek")
+    // The player still says where it was: that is no wish to go back.
+    let echo = later(mut a, 200, 100_300)
+    assert !told(echo, "seek")
+    let _ = answer(mut a, sought, "/api/together/ROOM", 200, std.json.encode(some_room(5, 300_000, true)))
+    // From a lock screen the player moves without asking the app first.
+    let _ = later(mut a, 3_000, 303_000)
+    let wandered = later(mut a, 500, 200_000)
+    assert told(wandered, "seek")
+}
+
+test "it waits for someone who has to catch up, and says for whom" {
+    let a = joined(100_000, true)
+    let waits = circulate.api.Room { going: true, people: [watcher("Bo", "waiting", false), watcher("Ada", "ready", true)], ..some_room(2, 100_400, false) }
+    let held = hears(mut a, waits)
+    assert held.contains(Effect.Hold) && a.awaited() == "Waiting for Bo" && a.playing[0].phase == .Waiting
+    let go = hears(mut a, some_room(3, 100_400, true))
+    assert go.contains(Effect.Run) && a.awaited() == ""
+}
+
+test "the next episode comes for everyone" {
+    let a = joined(590_000, true)
+    let next = a.step(.Next)
+    assert told(next, "next") && !sends(next, "/api/play")
+    let moved = answer(mut a, next, "/api/together/ROOM", 200, std.json.encode(circulate.api.Room { item: card(5, "Two"), ..some_room(2, 0, false) }))
+    assert sends(moved, "/api/play")
+}
+
+test "a player that was away comes back in, and one whose room closed plays on alone" {
+    let a = joined(100_000, true)
+    let id: u32 = 0
+    for x in a.requests { if x.want is .Followed(_) { id = x.id } }
+    let away = a.step(.Reply { id, status: 409, body: "{\"error\":\"You left this room.\"}" })
+    assert sends(away, "/api/together/ROOM/join")
+    let _ = answer(mut a, away, "/api/together/ROOM/join", 200, std.json.encode(circulate.api.Joined { key: "k2", room: some_room(7, 101_000, true) }))
+    assert a.together[0].key == "k2"
+    for x in a.requests { if x.want is .Followed(_) { id = x.id } }
+    let _ = a.step(.Reply { id, status: 404, body: "{\"error\":\"This room is closed.\"}" })
+    assert a.together.len() == 0 && a.on() && a.playing[0].phase == .Playing
+}
+
+test "leaving tells the server, and a room without others is called one's own" {
+    let a = joined(100_000, true)
+    let left = a.step(.Part)
+    assert left[0] is .Send { method: "DELETE", .. }
+    assert a.together.len() == 0 && a.on()
+    let mine = circulate.api.Room { people: [watcher("Ada", "ready", true)], ..some_room(1, 0, false) }
+    assert way_in(mine) == "Join your room" && way_in(some_room(1, 0, false)) == "Join Bo"
+    assert listed(["Ada", "Bo", "Cy", "Di"]) == "Ada, Bo and 2 others"
+}

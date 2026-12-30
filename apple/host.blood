@@ -1,12 +1,12 @@
-/// Bleam on an iPhone, an iPad or an Apple TV.
+/// Circulate on an iPhone, an iPad or an Apple TV.
 ///
-/// UIKit calls in through [[bleam.apple.Host]]'s methods, each event goes to the shared app, and what
+/// UIKit calls in through [[circulate.apple.Host]]'s methods, each event goes to the shared app, and what
 /// comes back is carried out here: requests, playback, saved values, and changes to the screen.
-namespace bleam.apple
+namespace circulate.apple
 
 struct State {
-    app: bleam.app.App
-    screen: stage.Screen<bleam.app.Msg>
+    app: circulate.app.App
+    screen: stage.Screen<circulate.app.Msg>
     /// Each node's view, the view its children go in when that's another one, and how it leaves.
     views: std.Map<u32, Obj>
     rooms: std.Map<u32, Obj>
@@ -39,11 +39,14 @@ struct State {
     pip: Option<Obj>
     /// Where to start once the film is ready, or -1.
     start: i64
+    /// Whether the film waits for others once it is ready.
+    still: bool
     /// What the app was last told about playback.
     said: str
     /// What the TV player's menus and captions show, to tell when they change.
     menus: str
     words: str
+    notice: str
     /// The size those captions were set in.
     letters: i64
     /// Until this tick the player still says where it was before a jump.
@@ -95,7 +98,7 @@ fn saved(name: str) -> str needs { Ui } { read(Ui.default_text(Ui.defaults(Ui.de
 fn save(name: str, value: str) needs { Ui } { Ui.put(Ui.defaults(Ui.defaults_cls()), ns(value), ns(name)) }
 
 /// The keychain's one entry: who is signed in.
-fn locker() -> Obj needs { Ui } { dict([("class", ns("genp")), ("svce", ns("app.bleam.client")), ("acct", ns("token"))]) }
+fn locker() -> Obj needs { Ui } { dict([("class", ns("genp")), ("svce", ns("app.circulate.client")), ("acct", ns("token"))]) }
 
 fn save_token(token: str) needs { Ui } {
     let _ = Ui.drop_secret(locker())
@@ -169,13 +172,16 @@ fn State.request_picture(s: State, id: u32, address: str) needs { Ui, objc.Runti
 
 // Effects -----------------------------------------------------------------------------------------
 
-fn State.act(mut s: State, fx: Vec<bleam.app.Effect>) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
+fn State.act(mut s: State, fx: Vec<circulate.app.Effect>) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
     for f in fx {
         match f {
             .Send { id, method, url, token, body } => s.fetch(id, Ask { method: method.clone(), address: url.clone(), token: token.clone(), body: body.clone() }),
             .Save { key, value } => if key == "token" { save_token(value) } else { save(key, value) },
             .Path { .. } => {},
-            .Load { url, start, music, volume, speed, .. } => s.load(url, start, music, volume, speed),
+            .Load { url, start, music, still, volume, speed, .. } => {
+                s.still = still
+                s.load(url, start, music, volume, speed)
+            },
             .Label { title, detail, album, art } => s.label(Label { title: title.clone(), detail: detail.clone(), album: album.clone(), art: art.clone() }),
             .Cue(url) => s.cue(url),
             .Center(key) => s.center = key.clone(),
@@ -233,19 +239,20 @@ fn State.turned(s: State) needs { Ui } { if !(s.app.env.device is .Tv) { Ui.need
 // Events ------------------------------------------------------------------------------------------
 
 /// Gives the app a message and does what it asks, without drawing yet.
-fn State.send(mut s: State, m: bleam.app.Msg) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
+fn State.send(mut s: State, m: circulate.app.Msg) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
+    s.app.env.now = now()
     let fx = s.app.step(m)
     s.act(fx)
 }
 
 /// Gives the app a message and shows what changed.
-fn State.step(mut s: State, m: bleam.app.Msg) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
+fn State.step(mut s: State, m: circulate.app.Msg) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
     s.send(m)
     if s.app.dirty { s.draw() }
 }
 
 /// The same from outside.
-fn with(m: bleam.app.Msg) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
+fn with(m: circulate.app.Msg) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
     let _ = std.hot.try_with_box_mut<State, bool>(kept("_state"), { mut s =>
         s.step(m)
         true
@@ -253,7 +260,7 @@ fn with(m: bleam.app.Msg) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.Bloc
 }
 
 /// A selector a control or a notification sends to the app's delegate.
-@c_fn("bleam_heard")
+@c_fn("circulate_heard")
 pub fn heard(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, arg: Option<Obj>) {
     provide { std.Unsafe } { provide { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockSys, objc.DarwinBlockRuntime } {
         // Some of the system's news arrives on another thread.
@@ -423,7 +430,7 @@ fn State.look_after(mut s: State, asked: u32) needs { Ui, objc.Runtime, objc.Cla
         let shut = held != 0 && panel == 0 && s.screen.find(s.before) is .Some(_)
         // Nothing has focus when a page has only just appeared, or when what had it is gone.
         let adrift = focus == 0 && !shut && panel == 0 && !playing && s.screen.find(s.lit) is .None && !s.known(kept("_focus"))
-        if adrift { focus = s.screen.opening(bleam.app.BAR) }
+        if adrift { focus = s.screen.opening(circulate.app.BAR) }
         let want = if focus != 0 { focus } else if shut { s.before } else { 0u32 }
         if s.views.lookup(want) is .Some(v) { keep_here("_focus", v.raw) } else if held != panel || !s.known(kept("_focus")) { keep_here("_focus", 0) }
         if focus != 0 || held != panel { Ui.needs_focus(s.root) }
@@ -432,7 +439,7 @@ fn State.look_after(mut s: State, asked: u32) needs { Ui, objc.Runtime, objc.Cla
         return
     }
     if focus != 0 { if s.screen.find(focus) is .Some(i) { if s.screen.nodes[i].kind is .Field { if s.views.lookup(focus) is .Some(v) { let _ = Ui.take_keys(v) } } } }
-    let shown = playing && !(s.app.on() && bleam.app.showing(s.app.playing[0], s.app.env.now))
+    let shown = playing && !(s.app.on() && circulate.app.showing(s.app.playing[0], s.app.env.now))
     let was = kept("_dark")
     let is_now: u64 = if shown { 1 } else { 0 }
     if was != is_now {

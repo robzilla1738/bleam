@@ -1,76 +1,76 @@
 /// Libraries and the titles in them.
-namespace bleam.server.routes
+namespace circulate.server.routes
 
 @derive(sql.Row)
 priv struct LibraryRow { id: i64, name: str, kind: str, paths: str, scanned_at: i64, n: i64 }
 
-priv fn libraries(lens: bleam.server.catalog.Lens, hub: std.sync.Mutex<bleam.server.hub.State>) -> bleam.server.wire.Answer needs { sql.Db } fails { sql.Error } {
+priv fn libraries(lens: circulate.server.catalog.Lens, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.server.wire.Answer needs { sql.Db } fails { sql.Error } {
     let rows = sql"SELECT l.id, l.name, l.kind, l.paths, l.scanned_at,
-        (SELECT count(*) FROM items i WHERE i.library = l.id AND i.kind IN ('movie', 'show', 'video', 'album') AND ${bleam.server.catalog.visible(lens)}) AS n FROM libraries l ORDER BY l.id".query_as<LibraryRow>()?
+        (SELECT count(*) FROM items i WHERE i.library = l.id AND i.kind IN ('movie', 'show', 'video', 'album') AND ${circulate.server.catalog.visible(lens)}) AS n FROM libraries l ORDER BY l.id".query_as<LibraryRow>()?
     let busy = hub.with({ mut s =>
         let ids = s.queue.clone()
         for r in s.scans { ids.push(r.library) }
         ids
     })
-    let out: Vec<bleam.api.Library> = []
+    let out: Vec<circulate.api.Library> = []
     for r in rows {
         if !lens.libraries.contains(r.id) { continue }
-        out.push(bleam.api.Library {
+        out.push(circulate.api.Library {
             id: r.id, name: r.name.clone(), kind: r.kind.clone(),
             // Where files live is the owner's business.
             paths: if lens.owner { std.json.decode<Vec<str>>(r.paths) ?? [] } else { [] },
             count: r.n, scanning: busy.contains(r.id), scanned_at: r.scanned_at,
         })
     }
-    bleam.server.wire.json(bleam.api.Libraries { libraries: out })
+    circulate.server.wire.json(circulate.api.Libraries { libraries: out })
 }
 
-priv fn grid(ask: bleam.server.wire.Ask, lens: bleam.server.catalog.Lens, id: i64) -> bleam.server.wire.Answer needs { sql.Db } fails { bleam.server.auth.Refused, sql.Error } {
+priv fn grid(ask: circulate.server.wire.Ask, lens: circulate.server.catalog.Lens, id: i64) -> circulate.server.wire.Answer needs { sql.Db } fails { circulate.server.auth.Refused, sql.Error } {
     let kind = sql"SELECT kind FROM libraries WHERE id = $id".scalar_opt<str>()? ?? ""
-    if kind == "" { fail bleam.server.auth.no(404, "That library is gone.") }
+    if kind == "" { fail circulate.server.auth.no(404, "That library is gone.") }
     let limit = ask.number("limit", 60)
-    bleam.server.wire.json(bleam.server.catalog.library(lens, id, kind, bleam.server.catalog.Filter {
+    circulate.server.wire.json(circulate.server.catalog.library(lens, id, kind, circulate.server.catalog.Filter {
         kind: ask.param("kind"), sort: ask.param("sort"), genre: ask.param("genre"), unwatched: ask.param("unwatched") == "1",
         offset: ask.number("offset", 0), limit: if limit < 1 || limit > 200 { 60 } else { limit },
     })?)
 }
 
-priv fn save_library(ask: bleam.server.wire.Ask, id: i64, me: bleam.server.auth.Caller, site: Site, hub: std.sync.Mutex<bleam.server.hub.State>) -> bleam.server.wire.Answer
-    needs { sql.Db, std.sys.Clock, std.sys.Fs } fails { bleam.server.auth.Refused, sql.Error }
+priv fn save_library(ask: circulate.server.wire.Ask, id: i64, me: circulate.server.auth.Caller, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.server.wire.Answer
+    needs { sql.Db, std.sys.Clock, std.sys.Fs } fails { circulate.server.auth.Refused, sql.Error }
 {
-    let d = body<bleam.api.LibraryDraft>(ask)?
+    let d = body<circulate.api.LibraryDraft>(ask)?
     let name = d.name.trim()
-    if name == "" { fail bleam.server.auth.no(400, "Give the library a name.") }
-    if !(d.kind == "movies" || d.kind == "shows" || d.kind == "videos" || d.kind == "music") { fail bleam.server.auth.no(400, "A library holds films, shows, music or videos.") }
+    if name == "" { fail circulate.server.auth.no(400, "Give the library a name.") }
+    if !(d.kind == "movies" || d.kind == "shows" || d.kind == "videos" || d.kind == "music") { fail circulate.server.auth.no(400, "A library holds films, shows, music or videos.") }
     let paths: Vec<str> = []
     for p in d.paths {
         let clean = p.trim()
         while clean.len() > 1 && clean.ends_with("/") { clean = clean[0..clean.len() - 1].clone() }
         if clean == "" || paths.contains(clean) { continue }
-        if !clean.starts_with("/") { fail bleam.server.auth.no(400, "Use a full path that starts with a slash: $clean") }
-        let st = std.sys.Fs.stat(clean) catch { std.sys.IoError { .. } => fail bleam.server.auth.no(400, "The server can't open $clean.") }
-        if !(st.kind is .Dir) { fail bleam.server.auth.no(400, "$clean isn't a folder.") }
+        if !clean.starts_with("/") { fail circulate.server.auth.no(400, "Use a full path that starts with a slash: $clean") }
+        let st = std.sys.Fs.stat(clean) catch { std.sys.IoError { .. } => fail circulate.server.auth.no(400, "The server can't open $clean.") }
+        if !(st.kind is .Dir) { fail circulate.server.auth.no(400, "$clean isn't a folder.") }
         paths.push(clean)
     }
-    if paths.len() == 0 { fail bleam.server.auth.no(400, "Choose at least one folder.") }
+    if paths.len() == 0 { fail circulate.server.auth.no(400, "Choose at least one folder.") }
     let text = std.json.encode(paths)
-    let now = bleam.server.schema.now()
+    let now = circulate.server.schema.now()
     let saved = if id > 0 {
         // The kind decides how files are matched, so it stays what it was.
         let _ = sql"UPDATE libraries SET name = $name, paths = $text WHERE id = $id".exec()?
         id
     } else {
-        sql"INSERT INTO libraries(name, kind, paths, created_at) VALUES($name, ${d.kind}, $text, $now) RETURNING id".returning_one<bleam.server.auth.Id>()?.id
+        sql"INSERT INTO libraries(name, kind, paths, created_at) VALUES($name, ${d.kind}, $text, $now) RETURNING id".returning_one<circulate.server.auth.Id>()?.id
     }
     hub.with({ mut s => s.request_scan(saved) })
-    libraries(bleam.server.catalog.lens(me.person, site.key)?, hub)?
+    libraries(circulate.server.catalog.lens(me.person, site.key)?, hub)?
 }
 
-priv fn folders(ask: bleam.server.wire.Ask, site: Site) -> bleam.server.wire.Answer needs { std.sys.Fs } fails { bleam.server.auth.Refused } {
+priv fn folders(ask: circulate.server.wire.Ask, site: Site) -> circulate.server.wire.Answer needs { std.sys.Fs } fails { circulate.server.auth.Refused } {
     let path = ask.param("path").trim()
     if path == "" { path = site.home.clone() }
     while path.len() > 1 && path.ends_with("/") { path = path[0..path.len() - 1].clone() }
-    let entries = std.sys.Fs.list(path) catch { _ => fail bleam.server.auth.no(404, "The server can't open $path.") }
+    let entries = std.sys.Fs.list(path) catch { _ => fail circulate.server.auth.no(404, "The server can't open $path.") }
     let names: Vec<str> = []
     for e in entries {
         if e.name.starts_with(".") { continue }
@@ -84,18 +84,18 @@ priv fn folders(ask: bleam.server.wire.Ask, site: Site) -> bleam.server.wire.Ans
     names.sort()
     let slash = path.rfind("/") ?? 0
     let parent = if path == "/" { "" } else if slash == 0 { "/" } else { path[0..slash].clone() }
-    bleam.server.wire.json(bleam.api.Folder { path, parent, folders: names })
+    circulate.server.wire.json(circulate.api.Folder { path, parent, folders: names })
 }
 
-priv fn act(ask: bleam.server.wire.Ask, me: bleam.server.auth.Caller, lens: bleam.server.catalog.Lens, site: Site, hub: std.sync.Mutex<bleam.server.hub.State>, id: i64, verb: str) -> bleam.server.wire.Answer
-    needs { sql.Db, std.sys.Clock } fails { bleam.server.auth.Refused, sql.Error }
+priv fn act(ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller, lens: circulate.server.catalog.Lens, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>, id: i64, verb: str) -> circulate.server.wire.Answer
+    needs { sql.Db, std.sys.Clock } fails { circulate.server.auth.Refused, sql.Error }
 {
-    let r = bleam.server.catalog.item(lens, id)?
-    let now = bleam.server.schema.now()
-    if (verb == "watched" || verb == "list") && bleam.server.catalog.is_music(r.kind) { fail bleam.server.auth.no(400, "That's for things to watch.") }
+    let r = circulate.server.catalog.item(lens, id)?
+    let now = circulate.server.schema.now()
+    if (verb == "watched" || verb == "list") && circulate.server.catalog.is_music(r.kind) { fail circulate.server.auth.no(400, "That's for things to watch.") }
     match verb {
         "watched" => {
-            let on = body<bleam.api.Flag>(ask)?.on
+            let on = body<circulate.api.Flag>(ask)?.on
             let _ = if on {
                 sql"INSERT INTO plays(user, item, position, watched, times, updated_at)
                     SELECT ${lens.user}, id, 0, 1, 1, $now FROM items WHERE kind NOT IN ('show', 'season') AND (id = $id OR parent = $id OR show = $id)
@@ -103,81 +103,81 @@ priv fn act(ask: bleam.server.wire.Ask, me: bleam.server.auth.Caller, lens: blea
             } else {
                 sql"DELETE FROM plays WHERE user = ${lens.user} AND item IN (SELECT id FROM items WHERE id = $id OR parent = $id OR show = $id)".exec()?
             }
-            bleam.server.wire.json(bleam.server.catalog.detail(lens, id)?)
+            circulate.server.wire.json(circulate.server.catalog.detail(lens, id)?)
         },
         "list" => {
             // Lists hold films and shows, so saving an episode saves its show.
             let what = if r.show > 0 { r.show } else { id }
-            let _ = if body<bleam.api.Flag>(ask)?.on {
+            let _ = if body<circulate.api.Flag>(ask)?.on {
                 sql"INSERT OR IGNORE INTO watchlist(user, item, added_at) VALUES(${lens.user}, $what, $now)".exec()?
             } else { sql"DELETE FROM watchlist WHERE user = ${lens.user} AND item = $what".exec()? }
-            bleam.server.wire.done()
+            circulate.server.wire.done()
         },
         "refresh" => {
             owner(me)?
             let _ = sql"UPDATE items SET detailed = 0, locked = 0 WHERE id = $id OR parent = $id OR show = $id".exec()?
             // What music is comes from its files, so those are read again.
-            if bleam.server.catalog.is_music(r.kind) {
+            if circulate.server.catalog.is_music(r.kind) {
                 let _ = sql"UPDATE files SET modified = 0 WHERE item IN (SELECT id FROM items WHERE kind = 'track' AND (id = $id OR parent = $id OR parent IN (SELECT id FROM items WHERE parent = $id AND kind = 'album')))".exec()?
             }
             let lib = r.library
             hub.with({ mut s => s.request_scan(lib) })
-            bleam.server.wire.done()
+            circulate.server.wire.done()
         },
         "download" => {
-            if !me.person.can_download && !me.person.owner { fail bleam.server.auth.no(403, "Downloads are turned off for your account.") }
+            if !me.person.can_download && !me.person.owner { fail circulate.server.auth.no(403, "Downloads are turned off for your account.") }
             let wanted = ask.number("file", 0)
-            for f in bleam.server.catalog.files(id)? {
+            for f in circulate.server.catalog.files(id)? {
                 if wanted == 0 || f.id == wanted {
                     let path = "/download/${f.id}/${now + DAY / 4}"
-                    return bleam.server.wire.json(bleam.api.Address { url: "$path/${bleam.server.catalog.signature(site.key, path)}" })
+                    return circulate.server.wire.json(circulate.api.Address { url: "$path/${circulate.server.catalog.signature(site.key, path)}" })
                 }
             }
-            fail bleam.server.auth.no(404, "Choose a single title to download.")
+            fail circulate.server.auth.no(404, "Choose a single title to download.")
         },
         _ => fail missing(),
     }
 }
 
 /// The words of a track.
-priv fn words(lens: bleam.server.catalog.Lens, id: i64) -> bleam.api.Lyrics needs { sql.Db, std.sys.Fs, std.sys.Process } fails { bleam.server.auth.Refused, sql.Error } {
-    let r = bleam.server.catalog.item(lens, id)?
-    let files = bleam.server.catalog.files(r.id)?
-    if r.kind != "track" || files.len() == 0 { return bleam.api.Lyrics { timed: false, lines: [] } }
-    bleam.server.lyrics.read(files[0].path)
+priv fn words(lens: circulate.server.catalog.Lens, id: i64) -> circulate.api.Lyrics needs { sql.Db, std.sys.Fs, std.sys.Process } fails { circulate.server.auth.Refused, sql.Error } {
+    let r = circulate.server.catalog.item(lens, id)?
+    let files = circulate.server.catalog.files(r.id)?
+    if r.kind != "track" || files.len() == 0 { return circulate.api.Lyrics { timed: false, lines: [] } }
+    circulate.server.lyrics.read(files[0].path)
 }
 
-priv fn correct(ask: bleam.server.wire.Ask, lens: bleam.server.catalog.Lens, id: i64) -> bleam.server.wire.Answer needs { sql.Db } fails { bleam.server.auth.Refused, sql.Error } {
-    let d = body<bleam.api.ItemDraft>(ask)?
+priv fn correct(ask: circulate.server.wire.Ask, lens: circulate.server.catalog.Lens, id: i64) -> circulate.server.wire.Answer needs { sql.Db } fails { circulate.server.auth.Refused, sql.Error } {
+    let d = body<circulate.api.ItemDraft>(ask)?
     let title = d.title.trim()
-    if title == "" { fail bleam.server.auth.no(400, "Give it a title.") }
-    let sort = bleam.server.names.sort_key(title)
+    if title == "" { fail circulate.server.auth.no(400, "Give it a title.") }
+    let sort = circulate.server.names.sort_key(title)
     let _ = sql"UPDATE items SET title = $title, sort_title = $sort, year = ${d.year}, overview = ${d.overview}, locked = 1 WHERE id = $id".exec()?
     if d.rating is .Some(mark) {
         let _ = sql"UPDATE items SET rating = ${mark.trim()} WHERE id = $id AND show = 0".exec()?
-        bleam.server.ages.grade()?
+        circulate.server.ages.grade()?
     }
-    bleam.server.wire.json(bleam.server.catalog.detail(lens, id)?)
+    circulate.server.wire.json(circulate.server.catalog.detail(lens, id)?)
 }
 
 /// Makes a collection or a playlist, or changes what is in one and in which order: all of it, or nothing.
-priv fn change_collection(ask: bleam.server.wire.Ask, lens: bleam.server.catalog.Lens, id: i64, verb: str) -> bleam.server.wire.Answer
-    needs { sql.Db, std.sys.Clock } fails { bleam.server.auth.Refused, sql.Error }
+priv fn change_collection(ask: circulate.server.wire.Ask, lens: circulate.server.catalog.Lens, id: i64, verb: str) -> circulate.server.wire.Answer
+    needs { sql.Db, std.sys.Clock } fails { circulate.server.auth.Refused, sql.Error }
 {
     sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } { changed_collection(ask, lens, id, verb)? } }?
 }
 
-priv fn changed_collection(ask: bleam.server.wire.Ask, lens: bleam.server.catalog.Lens, id: i64, verb: str) -> bleam.server.wire.Answer
-    needs { sql.Db, std.sys.Clock } fails { bleam.server.auth.Refused, sql.Error }
+priv fn changed_collection(ask: circulate.server.wire.Ask, lens: circulate.server.catalog.Lens, id: i64, verb: str) -> circulate.server.wire.Answer
+    needs { sql.Db, std.sys.Clock } fails { circulate.server.auth.Refused, sql.Error }
 {
-    if id < 1 { return bleam.server.wire.json(bleam.server.catalog.make(lens, body<bleam.api.CollectionDraft>(ask)?)?) }
+    if id < 1 { return circulate.server.wire.json(circulate.server.catalog.make(lens, body<circulate.api.CollectionDraft>(ask)?)?) }
     match verb {
         "items" => {
-            let m = body<bleam.api.Member>(ask)?
-            bleam.server.catalog.put(lens, id, m.item, m.on)?
-            bleam.server.wire.json(bleam.server.catalog.collection(lens, id)?)
+            let m = body<circulate.api.Member>(ask)?
+            circulate.server.catalog.put(lens, id, m.item, m.on)?
+            circulate.server.wire.json(circulate.server.catalog.collection(lens, id)?)
         },
-        "order" => bleam.server.wire.json(bleam.server.catalog.arrange(lens, id, body<bleam.api.Order>(ask)?.items)?),
+        "order" => circulate.server.wire.json(circulate.server.catalog.arrange(lens, id, body<circulate.api.Order>(ask)?.items)?),
         _ => fail missing(),
     }
 }

@@ -1,11 +1,11 @@
-namespace bleam.server.songs
+namespace circulate.server.songs
 
-priv fn plain(path: str) -> Song { read(path, bleam.server.media.Tags {}) }
+priv fn plain(path: str) -> Song { read(path, circulate.server.media.Tags {}) }
 
 test "tags decide" {
-    let s = read("x/y/09 whatever.flac", bleam.server.media.Tags { title: "Low Water", artist: "Ada Vane feat. The Tides", album: "Harbour Lights", track: 3, disc: 2, year: 2_019 })
+    let s = read("x/y/09 whatever.flac", circulate.server.media.Tags { title: "Low Water", artist: "Ada Vane feat. The Tides", album: "Harbour Lights", track: 3, disc: 2, year: 2_019 })
     assert s == Song { title: "Low Water", artist: "Ada Vane feat. The Tides", album: "Harbour Lights", album_artist: "Ada Vane", sure: false, folder: "x/y", disc: 2, track: 3, year: 2_019 }
-    let c = read("x/1.mp3", bleam.server.media.Tags { title: "A", artist: "Someone", album: "Hits", compilation: true })
+    let c = read("x/1.mp3", circulate.server.media.Tags { title: "A", artist: "Someone", album: "Hits", compilation: true })
     assert c.album_artist == VARIOUS && c.sure
 }
 

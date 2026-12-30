@@ -1,18 +1,18 @@
-/// Where the program starts, and the classes UIKit calls Bleam through.
-namespace bleam.apple
+/// Where the program starts, and the classes UIKit calls Circulate through.
+namespace circulate.apple
 
-/// The program's start: registers Bleam's classes, then hands over to UIKit.
-@export("bleam_main")
+/// The program's start: registers Circulate's classes, then hands over to UIKit.
+@export("circulate_main")
 pub fn main_c(argc: i32, argv: Option<std.ffi.Ptr<u8>>) -> i32 {
     provide { std.Unsafe } { provide { Ui, objc.Runtime, objc.ClassRuntime } {
         define()
-        Ui.app_main(argc, argv, .None, .Some(ns("BleamHost")))
+        Ui.app_main(argc, argv, .None, .Some(ns("CirculateHost")))
     } }
 }
 
 fn define() needs { Ui, objc.Runtime, objc.ClassRuntime, std.Unsafe } {
     let tv = on_tv()
-    if begin(Ui.responder_cls(), "BleamHost") is .Some(b) {
+    if begin(Ui.responder_cls(), "CirculateHost") is .Some(b) {
         for name in ["_state", "_letters", "_panel", "_focus", "_dark", "_turns"] { let _ = objc.add_ivar(mut b, name, 8, 8, objc.ENC_U64) }
         method(mut b, c"application:didFinishLaunchingWithOptions:", objc.Imp.from_c_fn(Ui.launched_cb()), "B@:@@")
         let heard = objc.Imp.from_c_fn(Ui.heard_cb())
@@ -24,12 +24,12 @@ fn define() needs { Ui, objc.Runtime, objc.ClassRuntime, std.Unsafe } {
         promise(mut b, "UIApplicationDelegate")
         let _ = objc.register_class(move b)
     }
-    if begin(Ui.responder_cls(), "BleamScene") is .Some(b) {
+    if begin(Ui.responder_cls(), "CirculateScene") is .Some(b) {
         method(mut b, c"scene:willConnectToSession:options:", objc.Imp.from_c_fn(Ui.scene_cb()), "v@:@@@")
         promise(mut b, "UIWindowSceneDelegate")
         let _ = objc.register_class(move b)
     }
-    if begin(Ui.controller_cls(), "BleamRoot") is .Some(b) {
+    if begin(Ui.controller_cls(), "CirculateRoot") is .Some(b) {
         method(mut b, c"viewDidLayoutSubviews", objc.Imp.from_c_fn(Ui.plain_cb()), "v@:")
         method(mut b, c"viewSafeAreaInsetsDidChange", objc.Imp.from_c_fn(Ui.plain_cb()), "v@:")
         if tv {
@@ -42,21 +42,21 @@ fn define() needs { Ui, objc.Runtime, objc.ClassRuntime, std.Unsafe } {
         }
         let _ = objc.register_class(move b)
     }
-    if begin(Ui.control_cls(), "BleamBox") is .Some(b) {
+    if begin(Ui.control_cls(), "CirculateBox") is .Some(b) {
         if objc.Imp.from_c_fn(Ui.gradient_cb()) is .Some(i) { let _ = objc.add_class_method(mut b, sel(c"layerClass"), i, "##:") }
         method(mut b, c"hitTest:withEvent:", objc.Imp.from_c_fn(Ui.hit_cb()), "@@:{CGPoint=dd}@")
         if tv { method(mut b, c"canBecomeFocused", objc.Imp.from_c_fn(Ui.can_focus_cb()), "B@:") }
         let _ = objc.register_class(move b)
     }
-    if begin(Ui.field_cls(), "BleamField") is .Some(b) {
+    if begin(Ui.field_cls(), "CirculateField") is .Some(b) {
         if tv { method(mut b, c"canBecomeFocused", objc.Imp.from_c_fn(Ui.can_focus_cb()), "B@:") }
         let _ = objc.register_class(move b)
     }
-    if begin(Ui.scroll_cls(), "BleamScroll") is .Some(b) {
+    if begin(Ui.scroll_cls(), "CirculateScroll") is .Some(b) {
         method(mut b, c"touchesShouldCancelInContentView:", objc.Imp.from_c_fn(Ui.cancels_cb()), "B@:@")
         let _ = objc.register_class(move b)
     }
-    if begin(Ui.view_cls(), "BleamFilm") is .Some(b) {
+    if begin(Ui.view_cls(), "CirculateFilm") is .Some(b) {
         if objc.Imp.from_c_fn(Ui.film_cb()) is .Some(i) { let _ = objc.add_class_method(mut b, sel(c"layerClass"), i, "##:") }
         let _ = objc.register_class(move b)
     }
@@ -73,11 +73,11 @@ fn method(mut b: objc.ClassBuilder, name: std.ffi.CStr, f: Option<objc.Imp>, typ
     if f is .Some(i) { let _ = objc.add_method(mut b, sel(name), i, types) }
 }
 
-@c_fn("bleam_launched")
+@c_fn("circulate_launched")
 pub fn launched(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, app: Option<Obj>, options: Option<Obj>) -> bool { true }
 
 /// The window is here: starts the app in it.
-@c_fn("bleam_scene")
+@c_fn("circulate_scene")
 pub fn connected(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, scene: Obj, session: Option<Obj>, options: Option<Obj>) {
     provide { std.Unsafe } { provide { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockSys, objc.DarwinBlockRuntime } { open(scene) } }
 }
@@ -86,25 +86,26 @@ fn open(scene: Obj) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRunti
     let .Some(host) = Ui.delegate(Ui.app(Ui.app_cls())) else { return }
     let tv = on_tv()
     let window = Ui.init_scene(Ui.alloc(Ui.window_cls()), scene)
-    let root = Ui.init(Ui.alloc(class_named(c"BleamRoot") ?? Ui.controller_cls()))
+    let root = Ui.init(Ui.alloc(class_named(c"CirculateRoot") ?? Ui.controller_cls()))
     let ground = Ui.view(root)
     let floor = Ui.init(Ui.alloc(Ui.view_cls()))
     let size = Ui.bounds(window)
-    Ui.set_ground(ground, .Some(color(stage.hex(0x07080a))))
+    Ui.set_ground(ground, .Some(color(stage.hex(0x0a0a0a))))
     Ui.set_frame(floor, size)
     Ui.add(ground, floor)
 
-    let env = bleam.app.Env {
+    let env = circulate.app.Env {
         device: if tv { .Tv } else { .Phone }, name: read(.Some(Ui.name(Ui.device(Ui.device_cls())))), width: size.size.width.to_f32(), height: size.size.height.to_f32(),
         scale: Ui.scale(Ui.main_screen(Ui.screen_cls())).to_f32(), touch: !tv, native_player: tv, path: saved("path"), now: now(),
-        caps: bleam.api.Caps { containers: ["mp4", "mov"], video: ["h264", "hevc"], audio: ["aac", "ac3", "eac3", "mp3", "alac"], music: ["mp3/mp3", "flac/flac", "mp4/aac", "mp4/alac", "wav/pcm", "aiff/pcm", "aac/aac"], hls: true, max_height: 0 },
+        caps: circulate.api.Caps { containers: ["mp4", "mov"], video: ["h264", "hevc"], audio: ["aac", "ac3", "eac3", "mp3", "alac"], music: ["mp3/mp3", "flac/flac", "mp4/aac", "mp4/alac", "wav/pcm", "aiff/pcm", "aac/aac"], hls: true, max_height: 0 },
     }
     let token = saved("token")
-    let before = bleam.app.Saved {
+    let before = circulate.app.Saved {
         server: saved("server"), token: if token != "" { token } else { saved_token() }, quality: std.num.parse_i64(saved("quality")) ?? 0,
         volume: 100, captions: saved("captions"), caption_size: std.num.parse_i64(saved("caption_size")) ?? 100,
+        accent: saved("accent"),
     }
-    let begun = bleam.app.start(env, before)
+    let begun = circulate.app.start(env, before)
     let quick = Ui.config(Ui.config_cls())
     Ui.set_timeout(quick, 30.0)
     let slow = Ui.config(Ui.config_cls())
@@ -113,11 +114,11 @@ fn open(scene: Obj) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRunti
     let ring = Ui.init(Ui.alloc(Ui.view_cls()))
     Ui.set_touchable(ring, false)
     let s = State {
-        app: begun.0.clone(), screen: stage.Screen.new<bleam.app.Msg>(), views: std.Map.new<u32, Obj>(), rooms: std.Map.new<u32, Obj>(), ways: std.Map.new<u32, stage.Enter>(),
+        app: begun.0.clone(), screen: stage.Screen.new<circulate.app.Msg>(), views: std.Map.new<u32, Obj>(), rooms: std.Map.new<u32, Obj>(), ways: std.Map.new<u32, stage.Enter>(),
         shelf: Shelf { fonts: std.Map.new<str, Obj>(), sizes: std.Map.new<str, (f32, f32)>() }, window, root, stage: floor,
         session: Ui.retain(Ui.session(Ui.session_cls(), quick, .None, .Some(Ui.main_queue(Ui.queue_cls())))),
         gallery: Ui.retain(Ui.session(Ui.session_cls(), slow, .None, .None)), pictures, ring, lit: 0, before: 0, menu: .None, ticks: 0,
-        seeker: .None, neighbours: .None, player: .None, theatre: .None, pip: .None, start: -1, said: "", quiet: 0, menus: "", words: "", letters: 100, about: Label { title: "", detail: "", album: "", art: "" }, tuned: false, cued: "", pressed: 0, cut: false, center: "",
+        seeker: .None, neighbours: .None, player: .None, theatre: .None, pip: .None, start: -1, still: false, said: "", quiet: 0, menus: "", words: "", notice: "", letters: 100, about: Label { title: "", detail: "", album: "", art: "" }, tuned: false, cued: "", pressed: 0, cut: false, center: "",
     }
 
     // The way back: the remote's button, or a finger from the left edge.
@@ -165,7 +166,7 @@ fn open(scene: Obj) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRunti
 }
 
 /// The page's own view was laid out again.
-@c_fn("bleam_plain")
+@c_fn("circulate_plain")
 pub fn laid_out(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel) {
     provide { std.Unsafe } { provide { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockSys, objc.DarwinBlockRuntime } {
         let done = std.hot.try_with_box_mut<State, bool>(kept("_state"), { mut s =>
@@ -178,7 +179,7 @@ pub fn laid_out(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel) {
 }
 
 /// The return key: sends the form its field is in.
-@c_fn("bleam_asked")
+@c_fn("circulate_asked")
 pub fn asked(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, field: Option<Obj>) -> bool {
     provide { std.Unsafe } { provide { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockSys, objc.DarwinBlockRuntime } {
         let .Some(v) = field else { return true }
@@ -194,16 +195,16 @@ pub fn asked(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, field: Option<Obj>) -> bo
 }
 
 /// A button of a lock screen, headphones or a remote. The answer, 0, says it worked.
-@c_fn("bleam_command")
+@c_fn("circulate_command")
 pub fn commanded(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, event: Option<Obj>) -> i64 {
     heard(this, cmd, event)
     0
 }
 
-@c_fn("bleam_dark")
+@c_fn("circulate_dark")
 pub fn dark(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel) -> bool { provide { std.Unsafe } { provide { Ui, objc.ClassRuntime } { kept("_dark") == 1 } } }
 
-@c_fn("bleam_turns")
+@c_fn("circulate_turns")
 pub fn turns(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel) -> u64 {
     provide { std.Unsafe } { provide { Ui, objc.ClassRuntime } {
         let n = kept("_turns")
@@ -211,23 +212,23 @@ pub fn turns(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel) -> u64 {
     } }
 }
 
-@c_fn("bleam_gradient")
+@c_fn("circulate_gradient")
 pub fn gradient(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel) -> objc.ObjcClass { provide { Ui } { Ui.gradient_cls() } }
 
-@c_fn("bleam_film")
+@c_fn("circulate_film")
 pub fn film(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel) -> objc.ObjcClass { provide { Ui } { Ui.player_layer_cls() } }
 
 /// A drag that starts on a button still scrolls.
-@c_fn("bleam_cancels")
+@c_fn("circulate_cancels")
 pub fn cancels(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, v: Option<Obj>) -> bool { true }
 
 /// Which view a touch is for. Boxes that can't be pressed pass it to the one around them that can, and
 /// ghosts let it through to what is behind.
-@c_fn("bleam_hit")
+@c_fn("circulate_hit")
 pub fn hit(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, move at: objc.CgPoint, event: Option<Obj>) -> Option<Obj> {
     provide { Ui, objc.Runtime } {
         let me = Obj { raw: this.raw() }
-        let .Some(own) = class_named(c"BleamBox") else { return .None }
+        let .Some(own) = class_named(c"CirculateBox") else { return .None }
         let .Some(found) = Ui.super_hit(me, own, at, event) else { return .None }
         let tag = Ui.tag(me)
         let live = (tag & LIVE) != 0
@@ -240,7 +241,7 @@ pub fn hit(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, move at: objc.CgPoint, even
 
 // Focus on a TV -----------------------------------------------------------------------------------
 
-@c_fn("bleam_can_focus")
+@c_fn("circulate_can_focus")
 pub fn can_focus(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel) -> bool {
     provide { std.Unsafe } { provide { Ui, objc.ClassRuntime } {
         let me = Obj { raw: this.raw() }
@@ -252,7 +253,7 @@ pub fn can_focus(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel) -> bool {
 }
 
 /// Where focus goes when the page doesn't say.
-@c_fn("bleam_first")
+@c_fn("circulate_first")
 pub fn first(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel) -> Obj {
     provide { std.Unsafe } { provide { Ui, objc.ClassRuntime } {
         let want = kept("_focus")
@@ -261,7 +262,7 @@ pub fn first(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel) -> Obj {
     } }
 }
 
-@c_fn("bleam_focused")
+@c_fn("circulate_focused")
 pub fn focused(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, context: Obj, together: Option<Obj>) {
     provide { std.Unsafe } { provide { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockSys, objc.DarwinBlockRuntime } {
         let from = Ui.last_focus(context)
@@ -270,7 +271,7 @@ pub fn focused(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, context: Obj, together:
             if from is .Some(v) { s.dim(v) }
             if to is .Some(v) {
                 s.lit = node_of(v)
-                if s.app.sheet == .None { s.screen.lit(s.spot(), s.lit, bleam.app.BAR) }
+                if s.app.sheet == .None { s.screen.lit(s.spot(), s.lit, circulate.app.BAR) }
                 s.light(v)
             } else {
                 s.lit = 0
@@ -282,7 +283,7 @@ pub fn focused(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, context: Obj, together:
 }
 
 /// The part of a view that grows with focus: a poster's picture, not its caption.
-fn State.face(s: State, v: Obj) -> Option<(Obj, stage.Node<bleam.app.Msg>)> needs { Ui } {
+fn State.face(s: State, v: Obj) -> Option<(Obj, stage.Node<circulate.app.Msg>)> needs { Ui } {
     let .Some(i) = s.screen.find(node_of(v)) else { return .None }
     let n = s.screen.nodes[i]
     if n.style.hover is .Lift && n.first != stage.NONE {

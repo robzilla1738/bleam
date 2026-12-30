@@ -1,4 +1,4 @@
-namespace bleam.server.probe
+namespace circulate.server.probe
 
 test "a probe keeps what matters" {
     let p = parse(r#"{"streams":[
@@ -11,10 +11,10 @@ test "a probe keeps what matters" {
     assert p.streams.len() == 3
     let .Some(v) = p.video() else { return }
     assert v.hdr && v.depth == 10 && v.height == 2_160
-    assert bleam.server.media.codec_string(v) == "hvc1.2.4.L150.B0"
+    assert circulate.server.media.codec_string(v) == "hvc1.2.4.L150.B0"
     assert p.streams[2].kind == "picture"
-    assert p.chapters == [bleam.server.media.Chapter { title: "Chapter 1", start: 0, end: 61_500 }]
-    assert bleam.server.media.label(p.streams[1]) == "English, 5.1, Dolby Digital Plus"
+    assert p.chapters == [circulate.server.media.Chapter { title: "Chapter 1", start: 0, end: 61_500 }]
+    assert circulate.server.media.label(p.streams[1]) == "English, 5.1, Dolby Digital Plus"
 }
 
 test "nonsense is refused" {
@@ -27,7 +27,7 @@ test "music keeps its tags" {
         {"index":1,"codec_name":"mjpeg","codec_type":"video","disposition":{"attached_pic":1}}
     ],"format":{"format_name":"flac","duration":"201.5","tags":{"ARTIST":"Ada Vane","TITLE":"Low Water","ALBUM":"Harbour Lights","album_artist":"Ada Vane","track":"3/11","disc":"1","DATE":"2019-05-21","GENRE":"Folk; Ambient"}}}"#, "flac")?
     assert flac.is_music()
-    assert flac.tags == bleam.server.media.Tags {
+    assert flac.tags == circulate.server.media.Tags {
         title: "Low Water", artist: "Ada Vane", album: "Harbour Lights", album_artist: "Ada Vane", track: 3, disc: 1, year: 2_019, genres: ["Folk", "Ambient"],
     }
     // Ogg files say it beside the sound.

@@ -1,21 +1,21 @@
-namespace bleam.app
+namespace circulate.app
 
-fn song(id: i64, title: str) -> bleam.api.Card {
-    bleam.api.Card { kind: "track", show: 20, show_title: "Low Water", artist: "Maren Holt", episode: id - 20, season: 1, duration: 200_000, year: 0, ..card(id, title) }
+fn song(id: i64, title: str) -> circulate.api.Card {
+    circulate.api.Card { kind: "track", show: 20, show_title: "Low Water", artist: "Maren Holt", episode: id - 20, season: 1, duration: 200_000, year: 0, ..card(id, title) }
 }
 
-priv fn songs() -> Vec<bleam.api.Card> { [song(21, "One"), song(22, "Two"), song(23, "Three"), song(24, "Four")] }
+priv fn songs() -> Vec<circulate.api.Card> { [song(21, "One"), song(22, "Two"), song(23, "Three"), song(24, "Four")] }
 
-priv fn record_of() -> bleam.api.Detail {
-    bleam.api.Detail {
-        card: bleam.api.Card { kind: "album", show: 9, artist: "Maren Holt", ..card(20, "Low Water") }, overview: "", tagline: "", rating: "", score: 0.0, studio: "", released: "",
+priv fn record_of() -> circulate.api.Detail {
+    circulate.api.Detail {
+        card: circulate.api.Card { kind: "album", show: 9, artist: "Maren Holt", ..card(20, "Low Water") }, overview: "", tagline: "", rating: "", score: 0.0, studio: "", released: "",
         genres: [], cast: [], crew: [], files: [], seasons: [], episodes: [], tracks: songs(), similar: [], chapters: [], next: .None, in_list: false,
     }
 }
 
 /// How the server plays track `id`.
 priv fn how(id: i64, session: str = "s") -> str {
-    std.json.encode(bleam.api.PlayInfo {
+    std.json.encode(circulate.api.PlayInfo {
         session: "$session$id", item: song(id, "Song $id"), mode: "direct", reason: "", url: "/play/$session$id/file", mime: "audio/flac", duration: 200_000, start: 0, quality: 0, qualities: [0], audio: 1,
         audio_tracks: [], subtitles: [], next: .None, chapters: [],
     })
@@ -75,7 +75,7 @@ test "a song put next takes the place of the one that was ready" {
     let asked = a.step(.Video(.At { position: 185_000, buffered: 0 }))
     let _ = answer(mut a, asked, "/api/play", 200, how(23))
     let more = a.step(.PlayMusic(31, .Next))
-    let fx = answer(mut a, more, "/api/items/31/tracks", 200, std.json.encode(bleam.api.Page { items: [song(31, "Guest")], total: 1, genres: [] }))
+    let fx = answer(mut a, more, "/api/items/31/tracks", 200, std.json.encode(circulate.api.Page { items: [song(31, "Guest")], total: 1, genres: [] }))
     assert fx.contains(Effect.Cue("")) && ids(a) == [21, 22, 31, 23, 24] && a.ahead is .None
     // It is asked for again, and this time it is the new one.
     let again = a.step(.Video(.At { position: 186_000, buffered: 0 }))
@@ -134,7 +134,7 @@ test "a film that doesn't start leaves the music alone, and one that does ends i
 test "words follow the song on its own page" {
     let a = listening()
     let fx = a.step(.Go(.Now))
-    let words = bleam.api.Lyrics { timed: true, lines: [bleam.api.Line { at: 1_000, text: "Low water" }, bleam.api.Line { at: 5_000, text: "and the boats lean" }] }
+    let words = circulate.api.Lyrics { timed: true, lines: [circulate.api.Line { at: 1_000, text: "Low water" }, circulate.api.Line { at: 5_000, text: "and the boats lean" }] }
     let _ = answer(mut a, fx, "/api/items/22/lyrics", 200, std.json.encode(words))
     let _ = a.step(.Beside(.Words))
     assert a.line() is .None && a.strip(.Phone) == 0.0
@@ -168,7 +168,7 @@ test "play and pause from outside the app do what they say, and nothing when it 
 test "a song's own address leads to its album" {
     let a = signed_in()
     let fx = a.step(.Go(.Title(22)))
-    let track = bleam.api.Detail { card: song(22, "Two"), tracks: [], ..record_of() }
+    let track = circulate.api.Detail { card: song(22, "Two"), tracks: [], ..record_of() }
     let on = answer(mut a, fx, "/api/items/22", 200, std.json.encode(track))
     assert a.page() == .Title(20) && a.pages.len() == 2 && sends(on, "/api/items/20")
 }

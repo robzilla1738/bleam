@@ -1,5 +1,5 @@
 /// What only the owner sees: who is watching, and the server's settings.
-namespace bleam.server.routes
+namespace circulate.server.routes
 
 @derive(sql.Row, Copy)
 priv struct Week { plays: i64, ms: i64 }
@@ -7,12 +7,12 @@ priv struct Week { plays: i64, ms: i64 }
 @derive(sql.Row, Copy)
 priv struct Holdings { titles: i64, bytes: i64 }
 
-priv fn activity(hub: std.sync.Mutex<bleam.server.hub.State>) -> bleam.server.wire.Answer needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+priv fn activity(hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.server.wire.Answer needs { sql.Db, std.sys.Clock } fails { sql.Error } {
     let playing = hub.with({ mut s =>
-        let out: Vec<bleam.api.NowPlaying> = []
+        let out: Vec<circulate.api.NowPlaying> = []
         for p in s.plays {
             if p.state == "stopped" || p.state == "ready" { continue }
-            out.push(bleam.api.NowPlaying {
+            out.push(circulate.api.NowPlaying {
                 session: p.id.clone(), user: p.user_name.clone(), hue: p.hue.to_u32(), device: p.device.clone(), item: p.card.clone(),
                 state: p.state.clone(), mode: p.plan.mode.clone(), reason: p.plan.reason.clone(), position: p.position, quality: p.plan.height,
             })
@@ -20,40 +20,40 @@ priv fn activity(hub: std.sync.Mutex<bleam.server.hub.State>) -> bleam.server.wi
         out
     })
     let scans = hub.with({ mut s => s.scans.clone() })
-    let since = bleam.server.schema.now() - 7 * DAY
+    let since = circulate.server.schema.now() - 7 * DAY
     let week = sql"SELECT count(*) AS plays, COALESCE(sum(watched_ms), 0) AS ms FROM viewings WHERE started_at > $since".query_one<Week>()?
     let have = sql"SELECT (SELECT count(*) FROM items WHERE kind IN ('movie', 'show', 'video')) AS titles, (SELECT COALESCE(sum(size), 0) FROM files) AS bytes".query_one<Holdings>()?
-    bleam.server.wire.json(bleam.api.Activity {
+    circulate.server.wire.json(circulate.api.Activity {
         playing, scans, plays_week: week.plays, hours_week: week.ms.to_f64() / 3_600_000.0, titles: have.titles, bytes: have.bytes,
     })
 }
 
-priv fn settings() -> bleam.api.Settings needs { sql.Db } fails { sql.Error } {
-    bleam.api.Settings {
-        server_name: server_name()?, public_url: bleam.server.schema.setting("public_url")?,
-        tmdb_key_set: bleam.server.schema.setting("tmdb_key")? != "", tmdb_problem: bleam.server.schema.setting("tmdb_problem")?,
-        transcode_height: std.num.parse_i64(bleam.server.schema.setting("transcode_height")?) ?? 0,
-        strips: bleam.server.schema.setting("strips")? != "0", nearby: bleam.server.schema.setting("nearby")? != "0",
+priv fn settings() -> circulate.api.Settings needs { sql.Db } fails { sql.Error } {
+    circulate.api.Settings {
+        server_name: server_name()?, public_url: circulate.server.schema.setting("public_url")?,
+        tmdb_key_set: circulate.server.schema.setting("tmdb_key")? != "", tmdb_problem: circulate.server.schema.setting("tmdb_problem")?,
+        transcode_height: std.num.parse_i64(circulate.server.schema.setting("transcode_height")?) ?? 0,
+        strips: circulate.server.schema.setting("strips")? != "0", nearby: circulate.server.schema.setting("nearby")? != "0",
     }
 }
 
-priv fn save_settings(ask: bleam.server.wire.Ask, hub: std.sync.Mutex<bleam.server.hub.State>) -> bleam.server.wire.Answer needs { sql.Db } fails { bleam.server.auth.Refused, sql.Error } {
-    let d = body<bleam.api.SettingsDraft>(ask)?
+priv fn save_settings(ask: circulate.server.wire.Ask, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.server.wire.Answer needs { sql.Db } fails { circulate.server.auth.Refused, sql.Error } {
+    let d = body<circulate.api.SettingsDraft>(ask)?
     let url = d.public_url.trim()
     while url.ends_with("/") { url = url[0..url.len() - 1].clone() }
-    if url != "" && !url.starts_with("http://") && !url.starts_with("https://") { fail bleam.server.auth.no(400, "Start the address with https:// or http://.") }
-    if d.server_name.trim() != "" { bleam.server.schema.set_setting("server_name", d.server_name.trim())? }
-    bleam.server.schema.set_setting("public_url", url)?
-    bleam.server.schema.set_setting("transcode_height", "${d.transcode_height}")?
-    bleam.server.schema.set_setting("strips", if d.strips { "1" } else { "0" })?
-    bleam.server.schema.set_setting("nearby", if d.nearby { "1" } else { "0" })?
+    if url != "" && !url.starts_with("http://") && !url.starts_with("https://") { fail circulate.server.auth.no(400, "Start the address with https:// or http://.") }
+    if d.server_name.trim() != "" { circulate.server.schema.set_setting("server_name", d.server_name.trim())? }
+    circulate.server.schema.set_setting("public_url", url)?
+    circulate.server.schema.set_setting("transcode_height", "${d.transcode_height}")?
+    circulate.server.schema.set_setting("strips", if d.strips { "1" } else { "0" })?
+    circulate.server.schema.set_setting("nearby", if d.nearby { "1" } else { "0" })?
     if d.tmdb_key != "" {
-        bleam.server.schema.set_setting("tmdb_key", if d.tmdb_key == "-" { "" } else { d.tmdb_key.trim() })?
-        bleam.server.schema.set_setting("tmdb_problem", "")?
+        circulate.server.schema.set_setting("tmdb_key", if d.tmdb_key == "-" { "" } else { d.tmdb_key.trim() })?
+        circulate.server.schema.set_setting("tmdb_problem", "")?
         // A new key fills the libraries in right away.
         if d.tmdb_key != "-" {
-            for r in sql"SELECT id FROM libraries WHERE kind <> 'videos' ORDER BY id".query_as<bleam.server.auth.Id>()? { hub.with({ mut s => s.request_scan(r.id) }) }
+            for r in sql"SELECT id FROM libraries WHERE kind <> 'videos' ORDER BY id".query_as<circulate.server.auth.Id>()? { hub.with({ mut s => s.request_scan(r.id) }) }
         }
     }
-    bleam.server.wire.json(settings()?)
+    circulate.server.wire.json(settings()?)
 }

@@ -1,15 +1,15 @@
 Package {
-    name: "bleam.web"
-    entry: "bleam.web"
+    name: "circulate.web"
+    entry: "circulate.web"
     caps: []
     deps: [
-        Dep { name: "bleam.api" },
+        Dep { name: "circulate.api" },
         Dep { name: "stage" },
-        Dep { name: "bleam.app" },
-        Dep { name: "bleam.page" },
+        Dep { name: "circulate.app" },
+        Dep { name: "circulate.page" },
     ]
     ffi: Ffi {
-        symbols: ["bleam_*"]
+        symbols: ["circulate_*"]
         common: Link { ld_flags: ["--allow-undefined"] }
     }
 }

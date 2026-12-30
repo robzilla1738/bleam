@@ -2,11 +2,11 @@
 ///
 /// The server answers multicast DNS, as printers and speakers do. An app asks the network who offers
 /// [[SERVICE]], and learns the server's name and the address to open.
-namespace bleam.server.nearby
+namespace circulate.server.nearby
 
 priv const PORT: u16 = 5_353
 
-priv const SERVICE: str = "_bleam._tcp.local"
+priv const SERVICE: str = "_circulate._tcp.local"
 
 /// What someone browsing for every kind of service asks.
 priv const KINDS: str = "_services._dns-sd._udp.local"
@@ -244,7 +244,7 @@ priv const SECOND: u64 = 1_000_000_000
 
 /// Tells the network about this server and answers those who ask, until the server stops.
 /// `label` is the server's own name for good, and `host` the address it listens on.
-pub fn board(label: str, host: std.sys.Ipv4Addr, port: u16, hub: std.sync.Mutex<bleam.server.hub.State>)
+pub fn board(label: str, host: std.sys.Ipv4Addr, port: u16, hub: std.sync.Mutex<circulate.server.hub.State>)
     needs { sql.Db, std.os.Libc, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Stdio }
 {
     let said = false
@@ -262,7 +262,7 @@ pub fn board(label: str, host: std.sys.Ipv4Addr, port: u16, hub: std.sync.Mutex<
 }
 
 /// Answers on the networks this machine is on now, until they or the owner's wishes change.
-priv fn talk(label: str, port: u16, host: std.sys.Ipv4Addr, hub: std.sync.Mutex<bleam.server.hub.State>)
+priv fn talk(label: str, port: u16, host: std.sys.Ipv4Addr, hub: std.sync.Mutex<circulate.server.hub.State>)
     needs { sql.Db, std.os.Libc, std.sys.Clock, std.sys.Net, std.sys.Poll } fails { sql.Error, std.sys.IoError }
 {
     let ours = reachable(host)
@@ -285,7 +285,7 @@ priv fn talk(label: str, port: u16, host: std.sys.Ipv4Addr, hub: std.sync.Mutex<
     // When each network last heard an answer. Once a second is enough for everyone there.
     let spoke: Vec<i64> = Vec.filled(ours.len(), 0)
     while !hub.with({ mut s => s.stopping }) {
-        let now = bleam.server.schema.now()
+        let now = circulate.server.schema.now()
         if now - looked >= 2_000 {
             looked = now
             let next = sign(label, port)?
@@ -337,9 +337,9 @@ priv fn choose(fd: std.os.Fd, level: i32, option: i32, value: i32) needs { std.o
 
 /// What the server says about itself now, or `None` when its owner wants it quiet.
 priv fn sign(label: str, port: u16) -> Option<Sign> needs { sql.Db } fails { sql.Error } {
-    if bleam.server.schema.setting("nearby")? == "0" { return .None }
-    let title = bleam.server.schema.setting("server_name")?
-    .Some(Sign { title: if title == "" { "Bleam" } else { title }, label: label.clone(), port })
+    if circulate.server.schema.setting("nearby")? == "0" { return .None }
+    let title = circulate.server.schema.setting("server_name")?
+    .Some(Sign { title: if title == "" { "Circulate" } else { title }, label: label.clone(), port })
 }
 
 /// The addresses other devices can open.

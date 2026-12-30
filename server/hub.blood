@@ -3,7 +3,7 @@
 ///
 /// Every part of the server holds the same `std.sync.Mutex<State>`, named `hub`. What happens inside
 /// `hub.with` stays short, because it blocks everyone else.
-namespace bleam.server.hub
+namespace circulate.server.hub
 
 /// A run of the converter for one playback: files it has finished, from `from` on.
 pub struct Run {
@@ -12,7 +12,7 @@ pub struct Run {
     /// Where it was asked to start, in milliseconds.
     pub from: i64
     pub paused: bool
-    pub pieces: Vec<bleam.server.hls.Piece>
+    pub pieces: Vec<circulate.server.hls.Piece>
     pub done: bool
     pub failed: str
 }
@@ -25,13 +25,13 @@ pub struct Play {
     pub hue: i64
     pub device: str
     pub item: i64
-    pub card: bleam.api.Card
+    pub card: circulate.api.Card
     pub file: i64
     pub path: str
-    pub probe: bleam.server.media.Probe
-    pub plan: bleam.server.decide.Plan
+    pub probe: circulate.server.media.Probe
+    pub plan: circulate.server.decide.Plan
     pub bounds: Vec<i64>
-    pub subtitles: Vec<bleam.api.Subtitle>
+    pub subtitles: Vec<circulate.api.Subtitle>
     pub started_at: i64
     /// When a request or a progress report last arrived.
     pub seen: i64
@@ -63,21 +63,26 @@ pub struct Failures { pub key: str, pub count: i64, pub until: i64 }
 
 pub struct State {
     pub plays: Vec<Play>
-    pub scans: Vec<bleam.api.Scan>
+    pub scans: Vec<circulate.api.Scan>
     pub pending: Vec<Pending>
     pub failures: Vec<Failures>
     /// Libraries waiting to be scanned.
     pub queue: Vec<i64>
     /// Films waiting for their small pictures; the first is being worked on.
-    pub strips: Vec<bleam.server.strip.Job>
+    pub strips: Vec<circulate.server.strip.Job>
     pub stopping: bool
     /// Playbacks the owner ended, kept so their players are told why.
     pub halted: Vec<str>
+    /// Films people are watching together.
+    pub rooms: Vec<circulate.server.rooms.Room>
 }
 
 pub fn State.new() -> State {
-    State { plays: [], scans: [], pending: [], failures: [], queue: [], strips: [], stopping: false, halted: [] }
+    State { plays: [], scans: [], pending: [], failures: [], queue: [], strips: [], stopping: false, halted: [], rooms: [] }
 }
+
+/// Where a room is in the list, unless it is over.
+pub fn State.room(mut s: State, id: str) -> Option<u64> { s.rooms.find_index({ r => r.id == id }) }
 
 /// A converter run to start, by playback and run number.
 pub struct Order { pub play: str, pub run: u64 }
@@ -99,7 +104,8 @@ pub fn State.halt(mut s: State, which: (Play) -> bool) {
 /// Files to clean up and history to write after a playback ends.
 pub struct Ended { pub id: str, pub user: i64, pub item: i64, pub watched: i64 }
 
-/// Drops playbacks that went quiet: ten minutes while paused or waiting their turn, ninety seconds otherwise.
+/// Drops rooms nobody is in, and playbacks that went quiet: ten minutes while paused or waiting their turn, ninety
+/// seconds otherwise.
 pub fn State.reap(mut s: State, now: i64) -> Vec<Ended> {
     let out: Vec<Ended> = []
     let keep: Vec<Play> = []
@@ -110,6 +116,8 @@ pub fn State.reap(mut s: State, now: i64) -> Vec<Ended> {
         } else { keep.push(move p) }
     }
     s.plays = keep
+    for r in mut s.rooms { r.settle(now) }
+    s.rooms.retain({ r => !r.over(now) })
     s.pending.retain({ p => now - p.created_at < 600_000 })
     s.failures.retain({ f => f.until > now })
     out
@@ -139,7 +147,7 @@ pub fn State.failed(mut s: State, key: str, now: i64) {
 pub fn State.succeeded(mut s: State, key: str) { s.failures.retain({ f => f.key != key }) }
 
 /// Queues small pictures for a film unless they are already on their way.
-pub fn State.request_strip(mut s: State, j: bleam.server.strip.Job) {
+pub fn State.request_strip(mut s: State, j: circulate.server.strip.Job) {
     for x in s.strips { if x.folder == j.folder { return } }
     s.strips.push(j.clone())
 }

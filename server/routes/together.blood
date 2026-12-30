@@ -1,0 +1,141 @@
+/// Watching together: opening a room, finding one, and hearing at once what changes in it.
+namespace circulate.server.routes
+
+/// How long a request waits for something to happen before it is answered anyway.
+priv const WAIT: i64 = 20_000
+
+priv fn no_room() -> circulate.server.auth.Refused { circulate.server.auth.no(404, "Nobody is watching this together any more.") }
+
+/// `/api/together/…`. The second segment is a room's id, or missing for all of them.
+priv fn together(ask: circulate.server.wire.Ask, me: circulate.server.auth.Person, lens: circulate.server.catalog.Lens, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.server.wire.Answer
+    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error }
+{
+    let id = seg(ask, 2)
+    let key = ask.param("key")
+    match ask.method {
+        .Post => if id == "" { gather(body<circulate.api.RoomDraft>(ask)?, me, lens, hub)? }
+            else if seg(ask, 3) == "join" { enter(id, me, lens, hub)? }
+            else { step(id, body<circulate.api.RoomStep>(ask)?, lens, hub)? },
+        .Delete => {
+            let now = circulate.server.schema.now()
+            hub.with({ mut s =>
+                if s.room(id) is .Some(i) { s.rooms[i].leave(key, now) }
+                s.rooms.retain({ r => !r.over(now) })
+            })
+            circulate.server.wire.done()
+        },
+        _ => if id == "" { rooms(lens, hub)? } else { circulate.server.wire.json(follow(id, key, ask.number("rev", 0), lens, hub)?) },
+    }
+}
+
+/// Opens a room for a film or an episode, and lets in who asked for it.
+priv fn gather(d: circulate.api.RoomDraft, me: circulate.server.auth.Person, lens: circulate.server.catalog.Lens, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.server.wire.Answer
+    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error }
+{
+    let c = watchable(lens, d.item)?
+    let key = circulate.server.auth.token()?
+    let id = circulate.server.auth.code(8)?
+    let now = circulate.server.schema.now()
+    let room = hub.with({ mut s =>
+        let r = circulate.server.rooms.open(id, c, d.position, d.going, now)
+        r.join(key, me, now)
+        let seen = r.seen_by(key, 0, 0, now)
+        s.rooms.push(r)
+        seen
+    })
+    circulate.server.wire.json(circulate.api.Joined { key, room })
+}
+
+/// What people can watch together: anything that plays with a picture.
+priv fn watchable(lens: circulate.server.catalog.Lens, item: i64) -> circulate.api.Card needs { sql.Db } fails { circulate.server.auth.Refused, sql.Error } {
+    let c = circulate.server.catalog.card(lens.key, circulate.server.catalog.item(lens, item)?)
+    match c.kind {
+        "movie" | "episode" | "video" => c,
+        _ => fail circulate.server.auth.no(400, "Choose a film or an episode to watch together."),
+    }
+}
+
+/// Lets someone into a room, if they may see what is on in it.
+priv fn enter(id: str, me: circulate.server.auth.Person, lens: circulate.server.catalog.Lens, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.server.wire.Answer
+    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error }
+{
+    let on = hub.with({ mut s => match s.room(id) { .Some(i) => s.rooms[i].item, .None => 0i64 } })
+    if on == 0 { fail no_room() }
+    let _ = watchable(lens, on)?
+    let key = circulate.server.auth.token()?
+    let now = circulate.server.schema.now()
+    let room = hub.with({ mut s => match s.room(id) {
+        .Some(i) => {
+            s.rooms[i].join(key, me, now)
+            let rev = s.rooms[i].rev
+            Option<circulate.api.Room>.Some(s.rooms[i].seen_by(key, rev, 0, now))
+        },
+        .None => Option<circulate.api.Room>.None,
+    } })
+    let .Some(r) = room else { fail no_room() }
+    circulate.server.wire.json(circulate.api.Joined { key, room: r })
+}
+
+/// The rooms someone could join: with people in them, showing something they may see.
+priv fn rooms(lens: circulate.server.catalog.Lens, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.server.wire.Answer needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let now = circulate.server.schema.now()
+    let all = hub.with({ mut s =>
+        let out: Vec<circulate.api.Room> = []
+        for r in mut s.rooms {
+            r.settle(now)
+            if r.members.len() > 0 { let rev = r.rev; out.push(r.seen_by("", rev, 0, now)) }
+        }
+        out
+    })
+    let open: Vec<circulate.api.Room> = []
+    for r in all { if circulate.server.catalog.sees(lens, r.item.id)? { open.push(r.clone()) } }
+    circulate.server.wire.json(circulate.api.Rooms { rooms: open })
+}
+
+priv enum Heard { News(circulate.api.Room), Nothing, Stranger, Over }
+
+/// How a room is, as soon as it isn't as it was at `rev`.
+priv fn follow(id: str, key: str, rev: i64, lens: circulate.server.catalog.Lens, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.api.Room
+    needs { sql.Db, std.sys.Clock } fails { circulate.server.auth.Refused, sql.Error }
+{
+    let began = circulate.server.schema.now()
+    loop {
+        let now = circulate.server.schema.now()
+        let heard = hub.with({ mut s =>
+            let .Some(i) = s.room(id) else { return Heard.Over }
+            s.rooms[i].settle(now)
+            if !s.rooms[i].hear(key, now) { return Heard.Stranger }
+            if s.rooms[i].rev <= rev && now - began < WAIT && !s.stopping { return Heard.Nothing }
+            Heard.News(s.rooms[i].seen_by(key, rev, now - began, now))
+        })
+        match heard {
+            // It may have gone on to something this person can't see.
+            .News(r) => if circulate.server.catalog.sees(lens, r.item.id)? { return r } else { fail circulate.server.auth.no(404, "The others went on to something you can't watch.") },
+            .Nothing => std.time.sleep(std.time.millis(40)),
+            // It was silent for too long and may come back in.
+            .Stranger => fail circulate.server.auth.no(409, "You left this room."),
+            .Over => fail no_room(),
+        }
+    }
+}
+
+/// Does what a player in a room asks.
+priv fn step(id: str, d: circulate.api.RoomStep, lens: circulate.server.catalog.Lens, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.server.wire.Answer
+    needs { sql.Db, std.sys.Clock } fails { circulate.server.auth.Refused, sql.Error }
+{
+    let next = if d.what == "next" { Option<circulate.api.Card>.Some(watchable(lens, d.item)?) } else { Option<circulate.api.Card>.None }
+    let now = circulate.server.schema.now()
+    let heard = hub.with({ mut s =>
+        let .Some(i) = s.room(id) else { return Heard.Over }
+        if !s.rooms[i].hear(d.key, now) { return Heard.Stranger }
+        if !s.rooms[i].act(d, next, now) { return Heard.Nothing }
+        let rev = s.rooms[i].rev
+        Heard.News(s.rooms[i].seen_by(d.key, rev, 0, now))
+    })
+    match heard {
+        .News(r) => circulate.server.wire.json(r),
+        .Nothing => fail circulate.server.auth.no(400, "A room doesn't know how to do that."),
+        .Stranger => fail circulate.server.auth.no(409, "You left this room."),
+        .Over => fail no_room(),
+    }
+}

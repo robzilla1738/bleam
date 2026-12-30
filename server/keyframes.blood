@@ -2,7 +2,7 @@
 ///
 /// MP4 lists them in the `moov` box and Matroska in its cues, so this takes a few small reads
 /// even for a very large file. A file without an index answers an empty list.
-namespace bleam.server.keyframes
+namespace circulate.server.keyframes
 
 /// The most index data read from one file.
 priv const MAX_INDEX: u64 = 96 * 1024 * 1024

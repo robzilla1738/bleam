@@ -1,0 +1,411 @@
+/// Watching together. The server knows where a room is in its film; every player in it takes itself there,
+/// and tells the room what its viewer does.
+///
+/// What someone does shows here at once and is sent to the server, whose answer settles it. Everyone else
+/// hears of it through a request the server keeps until there is something to say.
+namespace circulate.app
+
+/// The room this player is in, as far as it knows.
+@derive(Eq, Show)
+pub struct Together {
+    pub room: circulate.api.Room
+    /// The permission to act in it.
+    pub key: str
+    /// When `room` was as it says, by this device's clock.
+    pub at: i64
+    /// The last change whose news was heard, or 0 when it may have missed some.
+    pub heard: i64
+    /// What the server was told this player is doing: `coming`, `ready` or `waiting`.
+    pub told: str = "coming"
+    /// This player stands still because it waits for someone else's.
+    pub held: bool = false
+    /// Since when it has had nothing to show, or 0.
+    pub dry: i64 = 0
+    /// Until then, what the player says it does is only the echo of what it was told.
+    pub echo: i64 = 0
+    /// When the player last said where it was, or 0.
+    pub seen: i64 = 0
+    /// How far beyond the room's place a jump aims, because the picture takes a while to move again.
+    pub lead: i64 = 0
+    /// It jumped to catch up on its own, and nobody has to wait for that. `lead` is measured once it moves again.
+    pub landing: bool = false
+    /// Until then a jump gets time to land.
+    pub settle: i64 = 0
+    /// How much faster or slower than the room it plays to get back in step, in parts of a hundred.
+    pub nudge: i64 = 0
+    /// When to ask the server again after it didn't answer, or 0.
+    pub again: i64 = 0
+}
+
+/// How far out of step a player may be, and how close a correction brings it.
+priv const OFF: i64 = 160
+priv const CLOSE: i64 = 60
+
+/// Further than this it jumps, instead of playing a little faster or slower.
+priv const FAR: i64 = 1_500
+
+/// How long a player may run dry before the others wait for it.
+priv const DRY: i64 = 600
+
+priv const ECHO: i64 = 900
+
+/// Where the room is at the time `now`.
+pub fn Together.place(t: Together, now: i64) -> i64 {
+    let r = t.room
+    let at = if r.running { r.position + (now - t.at) * r.speed / 100 } else { r.position }
+    if r.item.duration > 0 && at > r.item.duration { r.item.duration } else { at }
+}
+
+// Coming and going --------------------------------------------------------------------------------
+
+/// Opens a room for a film. When it is on already, everyone starts from where it is.
+fn App.open_room(mut a: App, mut fx: Vec<Effect>, item: i64, position: i64) {
+    let going = a.on() && a.playing[0].phase == .Playing
+    a.ask(mut fx, .Entered, "POST", "/api/together", std.json.encode(circulate.api.RoomDraft { item, position, going }))
+}
+
+fn App.join_room(mut a: App, mut fx: Vec<Effect>, id: str) { a.ask(mut fx, .Entered, "POST", "/api/together/$id/join", "") }
+
+/// The server let this player in.
+fn App.entered(mut a: App, mut fx: Vec<Effect>, j: circulate.api.Joined) {
+    let room = j.room.clone()
+    a.together = [Together { key: j.key.clone(), at: a.env.now, heard: room.rev, room: room.clone() }]
+    a.sheet = .None
+    a.follow_room(mut fx)
+    // Someone alone in a room wants to know how others get in.
+    if a.on() && room.people.len() == 1 { a.playing[0].menu = .Together }
+    a.fall_in(mut fx)
+}
+
+/// Asks which rooms are open.
+fn App.look_for_rooms(mut a: App, mut fx: Vec<Effect>) {
+    if a.me is .Some(_) && !a.waiting_for(.Rooms) { a.ask(mut fx, .Rooms, "GET", "/api/together", "") }
+}
+
+/// The room's film was just loaded here.
+fn App.settle_in(mut a: App) {
+    if a.together.len() == 0 { return }
+    let t = a.together[0].clone()
+    a.together[0] = Together {
+        room: t.room.clone(), key: t.key.clone(), at: t.at, heard: t.heard, told: t.told.clone(), again: t.again, lead: t.lead, landing: t.room.running,
+        settle: a.env.now + 1_200,
+    }
+    a.playing[0].speed = t.room.speed
+    if t.room.people.len() == 1 && !t.room.going { a.playing[0].menu = .Together }
+}
+
+/// Waits for the room's next change.
+fn App.follow_room(mut a: App, mut fx: Vec<Effect>) {
+    let t = a.together[0]
+    let path = "/api/together/${t.room.id}?key=${t.key}&rev=${t.heard}"
+    let want = Want.Followed(t.key.clone())
+    a.ask(mut fx, want, "GET", path, "")
+}
+
+/// Goes on alone.
+fn App.part(mut a: App, mut fx: Vec<Effect>) {
+    if a.together.len() == 0 { return }
+    let t = a.together[0].clone()
+    a.ask(mut fx, .Nothing, "DELETE", "/api/together/${t.room.id}?key=${t.key}", "")
+    a.end_room(mut fx)
+}
+
+/// The room is no more, or this player isn't in it: it plays on by itself.
+fn App.end_room(mut a: App, mut fx: Vec<Effect>) {
+    let t = a.together[0].clone()
+    a.together = []
+    if !a.on() { return }
+    if a.playing[0].menu == .Together { a.playing[0].menu = .None }
+    if t.nudge != 0 { fx.push(.Speed(a.playing[0].speed)) }
+    if t.held {
+        a.playing[0].phase = .Playing
+        fx.push(.Run)
+    }
+}
+
+// What the server says ----------------------------------------------------------------------------
+
+/// The room changed, or nothing happened for a while.
+fn App.followed(mut a: App, mut fx: Vec<Effect>, key: str, r: circulate.api.Room, asked: i64) {
+    if a.together.len() == 0 || a.together[0].key != key { return }
+    if a.together[0].heard > 0 { for n in r.news { a.mention(n) } }
+    a.together[0].heard = r.rev
+    a.learn(mut fx, r, asked)
+    a.follow_room(mut fx)
+}
+
+/// The room did what this viewer asked.
+fn App.acted(mut a: App, mut fx: Vec<Effect>, key: str, r: circulate.api.Room, asked: i64) {
+    if a.together.len() > 0 && a.together[0].key == key { a.learn(mut fx, r, asked) }
+}
+
+/// Takes in how the room is. `asked` is when the request for it left.
+fn App.learn(mut a: App, mut fx: Vec<Effect>, r: circulate.api.Room, asked: i64) {
+    let now = a.env.now
+    let t = a.together[0].clone()
+    // Until the server has answered everything this viewer did, what they did counts.
+    if r.rev < t.room.rev || a.waiting_for(.Acted(t.key.clone())) {
+        a.together[0].room.people = r.people.clone()
+        return
+    }
+    let before = t.place(now)
+    let same = r.item.id == t.room.item.id
+    a.together[0].room = r.clone()
+    // The answer was half the way under way. The time the server kept the request doesn't count.
+    let away = now - asked - r.held
+    a.together[0].at = now - (if away > 0 { away / 2 } else { 0 })
+    if !same { a.together[0].told = "waiting" }
+    a.fall_in(mut fx)
+    // Someone took the film elsewhere: everyone goes there, and everyone waits for the last.
+    let after = a.together[0].place(now)
+    if same && (after - before).abs() > 1_000 && a.steady() { a.jump(mut fx, after, false) }
+}
+
+/// Tells what someone else did.
+fn App.mention(mut a: App, n: circulate.api.News) {
+    let what = match n.what {
+        "join" => "joined", "leave" => "left", "play" => "pressed play", "pause" => "paused",
+        "seek" => "went to ${clock(n.value)}", "speed" => "set the speed to ${speed_name(n.value)}",
+        _ => return,
+    }
+    a.toast = .Some(Toast { text: "${n.who} $what", bad: false, icon: "people", until: a.env.now + 3_500 })
+}
+
+/// A request about the room failed.
+fn App.room_failed(mut a: App, mut fx: Vec<Effect>, want: Want, status: i64) {
+    if a.together.len() == 0 { return }
+    let t = a.together[0].clone()
+    if want != .Followed(t.key.clone()) && want != .Acted(t.key.clone()) { return }
+    match status {
+        // It was silent for too long, as a phone is while it sleeps.
+        409 => if !a.waiting_for(.Entered) { a.join_room(mut fx, t.room.id) },
+        404 => {
+            a.end_room(mut fx)
+            a.say("The room closed. You're watching on your own now.", false)
+        },
+        _ => {
+            // The next answer has to bring everything: what was done here may never have arrived.
+            a.together[0].heard = 0
+            if want is .Followed(_) { a.together[0].again = a.env.now + 2_000 }
+        },
+    }
+}
+
+// What this viewer does ---------------------------------------------------------------------------
+
+/// Does something to the whole room: here at once, and everywhere once the server has heard.
+fn App.act_together(mut a: App, mut fx: Vec<Effect>, what: str, value: i64) {
+    if a.together.len() == 0 { return }
+    let now = a.env.now
+    let at = a.together[0].place(now)
+    a.together[0].room.position = at
+    a.together[0].at = now
+    a.together[0].echo = now + ECHO
+    match what {
+        "play" | "pause" => {
+            a.together[0].room.going = what == "play"
+            a.together[0].room.running = what == "play"
+            a.together[0].held = false
+        },
+        "seek" => {
+            a.together[0].room.position = value
+            a.together[0].landing = false
+            a.together[0].settle = now + 1_200
+        },
+        "speed" => {
+            a.together[0].room.speed = value
+            a.together[0].nudge = 0
+        },
+        _ => {},
+    }
+    let s = circulate.api.RoomStep { key: a.together[0].key.clone(), what: what.clone(), position: 0 }
+    a.tell_room(mut fx, match what {
+        "seek" => circulate.api.RoomStep { position: value, ..s },
+        "speed" => circulate.api.RoomStep { speed: value, ..s },
+        "next" => circulate.api.RoomStep { item: value, after: a.playing[0].info.item.id, ..s },
+        _ => s,
+    })
+}
+
+fn App.tell_room(mut a: App, mut fx: Vec<Effect>, s: circulate.api.RoomStep) {
+    let path = "/api/together/${a.together[0].room.id}"
+    let want = Want.Acted(s.key.clone())
+    a.ask(mut fx, want, "POST", path, std.json.encode(s))
+}
+
+/// Tells the room whether this player is keeping up.
+fn App.tell_state(mut a: App, mut fx: Vec<Effect>, state: str) {
+    if a.together[0].told == state { return }
+    a.together[0].told = state.clone()
+    let key = a.together[0].key.clone()
+    a.tell_room(mut fx, circulate.api.RoomStep { key, what: state.clone() })
+}
+
+// Staying in step ---------------------------------------------------------------------------------
+
+/// Whether the player has its film and does as it's told.
+fn App.steady(a: App) -> bool { a.on() && a.opening is .None && !(a.playing[0].phase is .Loading | .Broken | .Ended) }
+
+/// Does what the room does: shows the same film, and moves or stands still.
+fn App.fall_in(mut a: App, mut fx: Vec<Effect>) {
+    if a.together.len() == 0 || a.opening is .Some(_) { return }
+    let t = a.together[0].clone()
+    let now = a.env.now
+    if !a.on() || a.playing[0].info.item.id != t.room.item.id {
+        let onward = a.on()
+        if onward && a.playing[0].phase != .Ended { a.report(mut fx, "ended") }
+        a.request_play(mut fx, t.room.item.id, -1, "", a.leading_to(t.room.item, onward))
+        return
+    }
+    if !a.steady() { return }
+    if a.playing[0].speed != t.room.speed {
+        a.playing[0].speed = t.room.speed
+        a.together[0].nudge = 0
+        fx.push(.Speed(t.room.speed))
+    }
+    let phase = a.playing[0].phase
+    if t.room.running {
+        if phase is .Paused || t.held {
+            a.playing[0].phase = .Playing
+            a.together[0].held = false
+            a.command(mut fx, .Run, "playing")
+        }
+    } else {
+        // One that ran dry is left to it: it says when it has film again.
+        let still = if t.room.going { t.held || phase is .Waiting } else { phase is .Paused }
+        if !still { a.command(mut fx, .Hold, "paused") }
+        if t.room.going { if !still { a.together[0].held = true } } else { a.together[0].held = false }
+        a.playing[0].phase = if t.room.going { .Waiting } else { .Paused }
+        let place = t.place(now)
+        // Standing still, everyone sees the same picture.
+        if !t.room.going && (a.playing[0].position - place).abs() > 250 { a.jump(mut fx, place, true) }
+    }
+    if a.playing[0].phase is .Playing | .Paused || a.together[0].held { a.tell_state(mut fx, "ready") }
+}
+
+/// Tells the player to run or hold, and the server that it does.
+fn App.command(mut a: App, mut fx: Vec<Effect>, e: Effect, state: str) {
+    fx.push(e.clone())
+    a.together[0].echo = a.env.now + ECHO
+    a.report(mut fx, state)
+    a.dirty = true
+}
+
+/// Goes to `place`. `own` is a correction of this player's alone, which nobody has to wait for.
+fn App.jump(mut a: App, mut fx: Vec<Effect>, place: i64, own: bool) {
+    let end = a.playing[0].info.duration - 1_000
+    let to = if place > end && end > 0 { end } else { place }
+    let now = a.env.now
+    a.playing[0].position = to
+    a.together[0].landing = own
+    a.together[0].settle = now + 1_200
+    a.together[0].echo = now + ECHO
+    fx.push(.SeekTo(to))
+    a.pull(mut fx, 0)
+    a.dirty = true
+}
+
+/// Plays `by` parts of a hundred faster than the room.
+fn App.pull(mut a: App, mut fx: Vec<Effect>, by: i64) {
+    if a.together[0].nudge == by { return }
+    a.together[0].nudge = by
+    let speed = a.together[0].room.speed
+    fx.push(.Speed(speed + speed * by / 100))
+}
+
+/// The player said where it is: gets it back in step with the room if it isn't.
+fn App.keep_pace(mut a: App, mut fx: Vec<Effect>) {
+    let now = a.env.now
+    let t = a.together[0].clone()
+    if a.playing[0].phase != .Playing || !t.room.running || a.playing[0].drag >= 0 || now < t.settle { return }
+    let place = t.place(now)
+    let off = a.playing[0].position - place
+    let far = off.abs()
+    if t.landing {
+        // How late the last jump was is how early the next one has to be.
+        a.together[0].landing = false
+        let lead = t.lead - off
+        a.together[0].lead = if lead < 0 { 0 } else if lead > 8_000 { 8_000 } else { lead }
+    }
+    if far > FAR {
+        a.jump(mut fx, place + a.together[0].lead, true)
+        return
+    }
+    let by: i64 = if far > 800 { 12 } else if far > 300 { 8 } else if far > (if t.nudge == 0 { OFF } else { CLOSE }) { 4 } else { 0 }
+    a.pull(mut fx, if off > 0 { -by } else { by })
+}
+
+/// Whether the player suddenly is somewhere else because of its viewer: from a lock screen, or in the
+/// system's own player on a TV.
+fn App.wandered(mut a: App, position: i64) -> bool {
+    let now = a.env.now
+    let t = a.together[0].clone()
+    a.together[0].seen = now
+    if t.seen == 0 || t.told != "ready" || now < t.echo || now < t.settle || !a.steady() { return false }
+    let from = a.playing[0].position
+    let most = from + (now - t.seen) * t.room.speed / 80
+    (position < from - 3_000 || position > most + 3_000) && (position - t.place(now)).abs() > 3_000
+}
+
+/// Looks after the room between its answers.
+fn App.tend_room(mut a: App, mut fx: Vec<Effect>) {
+    if a.together.len() == 0 { return }
+    let now = a.env.now
+    let t = a.together[0].clone()
+    if t.again > 0 && now >= t.again {
+        a.together[0].again = 0
+        a.follow_room(mut fx)
+    }
+    let dry = a.on() && a.playing[0].phase == .Waiting && !t.held && t.dry > 0 && now - t.dry > DRY
+    if dry && t.told == "ready" && !t.landing && t.room.running { a.tell_state(mut fx, "waiting") }
+}
+
+/// Goes on to the next film with everyone.
+fn App.next_together(mut a: App, mut fx: Vec<Effect>, next: circulate.api.Card) {
+    a.report(mut fx, "ended")
+    a.playing[0].phase = .Ended
+    a.act_together(mut fx, "next", next.id)
+}
+
+// In words ----------------------------------------------------------------------------------------
+
+/// `Ada`, `Ada and Bo`, `Ada, Bo and 2 others`: who is in a room, apart from this viewer. `You` when nobody
+/// else is, as when it is open on their TV.
+pub fn company(r: circulate.api.Room) -> str {
+    let names: Vec<str> = []
+    for p in r.people { if !p.you { names.push(p.name.clone()) } }
+    if names.len() == 0 { "You" } else { listed(names) }
+}
+
+/// What the button that goes into a room says.
+pub fn way_in(r: circulate.api.Room) -> str { let who = company(r); if who == "You" { "Join your room" } else { "Join $who" } }
+
+fn listed(names: Vec<str>) -> str {
+    match names.len() {
+        0 => "",
+        1 => names[0].clone(),
+        2 => "${names[0]} and ${names[1]}",
+        3 => "${names[0]}, ${names[1]} and ${names[2]}",
+        n => "${names[0]}, ${names[1]} and ${n - 2} others",
+    }
+}
+
+/// What a player that isn't Circulate's own should say over the film right now, or empty.
+pub fn notice(a: App) -> str { match a.toast { .Some(t) => t.text.clone(), .None => a.awaited() } }
+
+/// Whom everyone is waiting for, or empty.
+pub fn App.awaited(a: App) -> str {
+    if a.together.len() == 0 || !a.together[0].held { return "" }
+    let names: Vec<str> = []
+    for p in a.together[0].room.people { if p.state == "waiting" && !p.you { names.push(p.name.clone()) } }
+    if names.len() == 0 { "" } else { "Waiting for ${listed(names)}" }
+}
+
+/// The room a link leads to: `/together/ABCD`.
+fn room_in(path: str) -> str { if path.starts_with("/together/") { path[10..].clone() } else { "" } }
+
+/// An open room showing `item`, or an episode of it.
+pub fn App.room_with(a: App, item: i64) -> Option<circulate.api.Room> {
+    if a.rooms is .Ready(all) { for r in all.rooms { if r.item.id == item || r.item.show == item { return .Some(r.clone()) } } }
+    .None
+}

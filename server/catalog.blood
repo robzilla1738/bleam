@@ -2,7 +2,7 @@
 ///
 /// Every query here is limited by [[visible]], so nothing a person can't open leaks through a shelf, a
 /// count or a search.
-namespace bleam.server.catalog
+namespace circulate.server.catalog
 
 /// Whose eyes the catalogue is read through.
 pub struct Lens {
@@ -45,8 +45,8 @@ pub struct Row {
 }
 
 /// How a signed-in person sees the catalogue.
-pub fn lens(who: bleam.server.auth.Person, key: str) -> Lens needs { sql.Db } fails { sql.Error } {
-    Lens { user: who.id, libraries: bleam.server.auth.libraries(who)?, owner: who.owner, max_age: if who.owner { -1 } else { who.max_age }, unrated: who.unrated, key: key.clone() }
+pub fn lens(who: circulate.server.auth.Person, key: str) -> Lens needs { sql.Db } fails { sql.Error } {
+    Lens { user: who.id, libraries: circulate.server.auth.libraries(who)?, owner: who.owner, max_age: if who.owner { -1 } else { who.max_age }, unrated: who.unrated, key: key.clone() }
 }
 
 /// The condition that an item `i` is in one of this person's libraries and suits their age.
@@ -54,8 +54,13 @@ pub fn visible(lens: Lens) -> sql.Query {
     if lens.libraries.len() == 0 { return sql.frag("0") }
     let place = sql"i.library IN ${sql.list(lens.libraries)}"
     if lens.max_age < 0 { return place }
-    let least: i64 = if lens.unrated { bleam.server.ages.UNRATED } else { 0 }
+    let least: i64 = if lens.unrated { circulate.server.ages.UNRATED } else { 0 }
     sql"($place AND i.age BETWEEN $least AND ${lens.max_age})"
+}
+
+/// Whether someone may see a title.
+pub fn sees(lens: Lens, id: i64) -> bool needs { sql.Db } fails { sql.Error } {
+    sql"SELECT EXISTS(SELECT 1 FROM items i WHERE i.id = $id AND ${visible(lens)})".scalar<i64>()? == 1
 }
 
 /// The columns of [[Row]], for `items i` joined with this person's `plays p` and the show `s`.
@@ -86,11 +91,11 @@ pub fn signature(key: str, path: str) -> str {
     full[0..20].clone()
 }
 
-pub fn card(key: str, r: Row) -> bleam.api.Card {
+pub fn card(key: str, r: Row) -> circulate.api.Card {
     let own = art(key, r.id, "poster", r.poster)
     let wide = art(key, r.id, "wide", r.wide)
     let whole = r.kind == "show" || r.kind == "season"
-    bleam.api.Card {
+    circulate.api.Card {
         id: r.id, kind: r.kind.clone(), title: r.title.clone(), library: r.library,
         show: r.show, show_title: r.show_title.clone(), artist: r.artist.clone(), season: r.season, episode: r.episode, last_episode: r.last_episode,
         overview: r.overview.clone(), year: r.year,
@@ -102,16 +107,16 @@ pub fn card(key: str, r: Row) -> bleam.api.Card {
     }
 }
 
-priv fn cards(key: str, rows: Vec<Row>) -> Vec<bleam.api.Card> {
-    let out: Vec<bleam.api.Card> = []
+priv fn cards(key: str, rows: Vec<Row>) -> Vec<circulate.api.Card> {
+    let out: Vec<circulate.api.Card> = []
     for r in rows { out.push(card(key, r)) }
     out
 }
 
 /// One item this person may see, or a 404.
-pub fn item(lens: Lens, id: i64) -> Row needs { sql.Db } fails { bleam.server.auth.Refused, sql.Error } {
+pub fn item(lens: Lens, id: i64) -> Row needs { sql.Db } fails { circulate.server.auth.Refused, sql.Error } {
     let row = sql"SELECT ${columns(lens.user)} FROM ${tables(lens.user)} WHERE i.id = $id AND ${visible(lens)}".query_opt<Row>()?
-    let .Some(r) = row else { fail bleam.server.auth.no(404, "That title isn't here any more.") }
+    let .Some(r) = row else { fail circulate.server.auth.no(404, "That title isn't here any more.") }
     r
 }
 
@@ -120,9 +125,9 @@ pub fn item(lens: Lens, id: i64) -> Row needs { sql.Db } fails { bleam.server.au
 @derive(sql.Row)
 priv struct Shelfable { id: i64, name: str, kind: str }
 
-pub fn home(lens: Lens) -> bleam.api.Home needs { sql.Db, std.sys.Clock } fails { sql.Error } {
-    let shelves: Vec<bleam.api.Shelf> = []
-    if lens.libraries.len() == 0 { return bleam.api.Home { shelves } }
+pub fn home(lens: Lens) -> circulate.api.Home needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let shelves: Vec<circulate.api.Shelf> = []
+    if lens.libraries.len() == 0 { return circulate.api.Home { shelves } }
     add(mut shelves, "hero", "", "hero", featured(lens)?)
     add(mut shelves, "continue", "Continue watching", "wide", continuing(lens)?)
     let saved = sql"SELECT ${columns(lens.user)} FROM ${tables(lens.user)} JOIN watchlist w ON w.item = i.id AND w.user = ${lens.user}
@@ -143,11 +148,11 @@ pub fn home(lens: Lens) -> bleam.api.Home needs { sql.Db, std.sys.Clock } fails 
             ORDER BY COALESCE(p.watched, 0), i.score DESC, i.id LIMIT 20".query_as<Row>()?
         add(mut shelves, "genre-$g", g, "poster", cards(lens.key, rows))
     }
-    bleam.api.Home { shelves }
+    circulate.api.Home { shelves }
 }
 
-priv fn add(mut shelves: Vec<bleam.api.Shelf>, id: str, title: str, style: str, move items: Vec<bleam.api.Card>) {
-    if items.len() > 0 { shelves.push(bleam.api.Shelf { id: id.clone(), title: title.clone(), style: style.clone(), items }) }
+priv fn add(mut shelves: Vec<circulate.api.Shelf>, id: str, title: str, style: str, move items: Vec<circulate.api.Card>) {
+    if items.len() > 0 { shelves.push(circulate.api.Shelf { id: id.clone(), title: title.clone(), style: style.clone(), items }) }
 }
 
 /// The kind of item a library's grid shows.
@@ -159,7 +164,7 @@ pub fn top_kind(library_kind: str) -> str {
 pub fn is_music(kind: str) -> bool { kind == "track" || kind == "album" || kind == "artist" }
 
 /// Recent films and shows with a picture, unwatched ones first.
-priv fn featured(lens: Lens) -> Vec<bleam.api.Card> needs { sql.Db } fails { sql.Error } {
+priv fn featured(lens: Lens) -> Vec<circulate.api.Card> needs { sql.Db } fails { sql.Error } {
     let rows = sql"SELECT ${columns(lens.user)} FROM ${tables(lens.user)}
         WHERE ${visible(lens)} AND i.kind IN ('movie', 'show') AND i.wide <> ''
         ORDER BY COALESCE(p.watched, 0), i.added_at DESC, i.id DESC LIMIT 6".query_as<Row>()?
@@ -170,11 +175,11 @@ priv fn featured(lens: Lens) -> Vec<bleam.api.Card> needs { sql.Db } fails { sql
 priv struct Recent { item: i64, show: i64, watched: bool, updated_at: i64 }
 
 /// What to resume: films left partway, and one episode for each show in progress.
-priv fn continuing(lens: Lens) -> Vec<bleam.api.Card> needs { sql.Db } fails { sql.Error } {
+priv fn continuing(lens: Lens) -> Vec<circulate.api.Card> needs { sql.Db } fails { sql.Error } {
     let recent = sql"SELECT p.item, i.show, p.watched, p.updated_at FROM plays p JOIN items i ON i.id = p.item
         WHERE p.user = ${lens.user} AND ${visible(lens)} AND (p.watched = 1 OR p.position > 0)
         ORDER BY p.updated_at DESC LIMIT 300".query_as<Recent>()?
-    let out: Vec<bleam.api.Card> = []
+    let out: Vec<circulate.api.Card> = []
     let shows: Vec<i64> = []
     for r in recent {
         if out.len() >= 20 { break }
@@ -187,12 +192,12 @@ priv fn continuing(lens: Lens) -> Vec<bleam.api.Card> needs { sql.Db } fails { s
     out
 }
 
-priv fn one(lens: Lens, id: i64) -> bleam.api.Card needs { sql.Db } fails { sql.Error } {
+priv fn one(lens: Lens, id: i64) -> circulate.api.Card needs { sql.Db } fails { sql.Error } {
     card(lens.key, sql"SELECT ${columns(lens.user)} FROM ${tables(lens.user)} WHERE i.id = $id".query_one<Row>()?)
 }
 
 /// The first unwatched episode after `item`, in order. Specials (season 0) never come next.
-pub fn next_after(lens: Lens, show: i64, item: i64) -> Option<bleam.api.Card> needs { sql.Db } fails { sql.Error } {
+pub fn next_after(lens: Lens, show: i64, item: i64) -> Option<circulate.api.Card> needs { sql.Db } fails { sql.Error } {
     let rows = sql"SELECT ${columns(lens.user)} FROM ${tables(lens.user)} JOIN items c ON c.id = $item
         WHERE i.show = $show AND i.kind = 'episode' AND i.season > 0 AND COALESCE(p.watched, 0) = 0
         AND (i.season > c.season OR (i.season = c.season AND i.episode > c.episode))
@@ -201,7 +206,7 @@ pub fn next_after(lens: Lens, show: i64, item: i64) -> Option<bleam.api.Card> ne
 }
 
 /// The episode Play starts for a show: the one in progress, the next one, or the first.
-pub fn up_next(lens: Lens, show: i64) -> Option<bleam.api.Card> needs { sql.Db } fails { sql.Error } {
+pub fn up_next(lens: Lens, show: i64) -> Option<circulate.api.Card> needs { sql.Db } fails { sql.Error } {
     let last = sql"SELECT p.item, i.show, p.watched, p.updated_at FROM plays p JOIN items i ON i.id = p.item
         WHERE p.user = ${lens.user} AND i.show = $show AND i.kind = 'episode' AND (p.watched = 1 OR p.position > 0)
         ORDER BY p.updated_at DESC LIMIT 1".query_opt<Recent>()?
@@ -228,7 +233,7 @@ priv fn busy_genres(lens: Lens) -> Vec<str> needs { sql.Db, std.sys.Clock } fail
     let all = names(sql"SELECT g.name AS name FROM genres g JOIN items i ON i.id = g.item
         WHERE ${visible(lens)} AND i.kind IN ('movie', 'show')
         GROUP BY g.name HAVING count(*) >= 3 ORDER BY count(*) DESC, g.name LIMIT 12".query_as<Name>()?)
-    let day = (bleam.server.schema.now() / 86_400_000).to_u64()
+    let day = (circulate.server.schema.now() / 86_400_000).to_u64()
     let out: Vec<str> = []
     for i in 0..(if all.len() < 3 { all.len() } else { 3 }) { out.push(all[(day + i) % all.len()].clone()) }
     out
@@ -251,8 +256,8 @@ pub struct Filter {
 @derive(sql.Row, Copy)
 priv struct Count { n: i64 }
 
-pub fn library(lens: Lens, id: i64, kind: str, f: Filter) -> bleam.api.Page needs { sql.Db } fails { bleam.server.auth.Refused, sql.Error } {
-    if !lens.libraries.contains(id) { fail bleam.server.auth.no(404, "That library isn't here any more.") }
+pub fn library(lens: Lens, id: i64, kind: str, f: Filter) -> circulate.api.Page needs { sql.Db } fails { circulate.server.auth.Refused, sql.Error } {
+    if !lens.libraries.contains(id) { fail circulate.server.auth.no(404, "That library isn't here any more.") }
     let top = if kind == "music" && is_music(f.kind) { f.kind.clone() } else { top_kind(kind) }
     let genre = if f.genre == "" { sql.frag("") } else { sql" AND EXISTS (SELECT 1 FROM genres g WHERE g.item = i.id AND g.name = ${f.genre})" }
     let fresh = if !f.unwatched { sql.frag("") } else if top == "show" {
@@ -274,15 +279,15 @@ pub fn library(lens: Lens, id: i64, kind: str, f: Filter) -> bleam.api.Page need
     let rows = sql"SELECT ${columns(lens.user)} FROM ${tables(lens.user)} WHERE i.library = $id AND i.kind = $top AND ${visible(lens)}$genre$fresh
         ORDER BY $order LIMIT $limit OFFSET ${f.offset}".query_as<Row>()?
     let genres = names(sql"SELECT DISTINCT g.name AS name FROM genres g JOIN items i ON i.id = g.item WHERE i.library = $id AND i.kind = $top AND ${visible(lens)} ORDER BY g.name".query_as<Name>()?)
-    bleam.api.Page { items: cards(lens.key, rows), total: total.n, genres }
+    circulate.api.Page { items: cards(lens.key, rows), total: total.n, genres }
 }
 
-pub fn watchlist(lens: Lens) -> bleam.api.Page needs { sql.Db } fails { sql.Error } {
-    if lens.libraries.len() == 0 { return bleam.api.Page { items: [], total: 0, genres: [] } }
+pub fn watchlist(lens: Lens) -> circulate.api.Page needs { sql.Db } fails { sql.Error } {
+    if lens.libraries.len() == 0 { return circulate.api.Page { items: [], total: 0, genres: [] } }
     let rows = sql"SELECT ${columns(lens.user)} FROM ${tables(lens.user)} JOIN watchlist w ON w.item = i.id AND w.user = ${lens.user}
         WHERE ${visible(lens)} ORDER BY w.added_at DESC LIMIT 500".query_as<Row>()?
     let items = cards(lens.key, rows)
-    bleam.api.Page { total: items.len().to_i64(), items, genres: [] }
+    circulate.api.Page { total: items.len().to_i64(), items, genres: [] }
 }
 
 // Details -----------------------------------------------------------------------------------------
@@ -300,9 +305,9 @@ pub fn files(item: i64) -> Vec<FileRow> needs { sql.Db } fails { sql.Error } {
     sql"SELECT id, item, path, size, probe FROM files WHERE item = $item ORDER BY size DESC".query_as<FileRow>()?
 }
 
-pub fn FileRow.read(f: FileRow) -> bleam.server.media.Probe { std.json.decode<bleam.server.media.Probe>(f.probe) ?? bleam.server.media.Probe {} }
+pub fn FileRow.read(f: FileRow) -> circulate.server.media.Probe { std.json.decode<circulate.server.media.Probe>(f.probe) ?? circulate.server.media.Probe {} }
 
-pub fn detail(lens: Lens, id: i64) -> bleam.api.Detail needs { sql.Db } fails { bleam.server.auth.Refused, sql.Error } {
+pub fn detail(lens: Lens, id: i64) -> circulate.api.Detail needs { sql.Db } fails { circulate.server.auth.Refused, sql.Error } {
     let r = item(lens, id)?
     if is_music(r.kind) { return record(lens, r)? }
     // Episodes and seasons borrow what only their show knows.
@@ -310,14 +315,14 @@ pub fn detail(lens: Lens, id: i64) -> bleam.api.Detail needs { sql.Db } fails { 
     let more = sql"SELECT tagline, rating, score, studio, released FROM items WHERE id = $id".query_one<More>()?
     let genres = names(sql"SELECT name FROM genres WHERE item = $about ORDER BY rowid".query_as<Name>()?)
     let people = sql"SELECT crew, name, role FROM credits WHERE item = $id OR (item = $about AND crew = 0) ORDER BY item = $id DESC, crew, ord LIMIT 40".query_as<CreditRow>()?
-    let cast: Vec<bleam.api.Credit> = []
-    let crew: Vec<bleam.api.Credit> = []
+    let cast: Vec<circulate.api.Credit> = []
+    let crew: Vec<circulate.api.Credit> = []
     for p in people {
-        let c = bleam.api.Credit { name: p.name.clone(), role: p.role.clone() }
+        let c = circulate.api.Credit { name: p.name.clone(), role: p.role.clone() }
         if p.crew { crew.push(c) } else if !cast.contains(c) { cast.push(c) }
     }
-    let media: Vec<bleam.api.MediaFile> = []
-    let chapters: Vec<bleam.api.Chapter> = []
+    let media: Vec<circulate.api.MediaFile> = []
+    let chapters: Vec<circulate.api.Chapter> = []
     for f in files(id)? {
         let p = f.read()
         if chapters.len() == 0 { chapters = chapters_of(p) }
@@ -329,7 +334,7 @@ pub fn detail(lens: Lens, id: i64) -> bleam.api.Detail needs { sql.Db } fails { 
         "show" => up_next(lens, id)?,
         "season" => first_unwatched(lens, id)?,
         "episode" => next_after(lens, r.show, id)?,
-        _ => Option<bleam.api.Card>.None,
+        _ => Option<circulate.api.Card>.None,
     }
     let season: i64 = match r.kind {
         "season" => id,
@@ -342,7 +347,7 @@ pub fn detail(lens: Lens, id: i64) -> bleam.api.Detail needs { sql.Db } fails { 
     let similar = if r.kind == "movie" || r.kind == "show" { like(lens, id, r.kind)? } else { [] }
     let sets = around(lens, id)?
     let saved = sql"SELECT count(*) AS n FROM watchlist WHERE user = ${lens.user} AND item = $about".query_one<Count>()?
-    bleam.api.Detail {
+    circulate.api.Detail {
         card: card(lens.key, r), overview: r.overview.clone(), tagline: more.tagline.clone(), rating: more.rating.clone(),
         score: more.score, studio: more.studio.clone(), released: more.released.clone(), genres, cast, crew, files: media, seasons, episodes,
         similar, chapters, next, in_list: saved.n > 0, collections: sets.0, within: sets.1,
@@ -353,30 +358,30 @@ priv fn season_id(show: i64, season: i64) -> i64 needs { sql.Db } fails { sql.Er
     sql"SELECT id FROM items WHERE show = $show AND kind = 'season' AND season = $season LIMIT 1".scalar_opt<i64>()? ?? 0
 }
 
-priv fn first_unwatched(lens: Lens, season: i64) -> Option<bleam.api.Card> needs { sql.Db } fails { sql.Error } {
+priv fn first_unwatched(lens: Lens, season: i64) -> Option<circulate.api.Card> needs { sql.Db } fails { sql.Error } {
     let rows = sql"SELECT ${columns(lens.user)} FROM ${tables(lens.user)} WHERE i.parent = $season AND i.kind = 'episode'
         ORDER BY COALESCE(p.watched, 0), i.episode LIMIT 1".query_as<Row>()?
     if rows.len() == 0 { .None } else { .Some(card(lens.key, rows[0])) }
 }
 
 /// Titles that share the most genres.
-priv fn like(lens: Lens, id: i64, kind: str) -> Vec<bleam.api.Card> needs { sql.Db } fails { sql.Error } {
+priv fn like(lens: Lens, id: i64, kind: str) -> Vec<circulate.api.Card> needs { sql.Db } fails { sql.Error } {
     let ids = sql"SELECT b.item AS id FROM genres a JOIN genres b ON b.name = a.name AND b.item <> a.item JOIN items i ON i.id = b.item
         WHERE a.item = $id AND i.kind = $kind AND ${visible(lens)}
-        GROUP BY b.item ORDER BY count(*) DESC, max(i.score) DESC, b.item LIMIT 14".query_as<bleam.server.auth.Id>()?
-    let out: Vec<bleam.api.Card> = []
+        GROUP BY b.item ORDER BY count(*) DESC, max(i.score) DESC, b.item LIMIT 14".query_as<circulate.server.auth.Id>()?
+    let out: Vec<circulate.api.Card> = []
     for r in ids { out.push(one(lens, r.id)?) }
     out
 }
 
-pub fn chapters_of(p: bleam.server.media.Probe) -> Vec<bleam.api.Chapter> {
-    let out: Vec<bleam.api.Chapter> = []
-    for c in p.chapters { out.push(bleam.api.Chapter { title: c.title.clone(), start: c.start, end: c.end }) }
+pub fn chapters_of(p: circulate.server.media.Probe) -> Vec<circulate.api.Chapter> {
+    let out: Vec<circulate.api.Chapter> = []
+    for c in p.chapters { out.push(circulate.api.Chapter { title: c.title.clone(), start: c.start, end: c.end }) }
     out
 }
 
-priv fn media_file(f: FileRow, p: bleam.server.media.Probe) -> bleam.api.MediaFile {
-    let tracks: Vec<bleam.api.Track> = []
+priv fn media_file(f: FileRow, p: circulate.server.media.Probe) -> circulate.api.MediaFile {
+    let tracks: Vec<circulate.api.Track> = []
     let width: i64 = 0
     let height: i64 = 0
     let hdr = false
@@ -384,7 +389,7 @@ priv fn media_file(f: FileRow, p: bleam.server.media.Probe) -> bleam.api.MediaFi
         if s.kind == "video" && height == 0 { width = s.width; height = s.height; hdr = s.hdr }
         if s.kind != "picture" { tracks.push(s.track()) }
     }
-    bleam.api.MediaFile { id: f.id, name: bleam.server.names.base(f.path), container: p.container.clone(), size: f.size, bitrate: p.bitrate, width, height, hdr, tracks }
+    circulate.api.MediaFile { id: f.id, name: circulate.server.names.base(f.path), container: p.container.clone(), size: f.size, bitrate: p.bitrate, width, height, hdr, tracks }
 }
 
 // Search ------------------------------------------------------------------------------------------
@@ -395,10 +400,10 @@ priv struct Findable { id: i64, kind: str, title: str, year: i64, artist: str }
 @derive(Copy)
 priv struct Hit { id: i64, score: i64 }
 
-pub fn search(lens: Lens, query: str) -> bleam.api.Results needs { sql.Db } fails { sql.Error } {
-    let shelves: Vec<bleam.api.Shelf> = []
+pub fn search(lens: Lens, query: str) -> circulate.api.Results needs { sql.Db } fails { sql.Error } {
+    let shelves: Vec<circulate.api.Shelf> = []
     let wanted = words(query)
-    if wanted.len() == 0 || lens.libraries.len() == 0 { return bleam.api.Results { shelves } }
+    if wanted.len() == 0 || lens.libraries.len() == 0 { return circulate.api.Results { shelves } }
     let all = sql"SELECT id, kind, title, year, artist FROM items i WHERE ${visible(lens)} AND i.kind <> 'season'".query_as<Findable>()?
     for group in [
         ("movie", "Films", "poster"), ("show", "Shows", "poster"), ("artist", "Artists", "round"), ("album", "Albums", "square"),
@@ -413,7 +418,7 @@ pub fn search(lens: Lens, query: str) -> bleam.api.Results needs { sql.Db } fail
             if s > 0 { hits.push(Hit { id: r.id, score: s }) }
         }
         hits.sort_by { a, b => if a.score == b.score { a.id.cmp(b.id) } else { b.score.cmp(a.score) } }
-        let items: Vec<bleam.api.Card> = []
+        let items: Vec<circulate.api.Card> = []
         for i in 0..(if hits.len() < 24 { hits.len() } else { 24 }) { items.push(one(lens, hits[i].id)?) }
         add(mut shelves, group.0, group.1, group.2, move items)
     }
@@ -425,14 +430,14 @@ pub fn search(lens: Lens, query: str) -> bleam.api.Results needs { sql.Db } fail
             AND EXISTS (SELECT 1 FROM credits c WHERE c.item = i.id AND c.name = $who) ORDER BY i.year DESC LIMIT 24".query_as<Row>()?
         add(mut shelves, "person-$who", "With $who", "poster", cards(lens.key, rows))
     }
-    bleam.api.Results { shelves }
+    circulate.api.Results { shelves }
 }
 
 /// `text` as lower-case words without punctuation.
 priv fn words(text: str) -> Vec<str> {
     let out: Vec<str> = []
     for w in std.text.lower(text).split_whitespace() {
-        let k = bleam.server.names.match_key(w)
+        let k = circulate.server.names.match_key(w)
         if k != "" && out.len() < 8 { out.push(k) }
     }
     out

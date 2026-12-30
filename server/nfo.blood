@@ -1,5 +1,5 @@
 /// Reads the `.nfo` files that Kodi, Jellyfin and others keep beside media.
-namespace bleam.server.nfo
+namespace circulate.server.nfo
 
 @derive(Eq, Show)
 pub struct Person { pub name: str, pub role: str = "" }

@@ -1,8 +1,8 @@
-/// The parts of UIKit, Foundation and AVKit that Bleam uses, by selector.
+/// The parts of UIKit, Foundation and AVKit that Circulate uses, by selector.
 ///
 /// An [[Obj]] is a plain pointer. Whatever is made here is autoreleased at once and lives on because
 /// something holds it: a superview, a dictionary, or [[hold]].
-namespace bleam.apple
+namespace circulate.apple
 
 @derive(Copy)
 @repr(transparent) pub struct Obj { priv raw: u64 }
@@ -53,9 +53,12 @@ extern service Ui {
     @objc("performSelector:withObject:afterDelay:") fn later(o: Obj, s: objc.ObjcSel, with: Option<Obj>, seconds: f64);
     @objc("performSelectorOnMainThread:withObject:waitUntilDone:") fn on_main(o: Obj, s: objc.ObjcSel, with: Option<Obj>, wait: bool);
     @objc("setValue:forKeyPath:") fn set_path(o: Obj, value: Obj, path: Obj);
+    @objc("setValue:forKey:") fn unset(o: Obj, value: Option<Obj>, key: Obj);
+    @objc("valueForKey:") fn value(o: Obj, key: Obj) -> Option<Obj>;
 
     @objc("stringWithUTF8String:") fn string(c: objc.ObjcClass, s: std.ffi.CStr) -> Option<Obj>;
     @objc("UTF8String") fn utf8(s: Obj) -> Option<str>;
+    @objc("uppercaseString") fn upper(s: Obj) -> Obj;
     @objc("initWithData:encoding:") fn init_text(s: Obj, data: Obj, encoding: u64) -> Option<Obj>;
     @objc("numberWithDouble:") fn number(c: objc.ObjcClass, n: f64) -> Obj;
     @objc("numberWithInteger:") fn whole(c: objc.ObjcClass, n: i64) -> Obj;
@@ -193,6 +196,7 @@ extern service Ui {
     @objc("setAccessibilityTraits:") fn set_traits(v: Obj, traits: u64);
     @objc_super("hitTest:withEvent:") fn super_hit(v: Obj, c: objc.ObjcClass, move p: objc.CgPoint, e: Option<Obj>) -> Option<Obj>;
 
+    @objc("colorWithPatternImage:") fn pattern(c: objc.ObjcClass, i: Obj) -> Obj;
     @objc("colorWithRed:green:blue:alpha:") fn rgba(c: objc.ObjcClass, r: f64, g: f64, b: f64, a: f64) -> Obj;
     @objc("CGColor") fn cg_color(c: Obj) -> Obj;
     @objc("effectWithStyle:") fn blur(c: objc.ObjcClass, style: i64) -> Obj;
@@ -234,6 +238,7 @@ extern service Ui {
 
     // Pictures.
     @objc("imageWithData:") fn image(c: objc.ObjcClass, d: Obj) -> Option<Obj>;
+    @objc("imageNamed:") fn image_named(c: objc.ObjcClass, name: Obj) -> Option<Obj>;
     @objc("systemImageNamed:") fn symbol(c: objc.ObjcClass, name: Obj) -> Option<Obj>;
     @objc("imageByPreparingForDisplay") fn ready(i: Obj) -> Option<Obj>;
     @objc("setImage:") fn set_image(v: Obj, i: Option<Obj>);
@@ -273,6 +278,9 @@ extern service Ui {
     @objc("setType:") fn set_type(l: Obj, s: Obj);
     @objc("setSublayers:") fn set_layers(l: Obj, a: Option<Obj>);
     @objc("layer") fn new_layer(c: objc.ObjcClass) -> Obj;
+    @objc("insertSublayer:atIndex:") fn tuck(l: Obj, child: Obj, at: u32);
+    @objc("removeFromSuperlayer") fn unlayer(l: Obj);
+    @objc("setMask:") fn set_mask(l: Obj, m: Option<Obj>);
     @objc("setPath:") fn set_outline(l: Obj, p: Obj);
     @objc("setFillColor:") fn set_fill(l: Obj, c: Option<Obj>);
     @objc("setStrokeColor:") fn set_stroke(l: Obj, c: Option<Obj>);
@@ -367,23 +375,23 @@ extern service Ui {
     @objc("initWithPlayerLayer:") fn init_pip(p: Obj, l: Obj) -> Option<Obj>;
     @objc("setCanStartPictureInPictureAutomaticallyFromInline:") fn set_pip_auto(p: Obj, on: bool);
 
-    // Bleam's own methods, called by the system.
-    @c_symbol("bleam_launched") fn launched_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>, Option<Obj>) -> bool>;
-    @c_symbol("bleam_scene") fn scene_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Obj, Option<Obj>, Option<Obj>) -> ()>;
-    @c_symbol("bleam_heard") fn heard_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>) -> ()>;
-    @c_symbol("bleam_met") fn met_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>, Option<Obj>, bool) -> ()>;
-    @c_symbol("bleam_asked") fn asked_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>) -> bool>;
-    @c_symbol("bleam_command") fn command_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>) -> i64>;
-    @c_symbol("bleam_plain") fn plain_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> ()>;
-    @c_symbol("bleam_dark") fn dark_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> bool>;
-    @c_symbol("bleam_turns") fn turns_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> u64>;
-    @c_symbol("bleam_first") fn first_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> Obj>;
-    @c_symbol("bleam_focused") fn focused_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Obj, Option<Obj>) -> ()>;
-    @c_symbol("bleam_can_focus") fn can_focus_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> bool>;
-    @c_symbol("bleam_hit") fn hit_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, move objc.CgPoint, Option<Obj>) -> Option<Obj>>;
-    @c_symbol("bleam_cancels") fn cancels_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>) -> bool>;
-    @c_symbol("bleam_gradient") fn gradient_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> objc.ObjcClass>;
-    @c_symbol("bleam_film") fn film_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> objc.ObjcClass>;
+    // Circulate's own methods, called by the system.
+    @c_symbol("circulate_launched") fn launched_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>, Option<Obj>) -> bool>;
+    @c_symbol("circulate_scene") fn scene_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Obj, Option<Obj>, Option<Obj>) -> ()>;
+    @c_symbol("circulate_heard") fn heard_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>) -> ()>;
+    @c_symbol("circulate_met") fn met_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>, Option<Obj>, bool) -> ()>;
+    @c_symbol("circulate_asked") fn asked_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>) -> bool>;
+    @c_symbol("circulate_command") fn command_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>) -> i64>;
+    @c_symbol("circulate_plain") fn plain_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> ()>;
+    @c_symbol("circulate_dark") fn dark_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> bool>;
+    @c_symbol("circulate_turns") fn turns_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> u64>;
+    @c_symbol("circulate_first") fn first_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> Obj>;
+    @c_symbol("circulate_focused") fn focused_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Obj, Option<Obj>) -> ()>;
+    @c_symbol("circulate_can_focus") fn can_focus_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> bool>;
+    @c_symbol("circulate_hit") fn hit_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, move objc.CgPoint, Option<Obj>) -> Option<Obj>>;
+    @c_symbol("circulate_cancels") fn cancels_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>) -> bool>;
+    @c_symbol("circulate_gradient") fn gradient_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> objc.ObjcClass>;
+    @c_symbol("circulate_film") fn film_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> objc.ObjcClass>;
     @objc("nextFocusedView") fn next_focus(c: Obj) -> Option<Obj>;
     @objc("previouslyFocusedView") fn last_focus(c: Obj) -> Option<Obj>;
 }

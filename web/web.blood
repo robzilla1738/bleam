@@ -1,21 +1,23 @@
-/// Bleam in a browser.
+/// Circulate in a browser.
 ///
 /// The page is one element per node of [[stage.Screen]], placed by numbers worked out here. `shim.js`
 /// is the only JavaScript: it carries out commands and passes events in, and decides nothing.
-namespace bleam.web
+namespace circulate.web
 
 extern service Page {
     /// Carries out commands: records end with U+001E, their fields are split by U+001F.
-    fn run(commands: [u8]) = "bleam_run";
+    fn run(commands: [u8]) = "circulate_run";
     /// The size of text set in a style, as eighths of a pixel: width times 2^26 plus height.
-    fn measure(text: [u8], limit: f64) -> f64 = "bleam_measure";
+    fn measure(text: [u8], limit: f64) -> f64 = "circulate_measure";
+    /// Milliseconds since 1970.
+    fn now() -> f64 = "circulate_now";
 }
 
 layer PageText: stage.Measure needs { Page } {
     fn text(text: str, t: stage.Type, limit: f32) -> (f32, f32) {
         // One line is as wide as it wants; it's cut to `limit` when shown.
         let wide = if t.lines == 1 || limit >= stage.ENDLESS { 0.0 } else { limit.to_f64() }
-        let packed = Page.measure(std.bytes.of_str("${bleam.page.type_css(t)}\u{1f}$text"), wide).to_u64()
+        let packed = Page.measure(std.bytes.of_str("${circulate.page.type_css(t)}\u{1f}$text"), wide).to_u64()
         let w = (packed >> 26).to_f32() / 8.0
         let h = (packed & 0x3ff_ffff).to_f32() / 8.0
         let most = t.size * t.leading * t.lines.to_f32()
@@ -24,11 +26,11 @@ layer PageText: stage.Measure needs { Page } {
 }
 
 struct State {
-    app: bleam.app.App
-    screen: stage.Screen<bleam.app.Msg>
+    app: circulate.app.App
+    screen: stage.Screen<circulate.app.Msg>
     /// Commands gathered since the last time they were sent.
     out: str
-    reel: Option<bleam.page.Reel>
+    reel: Option<circulate.page.Reel>
     /// What is loading or playing: its address, and a number that tells late answers apart.
     url: str
     mime: str
@@ -64,20 +66,20 @@ fn State.send(mut s: State) needs { Page } {
 /// Request numbers from here up are the reel's own.
 priv const REEL: u32 = 0x8000_0000
 
-fn State.act(mut s: State, fx: Vec<bleam.app.Effect>) {
+fn State.act(mut s: State, fx: Vec<circulate.app.Effect>) {
     for f in fx {
         match f {
             .Send { id, method, url, token, body } => s.tell("fetch", ["$id", method.clone(), url.clone(), token.clone(), body.clone()]),
             .Save { key, value } => s.tell("save", [key.clone(), value.clone()]),
             .Path { path, push } => s.tell("path", [path.clone(), if push { "1" } else { "0" }]),
-            .Load { url, mime, start, hls, music, volume, speed } => {
+            .Load { url, mime, start, hls, music, still, volume, speed } => {
                 s.generation += 1
                 s.reel = .None
                 s.url = url.clone()
                 s.mime = mime.clone()
                 s.start = start
                 s.waiting = -1
-                s.tell("load", [if hls && !s.app.env.caps.hls { "" } else { url.clone() }, "$start", "$volume", "$speed", if music { "1" } else { "0" }])
+                s.tell("load", [if hls && !s.app.env.caps.hls { "" } else { url.clone() }, "$start", "$volume", "$speed", if music { "1" } else { "0" }, if still { "1" } else { "0" }])
                 if hls && !s.app.env.caps.hls { s.tell("fetch", ["${REEL + s.generation * 2}", "GET", url.clone(), "", ""]) }
             },
             .Label { title, detail, album, art } => s.tell("label", [title.clone(), detail.clone(), album.clone(), art.clone()]),
@@ -104,7 +106,7 @@ fn State.act(mut s: State, fx: Vec<bleam.app.Effect>) {
     }
 }
 
-fn State.step(mut s: State, m: bleam.app.Msg) -> bool {
+fn State.step(mut s: State, m: circulate.app.Msg) -> bool {
     let fx = s.app.step(m)
     s.act(fx)
     s.app.dirty
@@ -120,13 +122,13 @@ fn State.playlist(mut s: State, id: u32, status: i64, body: str) -> bool {
         return s.step(.Video(if status == 0 || status == 404 { .Lost("The connection to the server was lost.") } else { .Failed("The server couldn't start this title.") }))
     }
     if id % 2 == 0 {
-        let c = bleam.page.codecs(body)
+        let c = circulate.page.codecs(body)
         s.mime = "video/mp4; codecs=\"$c\""
         s.tell("fetch", ["${id + 1}", "GET", "${s.url[0..(s.url.rfind("/") ?? 0) + 1]}video.m3u8", "", ""])
         return false
     }
-    let r = bleam.page.reel(s.url, body, s.start)
-    s.tell("open", ["${s.generation}", s.mime.clone(), "${r.starts[r.starts.len() - 1]}", "${bleam.page.EARLY}"])
+    let r = circulate.page.reel(s.url, body, s.start)
+    s.tell("open", ["${s.generation}", s.mime.clone(), "${r.starts[r.starts.len() - 1]}", "${circulate.page.EARLY}"])
     s.reel = .Some(r)
     false
 }
@@ -185,12 +187,12 @@ fn State.draw(mut s: State) needs { Page } {
                 let i = at.to_u64()
                 let n = s.screen.nodes[i]
                 let kind = match n.kind { .Box => "b", .Text => "t", .Image => "p", .Icon => "i", .Field => "f", .Video => "v" }
-                let text = if n.kind is .Icon { bleam.page.icon(n.text) } else { n.text.clone() }
+                let text = if n.kind is .Icon { circulate.page.icon(n.text) } else { n.text.clone() }
                 let hint = if n.kind is .Field { n.name.clone() } else { n.hint.clone() }
                 let extra = if n.kind is .Field { "${entry_name(n.entry)}\u{1d}${n.hint}" } else { "" }
-                s.out.push("A\u{1f}$id\u{1f}$parent\u{1f}$kind\u{1f}${bleam.page.classes(n)}\u{1f}${bleam.page.frame_css(n)}${bleam.page.look_css(n)}\u{1f}${clean(text)}\u{1f}${clean(hint)}\u{1f}${if n.on { "1" } else { "0" }}\u{1f}$extra\u{1e}")
+                s.out.push("A\u{1f}$id\u{1f}$parent\u{1f}$kind\u{1f}${circulate.page.classes(n)}\u{1f}${circulate.page.frame_css(n)}${circulate.page.look_css(n)}\u{1f}${clean(text)}\u{1f}${clean(hint)}\u{1f}${if n.on { "1" } else { "0" }}\u{1f}$extra\u{1e}")
                 if n.flow is .ScrollX | .ScrollY {
-                    s.out.push("E\u{1f}$id\u{1f}${bleam.page.num(n.content_w)}\u{1f}${bleam.page.num(n.content_h)}\u{1e}")
+                    s.out.push("E\u{1f}$id\u{1f}${circulate.page.num(n.content_w)}\u{1f}${circulate.page.num(n.content_h)}\u{1e}")
                     restore.push(id)
                 }
                 if n.focus && (n.kind is .Field || s.app.env.device is .Tv || s.app.page() is .Player) { focus = id }
@@ -198,16 +200,16 @@ fn State.draw(mut s: State) needs { Page } {
             .Frame { id, at } => {
                 let n = s.screen.nodes[at.to_u64()]
                 // Light is sized by its box, so it is drawn again with it.
-                if n.style.fill is .Glow { .. } { s.paint(id, at) } else { s.out.push("F\u{1f}$id\u{1f}${bleam.page.frame_css(n)}\u{1e}") }
+                if n.style.fill is .Glow { .. } { s.paint(id, at) } else { s.out.push("F\u{1f}$id\u{1f}${circulate.page.frame_css(n)}\u{1e}") }
             },
             .Paint { id, at } => s.paint(id, at),
             .Content { id, at } => {
                 let n = s.screen.nodes[at.to_u64()]
-                s.tell("T", ["$id", if n.kind is .Icon { bleam.page.icon(n.text) } else { n.text.clone() }, if n.kind is .Field { n.name.clone() } else { n.hint.clone() }, n.hint.clone()])
+                s.tell("T", ["$id", if n.kind is .Icon { circulate.page.icon(n.text) } else { n.text.clone() }, if n.kind is .Field { n.name.clone() } else { n.hint.clone() }, n.hint.clone()])
             },
             .Extent { id, at } => {
                 let n = s.screen.nodes[at.to_u64()]
-                s.tell("E", ["$id", bleam.page.num(n.content_w), bleam.page.num(n.content_h)])
+                s.tell("E", ["$id", circulate.page.num(n.content_w), circulate.page.num(n.content_h)])
             },
             .Order { id, at } => {
                 let ids: Vec<str> = ["$id"]
@@ -223,12 +225,12 @@ fn State.draw(mut s: State) needs { Page } {
     }
     for id in restore { if s.screen.find(id) is .Some(i) {
         let at = s.screen.offset(s.screen.nodes[i].key)
-        if at.0 != 0.0 || at.1 != 0.0 { s.tell("scroll", ["$id", bleam.page.num(at.0), bleam.page.num(at.1), "0"]) }
+        if at.0 != 0.0 || at.1 != 0.0 { s.tell("scroll", ["$id", circulate.page.num(at.0), circulate.page.num(at.1), "0"]) }
     } }
     if s.app.env.device is .Tv { focus = s.screen.landing(s.spot(), s.app.pages.len(), focus) }
     if focus != 0 { s.focus(focus) }
     if s.center != "" {
-        if s.screen.center(s.center) is .Some(to) { s.tell("scroll", ["${to.0}", "0", bleam.page.num(to.1), "1"]) }
+        if s.screen.center(s.center) is .Some(to) { s.tell("scroll", ["${to.0}", "0", circulate.page.num(to.1), "1"]) }
         s.center = ""
     }
     let title = s.app.name_of_page()
@@ -236,7 +238,7 @@ fn State.draw(mut s: State) needs { Page } {
         s.title = title.clone()
         s.tell("title", [title])
     }
-    let cursor = !(s.app.page() is .Player) || !s.app.on() || bleam.app.showing(s.app.playing[0], s.app.env.now)
+    let cursor = !(s.app.page() is .Player) || !s.app.on() || circulate.app.showing(s.app.playing[0], s.app.env.now)
     if cursor != s.cursor {
         s.cursor = cursor
         s.tell("cursor", [if cursor { "1" } else { "0" }])
@@ -246,7 +248,7 @@ fn State.draw(mut s: State) needs { Page } {
 
 /// Gives node `id` focus, and remembers it for when this page is seen again.
 fn State.focus(mut s: State, id: u32) {
-    if s.app.env.device is .Tv && s.app.sheet == .None { s.screen.lit(s.spot(), id, bleam.app.BAR) }
+    if s.app.env.device is .Tv && s.app.sheet == .None { s.screen.lit(s.spot(), id, circulate.app.BAR) }
     s.tell("focus", ["$id"])
 }
 
@@ -257,7 +259,7 @@ fn entry_name(e: stage.Entry) -> str { match e { .Text => "text", .Secret => "se
 
 fn State.paint(mut s: State, id: u32, at: u32) {
     let n = s.screen.nodes[at.to_u64()]
-    s.tell("P", ["$id", bleam.page.classes(n), "${bleam.page.frame_css(n)}${bleam.page.look_css(n)}", if n.on { "1" } else { "0" }])
+    s.tell("P", ["$id", circulate.page.classes(n), "${circulate.page.frame_css(n)}${circulate.page.look_css(n)}", if n.on { "1" } else { "0" }])
 }
 
 // The way in --------------------------------------------------------------------------------------
@@ -278,29 +280,29 @@ fn real(t: str) -> f32 { (std.num.parse_f64(t) ?? 0.0).to_f32() }
 fn whole(t: str, other: i64) -> i64 { std.num.parse_i64(t) ?? other }
 
 /// Starts the app with settings given as `name=value` lines. Answers a handle for the other calls, or 0.
-@export("bleam_start")
+@export("circulate_start")
 pub fn boot(settings: [u8]) -> u64 needs { Page } {
     let all = std.text.from_utf8_slice(settings) ?? ""
     let tv = setting(all, "tv") == "1"
-    let env = bleam.app.Env {
+    let env = circulate.app.Env {
         device: if tv { .Tv } else { .Web }, name: setting(all, "name"), width: real(setting(all, "width")), height: real(setting(all, "height")),
         top: real(setting(all, "top")), bottom: real(setting(all, "bottom")), scale: real(setting(all, "scale")), touch: setting(all, "touch") == "1",
         origin: setting(all, "origin"), path: setting(all, "path"), now: whole(setting(all, "now"), 0),
-        caps: bleam.api.Caps { containers: words(setting(all, "containers")), video: words(setting(all, "video")), audio: words(setting(all, "audio")), music: words(setting(all, "music")), hls: setting(all, "hls") == "1", max_height: 0 },
+        caps: circulate.api.Caps { containers: words(setting(all, "containers")), video: words(setting(all, "video")), audio: words(setting(all, "audio")), music: words(setting(all, "music")), hls: setting(all, "hls") == "1", max_height: 0 },
     }
-    let saved = bleam.app.Saved {
+    let saved = circulate.app.Saved {
         token: setting(all, "token"), quality: whole(setting(all, "quality"), 0), volume: whole(setting(all, "volume"), 100),
-        captions: setting(all, "captions"), caption_size: whole(setting(all, "caption_size"), 100),
+        captions: setting(all, "captions"), caption_size: whole(setting(all, "caption_size"), 100), accent: setting(all, "accent"),
     }
-    let begun = bleam.app.start(env, saved)
-    let s = State { app: begun.0.clone(), screen: stage.Screen.new<bleam.app.Msg>(), out: "", reel: .None, url: "", mime: "", start: 0, generation: 0, waiting: -1, title: "", cursor: true, center: "" }
+    let begun = circulate.app.start(env, saved)
+    let s = State { app: begun.0.clone(), screen: stage.Screen.new<circulate.app.Msg>(), out: "", reel: .None, url: "", mime: "", start: 0, generation: 0, waiting: -1, title: "", cursor: true, center: "" }
     s.act(begun.1)
     s.draw()
     match std.hot.try_box_new<State>(move s) { .Ok(h) => h, .Err(_) => 0u64 }
 }
 
 /// Draws whatever changed.
-@export("bleam_draw")
+@export("circulate_draw")
 pub fn redraw(h: u64) needs { Page } { let _ = std.hot.try_with_box_mut<State, bool>(h, { mut s => { s.draw(); true } }) }
 
 pub const TAP: u32 = 1
@@ -320,10 +322,12 @@ pub const FULL: u32 = 14
 pub const PULLED: u32 = 15
 
 /// Something happened in the page. Answers whether it needs drawing again.
-@export("bleam_event")
+@export("circulate_event")
 pub fn event(h: u64, kind: u32, id: u32, x: f64, y: f64, text: [u8]) -> bool needs { Page } {
     let words = std.text.from_utf8_slice(text) ?? ""
+    let now = Page.now().to_i64()
     std.hot.try_with_box_mut<State, bool>(h, { mut s => {
+        s.app.env.now = now
         let again = s.happened(kind, id, x, y, words)
         s.send()
         again
@@ -351,7 +355,7 @@ fn State.happened(mut s: State, kind: u32, id: u32, x: f64, y: f64, text: str) -
             return s.step(.Video(.At { position: x.to_i64(), buffered: y.to_i64() }))
         },
         STATE => {
-            return s.step(.Video(match text { "playing" => .Playing, "paused" => .Paused, "waiting" => .Waiting, "ended" => .Ended, "rolled" => .Rolled, "lost" => .Lost("The connection to the server was lost."), _ => .Failed(text.clone()) }))
+            return s.step(.Video(match text { "playing" => .Playing, "paused" => .Paused, "waiting" => .Waiting, "ended" => .Ended, "rolled" => .Rolled, "ready" => .Ready, "lost" => .Lost("The connection to the server was lost."), _ => .Failed(text.clone()) }))
         },
         FULL => return s.step(.Video(.Full(x > 0.0))),
         PULLED => return s.pulled(id, x.to_i64(), y > 0.0),

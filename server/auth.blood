@@ -1,5 +1,5 @@
 /// Accounts, passwords and sessions.
-namespace bleam.server.auth
+namespace circulate.server.auth
 
 /// A request the server won't do, with what to tell the person.
 @derive(Eq, Show)
@@ -84,7 +84,7 @@ pub fn create_user(name: str, password: str, owner: bool) -> Person
     let hashed = hash_password(password)?
     let hue = (random(2)?[0].to_i64() * 360) / 256
     let key = name_key(clean)
-    let at = bleam.server.schema.now()
+    let at = circulate.server.schema.now()
     sql"INSERT INTO users(name, name_key, password, owner, hue, can_download, created_at)
         VALUES($clean, $key, $hashed, $owner, $hue, $owner, $at)
         RETURNING id, name, owner, hue, can_download, max_age, unrated".returning_one<Person>() catch {
@@ -121,7 +121,7 @@ pub fn person(id: i64) -> Person needs { sql.Db } fails { sql.Error } {
 pub fn open_session(user: i64, device: str) -> str needs { sql.Db, std.sys.Clock, std.sys.Random } fails { Refused, sql.Error } {
     let secret = token()?
     let hash = digest(secret)
-    let at = bleam.server.schema.now()
+    let at = circulate.server.schema.now()
     let label = if device.trim() == "" { "Unknown device" } else { device.trim() }
     let short = label[0..label.floor_char_boundary(if label.len() < 80 { label.len() } else { 80 })].clone()
     let _ = sql"INSERT INTO sessions(token_hash, user, device, created_at, seen_at) VALUES($hash, $user, $short, $at, $at)".exec()?
@@ -143,7 +143,7 @@ pub fn caller(secret: str) -> Caller needs { sql.Db, std.sys.Clock } fails { Ref
     let row = sql"SELECT s.id AS session, s.seen_at, s.device, s.user AS id
         FROM sessions s WHERE s.token_hash = $hash".query_opt<Seen>()?
     let .Some(r) = row else { fail no(401, "Sign in to continue.") }
-    let at = bleam.server.schema.now()
+    let at = circulate.server.schema.now()
     // Once a minute is precise enough, and keeps reads from becoming writes.
     if at - r.seen_at > 60_000 {
         let _ = sql"UPDATE sessions SET seen_at = $at WHERE id = ${r.session}".exec()?

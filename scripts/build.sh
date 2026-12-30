@@ -10,12 +10,12 @@ dev=""; what="all"
 for a in "$@"; do case "$a" in --dev) dev="--dev" ;; web|server) what="$a" ;; *) echo "usage: scripts/build.sh [web|server] [--dev]" >&2; exit 2 ;; esac; done
 mkdir -p build/web
 web() {
-    (cd web && blood build bleam.web $dev --target wasm32-unknown-unknown --emit cdylib -o ../build/web/bleam.wasm)
+    (cd web && blood build circulate.web $dev --target wasm32-unknown-unknown --emit cdylib -o ../build/web/circulate.wasm)
     cp web/static/* build/web/
     # The server hands these to browsers that take gzip.
-    for f in bleam.wasm shim.js site.css index.html icon.svg; do gzip -9 -n -c "build/web/$f" > "build/web/$f.gz"; done
+    for f in circulate.wasm shim.js site.css index.html icon.svg; do gzip -9 -n -c "build/web/$f" > "build/web/$f.gz"; done
 }
-server() { (cd server && blood build bleam.server.main $dev -o ../build/bleam); }
+server() { (cd server && blood build circulate.server.main $dev -o ../build/circulate); }
 case "$what" in
     web) web ;;
     server) server ;;

@@ -1,16 +1,16 @@
 /// Playing films with AVPlayer, and music with the player that takes a queue: it goes from one song into
 /// the next by itself.
 ///
-/// On an iPhone or iPad the picture is one view among Bleam's own, under the controls the shared app
-/// draws. On an Apple TV it is the system's player, which knows the remote, with Bleam's choices added
-/// to its bar and Bleam's captions laid over it.
-namespace bleam.apple
+/// On an iPhone or iPad the picture is one view among Circulate's own, under the controls the shared app
+/// draws. On an Apple TV it is the system's player, which knows the remote, with Circulate's choices added
+/// to its bar and Circulate's captions laid over it.
+namespace circulate.apple
 
 fn ms(t: CmTime) -> i64 { if (t.flags & 1) == 0 || t.timescale == 0 { 0 } else { t.value * 1_000 / t.timescale.to_i64() } }
 fn moment(at: i64) -> CmTime { CmTime { value: at, timescale: 1_000, flags: 1, epoch: 0 } }
 
 fn State.load(mut s: State, address: str, start: i64, music: bool, volume: i64, speed: i64) needs { Ui, objc.Runtime, objc.ClassRuntime, std.Unsafe } {
-    // The captions are Bleam's own, so this asks for the picture without the player's list of them.
+    // The captions are Circulate's own, so this asks for the picture without the player's list of them.
     let .Some(u) = url(address.replace("/index.m3u8", "/video.m3u8")) else { return }
     if s.player is .Some(old) { if s.tuned != music {
         s.unload()
@@ -55,12 +55,13 @@ fn State.load(mut s: State, address: str, start: i64, music: bool, volume: i64, 
         let c = Ui.retain(make(Ui.theatre_cls()))
         Ui.set_player(c, .Some(p))
         Ui.set_languages(c, array([]))
-        // Bleam offers the speeds, so that they last into the next episode.
+        // Circulate offers the speeds, so that they last into the next episode.
         if Ui.responds(c, sel(c"setSpeeds:")) { Ui.set_speeds(c, array([])) }
         if Ui.delegate(Ui.app(Ui.app_cls())) is .Some(h) { Ui.set_delegate(c, .Some(h)) }
         s.theatre = .Some(c)
         s.menus = ""
         s.words = ""
+        s.notice = ""
         Ui.present(s.root, c, true, .None)
     }
 }
@@ -217,7 +218,8 @@ fn State.watch(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.B
             if s.start > 0 { Ui.seek(p, moment(s.start), moment(0), moment(0)) }
             s.start = -1
             s.quiet = s.ticks + 2
-            Ui.play(p)
+            // One that waits for others is ready, and starts when the app says so.
+            if s.still { s.send(.Video(.Ready)) } else { Ui.play(p) }
         },
         _ => return,
     }
@@ -273,6 +275,12 @@ priv const SKIP: i64 = 4
 priv const NEXT: i64 = 5
 priv const SIZE: i64 = 6
 priv const SPEED: i64 = 7
+priv const GATHER: i64 = 8
+priv const PART: i64 = 9
+
+/// The tags of what lies over the system's player.
+priv const WORDS: i64 = 1
+priv const NOTICE: i64 = 2
 
 /// Keeps the system's player showing the app's choices, offers and captions.
 fn State.sync_theatre(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
@@ -284,16 +292,22 @@ fn State.sync_theatre(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime,
         s.close_theatre()
         return
     }
-    let words = if p.captions >= 0 { bleam.app.caption(p) } else { "" }
+    let words = if p.captions >= 0 { circulate.app.caption(p) } else { "" }
     let percent = s.app.saved.caption_size
     if words != s.words || percent != s.letters {
         s.words = words.clone()
         s.letters = percent
         if Ui.overlay(c) is .Some(v) { s.caption(v, words, percent) }
     }
-    let skip = bleam.app.skippable(p)
-    let next = bleam.app.next_due(p)
-    let menus = "${p.info.session}/${p.speed}/$percent/${p.captions}/${p.info.audio}/${p.info.quality}/${match skip { .Some(x) => x.0.clone(), .None => "" }}/$next"
+    let notice = circulate.app.notice(s.app)
+    if notice != s.notice {
+        s.notice = notice.clone()
+        if Ui.overlay(c) is .Some(v) { s.post(v, notice) }
+    }
+    let skip = circulate.app.skippable(p)
+    let next = circulate.app.next_due(p)
+    let company = if s.app.together.len() > 0 { circulate.app.company(s.app.together[0].room) } else { "" }
+    let menus = "$company/${p.info.session}/${p.speed}/$percent/${p.captions}/${p.info.audio}/${p.info.quality}/${match skip { .Some(x) => x.0.clone(), .None => "" }}/$next"
     if menus == s.menus { return }
     s.menus = menus
     let all: Vec<Obj> = []
@@ -301,7 +315,7 @@ fn State.sync_theatre(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime,
         let some: Vec<Obj> = [choice("Off", p.captions < 0, CAPTIONS, -1)]
         for t in p.info.subtitles { some.push(choice(t.label, t.index == p.captions, CAPTIONS, t.index)) }
         let sizes: Vec<Obj> = []
-        for x in bleam.app.caption_sizes() { sizes.push(choice(x.1, x.0 == percent, SIZE, x.0)) }
+        for x in circulate.app.caption_sizes() { sizes.push(choice(x.1, x.0 == percent, SIZE, x.0)) }
         some.push(menu("Size", "textformat.size", sizes))
         all.push(menu("Captions", "captions.bubble", some))
     }
@@ -311,11 +325,14 @@ fn State.sync_theatre(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime,
         all.push(menu("Sound", "waveform", some))
     }
     let paces: Vec<Obj> = []
-    for n in bleam.app.speeds() { paces.push(choice(bleam.app.speed_name(n), n == p.speed, SPEED, n)) }
+    for n in circulate.app.speeds() { paces.push(choice(circulate.app.speed_name(n), n == p.speed, SPEED, n)) }
     all.push(menu("Speed", "gauge.with.needle", paces))
     let some: Vec<Obj> = []
-    for q in p.info.qualities { some.push(choice(bleam.app.quality_name(q), q == p.info.quality, QUALITY, q)) }
+    for q in p.info.qualities { some.push(choice(circulate.app.quality_name(q), q == p.info.quality, QUALITY, q)) }
     all.push(menu("Quality", "slider.horizontal.3", some))
+    all.push(menu("Watch together", "person.2", if company == "" { [choice("Open a room", false, GATHER, 0)] } else {
+        [choice(if company == "You" { "Nobody else here yet" } else { "With $company" }, true, GATHER, 1), choice("Leave the room", false, PART, 0)]
+    }))
     Ui.set_menus(c, array(all))
     let offers: Vec<Obj> = []
     if skip is .Some(x) { offers.push(choice(x.0, false, SKIP, x.1)) } else if next { offers.push(choice("Play what comes next", false, NEXT, 0)) }
@@ -325,27 +342,48 @@ fn State.sync_theatre(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime,
 fn menu(title: str, icon: str, items: Vec<Obj>) -> Obj needs { Ui } { Ui.menu(Ui.menu_cls(), ns(title), Ui.symbol(Ui.image_cls(), ns(icon)), .None, 0, array(items)) }
 
 fn choice(title: str, on: bool, what: i64, n: i64) -> Obj needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
-    let b = Ui.on_choice({ _ => with(match what { CAPTIONS => .Captions(n), AUDIO => .Audio(n), QUALITY => .Quality(n), SKIP => .Seek(n), SIZE => .CaptionSize(n), SPEED => .Speed(n), _ => .Next }) })
+    let b = Ui.on_choice({ _ => with(match what { CAPTIONS => .Captions(n), AUDIO => .Audio(n), QUALITY => .Quality(n), SKIP => .Seek(n), SIZE => .CaptionSize(n), SPEED => .Speed(n), GATHER => .Gather, PART => .Part, _ => .Next }) })
     let a = Ui.action(Ui.action_cls(), ns(title), .None, .None, b)
     objc.block_release(move b)
     Ui.set_state(a, if on { 1 } else { 0 })
     a
 }
 
-/// Bleam's captions, set the same way as everywhere else.
+/// A few words at the top of the film: who joined, or whom it waits for.
+fn State.post(mut s: State, over: Obj, words: str) needs { Ui } {
+    let all = Ui.subviews(over)
+    for i in 0..Ui.count(all) { let v = Ui.item_at(all, i); if Ui.tag(v) == NOTICE { Ui.remove(v) } }
+    if words == "" { return }
+    let t = stage.Type { size: 26.0, weight: 700, face: .Mono, leading: 1.4, color: stage.hex(0x0a0a0a), lines: 1 }
+    let size = s.shelf.size(words, t, 1_200.0)
+    let w = size.0.to_f64() + 48.0
+    let h = size.1.to_f64() + 28.0
+    let ground = make(Ui.view_cls())
+    Ui.set_tag(ground, NOTICE)
+    Ui.set_frame(ground, objc.CgRect.new(((Ui.bounds(over).size.width - w) / 2.0).round(), 70.0, w, h))
+    Ui.set_ground(ground, .Some(color(stage.hex(0xf2f2f2))))
+    Ui.set_mask(Ui.layer(ground), ragged(w.to_f32(), h.to_f32()))
+    let label = make(Ui.label_cls())
+    Ui.set_frame(label, objc.CgRect.new(24.0, 14.0, w - 48.0 + 1.0, h - 28.0))
+    Ui.set_styled(label, styled(words, t, s.shelf.font(t), true))
+    Ui.add(ground, label)
+    Ui.add(over, ground)
+}
+
+/// Circulate's captions, set the same way as everywhere else.
 fn State.caption(mut s: State, over: Obj, words: str, percent: i64) needs { Ui } {
     let all = Ui.subviews(over)
-    for i in 0..Ui.count(all) { Ui.remove(Ui.item_at(all, i)) }
+    for i in 0..Ui.count(all) { let v = Ui.item_at(all, i); if Ui.tag(v) == WORDS { Ui.remove(v) } }
     if words == "" { return }
-    let t = stage.Type { size: 42.0 * percent.to_f32() / 100.0, weight: 550, leading: 1.34, align: .Center, color: stage.hex(0xf5f7f8) }
+    let t = stage.Type { size: 42.0 * percent.to_f32() / 100.0, weight: 550, leading: 1.34, align: .Center, color: stage.hex(0xf2f2f2) }
     let size = s.shelf.size(words, t, 1_440.0)
     let w = size.0.to_f64() + 44.0
     let h = size.1.to_f64() + 18.0
     let b = Ui.bounds(over)
     let ground = make(Ui.view_cls())
+    Ui.set_tag(ground, WORDS)
     Ui.set_frame(ground, objc.CgRect.new(((b.size.width - w) / 2.0).round(), (b.size.height * 0.93 - h).round(), w, h))
-    Ui.set_ground(ground, .Some(color(stage.hex(0x07080a).fade(0.66))))
-    Ui.set_radius(Ui.layer(ground), 10.0)
+    Ui.set_ground(ground, .Some(color(stage.hex(0x0a0a0a).fade(0.66))))
     let label = make(Ui.label_cls())
     Ui.set_frame(label, objc.CgRect.new(22.0, 9.0, size.0.to_f64(), size.1.to_f64()))
     Ui.set_lines(label, 0)

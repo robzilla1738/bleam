@@ -1,80 +1,108 @@
 /// The pieces every page is made of.
-namespace bleam.app
+namespace circulate.app
 
-/// Bleam's black.
-pub const DARK: stage.Color = stage.Color { argb: 0xff08_090b }
+/// Circulate's black.
+pub const DARK: stage.Color = stage.Color { argb: 0xff0a_0a0a }
 
-/// The mark: a beam leaving a projector, next to the name.
+/// The mark next to the name.
 pub fn wordmark(mut v: stage.Ui<Msg>, l: Look, size: f32) {
-    v.row(stage.Style { gap: size * 0.34, align: .Center, ghost: true }) { mut v =>
-        v.icon("bleam", size * 1.12, l.tint)
-        v.text("bleam", stage.Type { size, weight: 800, stretch: 125, leading: 1.0, track: -30.0, color: l.ink })
+    v.row(stage.Style { gap: size * 0.22, align: .Center, ghost: true }) { mut v =>
+        v.icon("circulate", size * 0.92, l.tint)
+        v.text("Circulate", stage.Type { size, weight: 900, stretch: 62, leading: 1.0, track: 4.0, color: l.tint, caps: true })
+    }
+}
+
+/// The torn block behind something stamped. It fills what it is in.
+fn ground(mut v: stage.Ui<Msg>, color: stage.Color) { v.stack(stage.Style { pin: stage.cover(), fill: .Flat(color), torn: true, ghost: true, ease: 160 }) { _ => } }
+
+/// One or two words on a stamp.
+pub fn stamped(mut v: stage.Ui<Msg>, l: Look, words: str) {
+    v.row(stage.Style { pad: stage.sides(7.0 * l.k, 3.0 * l.k), align: .Center, ghost: true }) { mut v =>
+        ground(mut v, l.tint)
+        v.text(words, l.stamp(12.5, l.on_tint()))
     }
 }
 
 @derive(Eq, Show, Copy)
 pub enum Tone { Bright, Quiet, Plain, Danger }
 
-/// A button with an icon, a label, or both.
+/// A button with an icon, a label, or both. The one that matters most on a page is stamped.
 pub fn button(mut v: stage.Ui<Msg>, l: Look, tone: Tone, icon: str, label: str, send: Msg, focus: bool = false) {
-    let fill: stage.Fill = match tone { .Bright => .Flat(l.tint), .Quiet => .Flat(l.ink.fade(0.13)), .Danger => .Flat(stage.hex(0xff8a75)), .Plain => .None }
-    let ink = match tone { .Bright => l.on_tint(), .Danger => stage.hex(0x2a0a05), _ => l.ink }
+    let stamped = tone is .Bright | .Danger
+    let ink = if stamped { l.on_tint() } else { l.ink }
     v.tap(stage.Tap { send: send.clone(), label: label.clone(), focus }, stage.Style {
-        h: .Px(44.0 * l.k), pad: stage.sides((if tone is .Plain { 10.0f32 } else { 20.0f32 }) * l.k, 0.0), gap: 9.0 * l.k, align: .Center, justify: .Center,
-        radius: 22.0 * l.k, fill, hover: if tone is .Plain { .Fill(l.ink.fade(0.10)) } else { .Glow }, ease: 160,
+        h: .Px(44.0 * l.k), pad: stage.sides((if tone is .Plain { 10.0f32 } else { 18.0f32 }) * l.k, 0.0), gap: 10.0 * l.k, align: .Center, justify: .Center,
+        fill: if tone is .Quiet { .Flat(l.ink.fade(0.10)) } else { .None }, hover: if stamped { .Glow } else { .Fill(l.ink.fade(0.18)) }, ease: 160,
     }) { mut v =>
-        if icon != "" { v.icon(icon, 18.0 * l.k, ink) }
-        if label != "" { v.text(label, stage.Type { size: 15.0 * l.k, weight: 650, leading: 1.2, color: ink, lines: 1 }) }
+        if stamped { ground(mut v, if tone is .Bright { l.tint } else { stage.hex(RED) }) }
+        if icon != "" { v.icon(icon, 17.0 * l.k, ink) }
+        if label != "" { v.text(label, if stamped { l.stamp(14.5, ink) } else { l.word(ink) }) }
     }
 }
 
-/// A round button with only an icon.
-pub fn round(mut v: stage.Ui<Msg>, l: Look, icon: str, label: str, send: Msg, on: bool = false) {
+/// A square button with only an icon.
+pub fn square(mut v: stage.Ui<Msg>, l: Look, icon: str, label: str, send: Msg, on: bool = false) {
     let size = 44.0 * l.k
     v.tap(stage.Tap { send: send.clone(), label: label.clone(), on }, stage.Style {
-        w: .Px(size), h: .Px(size), radius: size / 2.0, align: .Center, justify: .Center, fill: .Flat(if on { l.tint } else { l.ink.fade(0.13) }), hover: .Glow, ease: 160,
-    }) { mut v => v.icon(icon, 19.0 * l.k, if on { l.on_tint() } else { l.ink }) }
+        w: .Px(size), h: .Px(size), align: .Center, justify: .Center, fill: .Flat(l.ink.fade(0.10)), hover: .Fill(l.ink.fade(0.18)), ease: 160,
+    }) { mut v => v.icon(icon, 19.0 * l.k, if on { l.tint } else { l.ink }) }
 }
 
-/// One of several choices.
-pub fn choice(mut v: stage.Ui<Msg>, l: Look, label: str, on: bool, send: Msg) {
-    v.tap(stage.Tap { send: send.clone(), label: label.clone(), on }, stage.Style {
-        h: .Px(36.0 * l.k), pad: stage.sides(15.0 * l.k, 0.0), align: .Center, radius: 18.0 * l.k,
-        fill: .Flat(if on { l.ink } else { l.ink.fade(0.09) }), hover: if on { .None } else { .Fill(l.ink.fade(0.18)) }, ease: 160,
-    }) { mut v => v.text(label, stage.Type { size: 14.0 * l.k, weight: 600, leading: 1.2, color: if on { l.paper } else { l.ink }, lines: 1 }) }
+/// The line under a tab or a choice: a hair, or a stroke of ink under the one that is on.
+fn underline(mut v: stage.Ui<Msg>, l: Look, on: bool, foot: f32) {
+    v.stack(stage.Style {
+        pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), bottom: .Some(if on { foot - 1.0 * l.k } else { foot }) }), h: .Px(if on { 3.0 * l.k } else { 1.0 }),
+        fill: .Flat(if on { l.tint } else { l.ink.fade(0.24) }), torn: on, ghost: true,
+    }) { _ => }
 }
+
+/// One of several choices, side by side. They stand [[Look.apart]].
+pub fn choice(mut v: stage.Ui<Msg>, l: Look, label: str, on: bool, send: Msg) {
+    v.tap(stage.Tap { send: send.clone(), label: label.clone(), on }, stage.Style { h: .Px(36.0 * l.k), align: .Center, hover: .Glow }) { mut v =>
+        v.text(label, l.word(if on { l.ink } else { l.ink.fade(0.66) }))
+        underline(mut v, l, on, 2.0 * l.k)
+    }
+}
+
+/// The room between choices.
+pub fn Look.apart(l: Look) -> f32 { 20.0 * l.k }
 
 /// A fact in a small outline: `4K`, `PG-13`.
 pub fn fact(mut v: stage.Ui<Msg>, l: Look, text: str) {
-    v.row(stage.Style { pad: stage.sides(7.0 * l.k, 2.0 * l.k), radius: 5.0 * l.k, border: 1.0, line: l.ink.fade(0.34), align: .Center }) { mut v =>
-        v.text(text, stage.Type { size: 12.0 * l.k, weight: 600, leading: 1.3, color: l.ink.fade(0.86), lines: 1 })
-    }
+    v.row(stage.Style { pad: stage.sides(6.0 * l.k, 2.0 * l.k), border: 1.0, line: l.ink.fade(0.34), align: .Center }) { mut v => v.text(text, l.stamp(11.5, l.ink.fade(0.86))) }
 }
 
 /// How far through something is.
-pub fn bar(mut v: stage.Ui<Msg>, l: Look, part: f32, color: stage.Color) {
-    v.stack(stage.Style { h: .Px(3.0 * l.k), radius: 2.0 * l.k, fill: .Flat(l.ink.fade(0.26)), clip: true, align: .Start }) { mut v =>
-        v.stack(stage.Style { w: .Part(part.clamp(0.02, 1.0)), h: .Full, fill: .Flat(color), radius: 2.0 * l.k }) { _ => }
+pub fn bar(mut v: stage.Ui<Msg>, l: Look, part: f32, color: stage.Color, tall: f32 = 5.0) {
+    v.stack(stage.Style { h: .Px(tall * l.k), fill: .Flat(DARK.fade(0.62)), clip: true }) { mut v =>
+        v.stack(stage.Style { pin: stage.cover(), fill: hatch(l) }) { _ => }
+        v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), top: .Some(0.0) }), w: .Part(part.clamp(0.02, 1.0)), h: .Full, fill: .Flat(color) }) { _ => }
     }
 }
+
+/// What is still empty in a bar.
+fn hatch(l: Look) -> stage.Fill { .Hatch { color: l.ink.fade(0.34), step: 4.5 * l.k } }
 
 /// A labelled box to type in.
 pub fn field(mut v: stage.Ui<Msg>, l: Look, label: str, move input: stage.Input<Msg>) {
     v.col(stage.Style { gap: 7.0 * l.k }) { mut v =>
-        if label != "" { v.text(label, stage.Type { size: 13.0 * l.k, weight: 600, leading: 1.3, color: l.soft }) }
+        if label != "" { v.text(label, l.label()) }
         let tall: f32 = if input.entry is .Long { 128.0 } else { 48.0 }
-        v.field(input.clone(), stage.Type { size: 16.0 * l.k, weight: 450, leading: 1.3, color: l.ink }, stage.Style {
-            h: .Px(tall * l.k), pad: stage.sides(15.0 * l.k, 0.0), radius: 12.0 * l.k, fill: .Flat(l.ink.fade(0.08)), border: 1.0, line: l.ink.fade(0.14), ease: 120,
+        v.field(input.clone(), l.typed(), stage.Style {
+            h: .Px(tall * l.k), pad: stage.sides(14.0 * l.k, 0.0), radius: CORNER, fill: .Flat(l.ink.fade(0.06)), border: 1.0, line: l.ink.fade(0.18), ease: 120,
         })
     }
 }
+
+/// What someone types. A phone zooms in on anything smaller than this.
+pub fn Look.typed(l: Look) -> stage.Type { stage.Type { size: 16.0, ..l.strong() } }
 
 /// What went wrong with a form, where the person is looking.
 pub fn trouble(mut v: stage.Ui<Msg>, l: Look, text: str) {
     if text == "" { return }
     v.row(stage.Style { gap: 9.0 * l.k, align: .Start, enter: .Fade }) { mut v =>
-        v.icon("warning", 17.0 * l.k, stage.hex(0xffa08c))
-        v.text(text, tinted(l.small(), stage.hex(0xffc4b8)), stage.Style { grow: 1.0 })
+        v.icon("warning", 17.0 * l.k, ALARM)
+        v.text(text, tinted(l.small(), ALARM), stage.Style { grow: 1.0 })
     }
 }
 
@@ -101,16 +129,21 @@ pub fn pending(mut v: stage.Ui<Msg>, l: Look) {
 
 // Tiles -------------------------------------------------------------------------------------------
 
-/// The colours a card brings, or Bleam's own.
-pub fn of(l: Look, c: bleam.api.Card) -> Look {
+/// The colours a card's own artwork is made with here.
+pub fn art(l: Look, c: circulate.api.Card) -> Look { if c.tint == 0 { l } else { Look { tint: stage.hex(c.tint), glow: stage.hex(c.glow), ..l } } }
+
+/// The look of what is about a card.
+pub fn of(l: Look, c: circulate.api.Card) -> Look {
     if c.tint == 0 { return l }
-    Look { tint: stage.hex(c.tint), glow: stage.hex(c.glow), ..l }
+    Look { tint: if l.follows { stage.hex(c.tint) } else { l.tint }, glow: stage.hex(c.glow), ..l }
 }
 
 /// A title's poster. One without a poster gets one made here: its picture, with the title set large.
-pub fn poster(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Card, width: f32) {
+pub fn poster(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, width: f32) {
     let o = of(l, c)
-    v.stack(stage.Style { w: .Px(width), ratio: 0.6667, radius: 9.0 * l.k, clip: true, fill: .Fade { angle: 200.0, from: o.glow, to: stage.mix(o.glow, DARK, 0.75) }, shadow: .Soft, ease: 220 }) { mut v =>
+    v.stack(stage.Style {
+        w: .Px(width), ratio: 0.6667, radius: CORNER, clip: true, fill: .Fade { angle: 200.0, from: o.glow, to: stage.mix(o.glow, DARK, 0.75) }, shadow: .Soft, ease: 220,
+    }) { mut v =>
         if c.poster != "" {
             v.image(a.picture(c.poster, width), stage.Style { pin: stage.cover() }, c.title)
         } else {
@@ -118,36 +151,38 @@ pub fn poster(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Card, width: f
             // Titles sit where the picture is quiet: at the foot of most posters, at the head of some.
             let head = c.id % 3 == 1 && !c.watched && c.unwatched == 0
             let dark = stage.mix(o.glow, DARK, 0.62)
-            v.stack(stage.Style { pin: stage.cover(), fill: .Blend { angle: if head { 0.0 } else { 180.0 }, from: dark.fade(0.0), mid: dark.fade(0.16), at: 0.42, to: dark.fade(0.94) } }) { _ => }
-            let pad = width * 0.09
-            v.col(stage.Style { pin: stage.cover(), pad: stage.all(pad), justify: if head { .Start } else { .End }, gap: width * 0.03 }) { mut v =>
-                let size = letters(c.title, width - pad * 2.0, width * 0.175)
-                for w in lines_of(c.title) { v.text(w, stage.Type { size, weight: 850, stretch: 125, leading: 0.98, track: -16.0, color: stage.mix(l.ink, o.tint, 0.42), lines: 1 }) }
-            }
+            let shade: stage.Fill = .Blend { angle: if head { 0.0 } else { 180.0 }, from: dark.fade(0.0), mid: dark.fade(0.16), at: 0.42, to: dark.fade(0.94) }
+            v.stack(stage.Style { pin: stage.cover(), fill: shade }) { _ => }
+            let pad = width * 0.08
+            v.col(stage.Style { pin: stage.cover(), pad: stage.all(pad), justify: if head { .Start } else { .End } }) { mut v => lettering(mut v, c.title, c.tint, width - pad * 2.0, width * 0.30) }
         }
         badge(mut v, o, c)
     }
 }
 
-/// The size at which a title's longest line fills `width`.
-pub fn letters(title: str, width: f32, most: f32) -> f32 {
+/// A title set large, one line under the other, in the light of its own picture.
+pub fn lettering(mut v: stage.Ui<Msg>, title: str, tint: u32, width: f32, most: f32) {
+    let light = if tint == 0 { stage.hex(0xf2f2f2) } else { stage.mix(stage.hex(0xf7f7f7), stage.hex(tint), 0.34) }
     let longest: f32 = 1.0
     for w in lines_of(title) { longest = longest.max(ems(w)) }
-    (width / (longest * 1.03)).min(most)
+    let size = (width / (longest * 1.03)).min(most)
+    for w in lines_of(title) { v.text(w, stage.Type { size, weight: 850, stretch: 62, leading: 0.93, color: light, lines: 1, caps: true }) }
 }
 
-/// About how wide a line is in the poster lettering, in parts of its size.
+/// About how wide a line is in those letters, in parts of their size.
 fn ems(line: str) -> f32 {
     let n: f32 = 0.0
-    for b in std.bytes.of_str(line) {
+    for b in std.bytes.of_str(std.text.upper(line)) {
         n += match b {
-            32 | 39 | 105 | 106 | 108 => 0.31, 33 | 44 | 46 | 58 | 73 => 0.36, 45 | 102 | 114 | 116 => 0.5, 49 | 55 | 115 | 118 | 121 | 122 => 0.7,
-            119 => 1.1, 109 | 77 => 1.16, 87 => 1.2, 38 | 71 | 72 | 78 | 79 | 81 => 1.0,
-            _ => if b >= 0x80 { 0.45 } else if b >= 65 && b <= 90 { 0.92 } else { 0.78 },
+            32 => 0.12, 39 | 44 | 46 | 58 => 0.22, 33 | 45 | 73 => 0.26, 49 | 55 | 70 => 0.40, 76 => 0.42, 77 => 0.70, 87 => 0.73, 38 | 71 | 79 | 81 => 0.56,
+            _ => if b >= 0x80 { 0.27 } else if b >= 48 && b <= 57 { 0.44 } else { 0.51 },
         }
     }
     n
 }
+
+/// The longest line two words may share.
+priv const WIDEST: f32 = 3.6
 
 /// A title broken for a poster: a word on each line, with a short word joining the next when both fit.
 pub fn lines_of(title: str) -> Vec<str> {
@@ -155,7 +190,7 @@ pub fn lines_of(title: str) -> Vec<str> {
     let held = ""
     for w in title.split(" ") {
         if w == "" { continue }
-        if held != "" && ems(held) + ems(w) > 6.6 {
+        if held != "" && ems(held) + ems(w) > WIDEST {
             out.push(held.clone())
             held = ""
         }
@@ -165,72 +200,77 @@ pub fn lines_of(title: str) -> Vec<str> {
             held = ""
         }
     }
-    if held != "" { if out.len() > 0 && ems(out[out.len() - 1]) + ems(held) < 6.6 { out[out.len() - 1] = "${out[out.len() - 1]} $held" } else { out.push(held) } }
+    if held != "" { if out.len() > 0 && ems(out[out.len() - 1]) + ems(held) < WIDEST { out[out.len() - 1] = "${out[out.len() - 1]} $held" } else { out.push(held) } }
     if out.len() > 5 { out = [title.clone()] }
     out
 }
 
 /// Watched, or how many episodes are left.
-priv fn badge(mut v: stage.Ui<Msg>, l: Look, c: bleam.api.Card) {
+priv fn badge(mut v: stage.Ui<Msg>, l: Look, c: circulate.api.Card) {
     let pin: Option<stage.Pin> = .Some(stage.Pin { top: .Some(7.0 * l.k), right: .Some(7.0 * l.k) })
     let size = 22.0 * l.k
     if c.watched {
-        v.row(stage.Style { pin, w: .Px(size), h: .Px(size), radius: size / 2.0, fill: .Flat(DARK.fade(0.66)), align: .Center, justify: .Center }) { mut v => v.icon("check", 13.0 * l.k, l.tint) }
+        v.row(stage.Style { pin, w: .Px(size), h: .Px(size), fill: .Flat(DARK.fade(0.72)), align: .Center, justify: .Center }) { mut v => v.icon("check", 13.0 * l.k, l.tint) }
     } else if c.unwatched > 0 {
-        v.row(stage.Style { pin, min_w: size, h: .Px(size), pad: stage.sides(7.0 * l.k, 0.0), radius: size / 2.0, fill: .Flat(l.tint), align: .Center, justify: .Center }) { mut v =>
-            v.text("${c.unwatched}", stage.Type { size: 12.0 * l.k, weight: 700, leading: 1.2, color: l.on_tint(), tabular: true })
+        v.row(stage.Style { pin, min_w: size, h: .Px(size), pad: stage.sides(7.0 * l.k, 0.0), align: .Center, justify: .Center }) { mut v =>
+            ground(mut v, l.tint)
+            v.text("${c.unwatched}", l.stamp(12.5, l.on_tint()))
         }
     }
 }
 
+/// What a tile is called.
+pub fn Look.name(l: Look) -> stage.Type { stage.Type { size: 13.0 * l.k, ..l.strong() } }
+
 /// A poster that opens its title, with its name below.
-pub fn poster_tile(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Card, width: f32, focus: bool = false) {
+pub fn poster_tile(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, width: f32, focus: bool = false) {
     v.keyed("t${c.id}")
     v.tap_col(stage.Tap { send: .Go(.Title(c.id)), label: c.title.clone(), focus }, stage.Style { w: .Px(width), gap: (if l.form is .Tv { 15.0f32 } else { 10.0f32 }) * l.k, hover: .Lift }) { mut v =>
         poster(mut v, a, l, c, width)
         v.col(stage.Style { gap: 1.0 }) { mut v =>
-            v.text(c.title, one_line(stage.Type { size: 14.0 * l.k, weight: 600, leading: 1.35, color: l.ink }))
+            v.text(c.title, one_line(l.name()))
             v.text(if c.kind == "show" && c.unwatched > 0 { "${c.unwatched} left" } else if c.year > 0 { "${c.year}" } else { " " }, one_line(tinted(l.small(), l.faint)))
         }
     }
 }
 
 /// A 16:9 picture that opens or plays its title, for things in progress and episodes.
-priv fn wide_tile(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Card, width: f32, plays: bool, focus: bool = false) {
+priv fn wide_tile(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, width: f32, plays: bool, focus: bool = false) {
     let o = of(l, c)
     v.keyed("t${c.id}")
     v.tap_col(stage.Tap { send: if plays { .Play(c.id) } else { .Go(.Title(c.id)) }, label: if plays { "Play ${c.title}" } else { c.title.clone() }, focus }, stage.Style { w: .Px(width), gap: (if l.form is .Tv { 15.0f32 } else { 10.0f32 }) * l.k, hover: .Lift }) { mut v =>
         frame(mut v, a, o, c, width, plays)
         v.col(stage.Style { gap: 1.0 }) { mut v =>
-            v.text(if c.show_title != "" { c.show_title } else { c.title }, one_line(stage.Type { size: 14.0 * l.k, weight: 600, leading: 1.35, color: l.ink }))
+            v.text(if c.show_title != "" { c.show_title } else { c.title }, one_line(l.name()))
             v.text(under(c), one_line(tinted(l.small(), l.faint)))
         }
     }
 }
 
 /// The line under a wide tile: which episode, and what is left of it.
-priv fn under(c: bleam.api.Card) -> str {
+priv fn under(c: circulate.api.Card) -> str {
     let left = if c.position > 0 && c.duration > 0 { "${length(c.duration - c.position)} left" } else if c.duration > 0 { length(c.duration) } else { "" }
     if c.kind == "episode" { if left == "" { "${place(c)} · ${c.title}" } else { "${place(c)} · $left" } } else { left }
 }
 
 /// A 16:9 picture with its progress. Music has its cover, as tall as the pictures around it.
-pub fn frame(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Card, width: f32, plays: bool) {
+pub fn frame(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, width: f32, plays: bool) {
     if is_music(c.kind) {
         v.row(stage.Style { w: .Px(width), justify: .Center }) { mut v => cover(mut v, a, l, c, width / 1.7778) }
         return
     }
-    v.stack(stage.Style { w: .Px(width), ratio: 1.7778, radius: 9.0 * l.k, clip: true, fill: .Fade { angle: 160.0, from: l.glow, to: stage.mix(l.glow, DARK, 0.7) }, shadow: .Soft, ease: 220 }) { mut v =>
+    v.stack(stage.Style { w: .Px(width), ratio: 1.7778, radius: CORNER, clip: true, fill: .Fade { angle: 160.0, from: l.glow, to: stage.mix(l.glow, DARK, 0.7) }, shadow: .Soft, ease: 220 }) { mut v =>
         if c.wide != "" { v.image(a.picture(c.wide, width), stage.Style { pin: stage.cover() }, c.title) }
         if plays {
             v.stack(stage.Style { pin: stage.cover(), fill: .Fade { angle: 180.0, from: DARK.fade(0.0), to: DARK.fade(0.62) } }) { _ => }
-            let size = 40.0 * l.k
-            v.row(stage.Style { pin: .Some(stage.Pin { left: .Some(12.0 * l.k), bottom: .Some(16.0 * l.k) }), w: .Px(size), h: .Px(size), radius: size / 2.0, fill: .Flat(l.tint), align: .Center, justify: .Center }) { mut v =>
-                v.icon("play", 17.0 * l.k, l.on_tint())
+            let size = 34.0 * l.k
+            v.row(stage.Style { pin: .Some(stage.Pin { left: .Some(12.0 * l.k), bottom: .Some(18.0 * l.k) }), w: .Px(size), h: .Px(size), align: .Center, justify: .Center }) { mut v =>
+                ground(mut v, l.tint)
+                v.icon("play", 15.0 * l.k, l.on_tint())
             }
         }
         if c.position > 0 && c.duration > 0 {
-            v.col(stage.Style { pin: .Some(stage.Pin { left: .Some(12.0 * l.k), right: .Some(12.0 * l.k), bottom: .Some(8.0 * l.k) }) }) { mut v => bar(mut v, l, c.position.to_f32() / c.duration.to_f32(), l.tint) }
+            v.col(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), bottom: .Some(0.0) }) }) { mut v => bar(mut v, l, c.position.to_f32() / c.duration.to_f32(), l.tint) }
         } else { badge(mut v, l, c) }
     }
 }
@@ -243,9 +283,7 @@ pub fn row_of(mut v: stage.Ui<Msg>, a: App, l: Look, title: str, key: str, all: 
             v.text(title, one_line(l.heading()))
             v.space()
             if all is .Some(m) { if l.form != .Tv {
-                v.tap(stage.Tap { send: m.clone(), label: "See all of $title" }, stage.Style { h: .Px(32.0), pad: stage.sides(10.0, 0.0), align: .Center, radius: 16.0, hover: .Fill(l.ink.fade(0.1)), ease: 140 }) { mut v =>
-                    v.text("See all", tinted(stage.Type { weight: 600, ..l.small() }, l.soft))
-                }
+                v.tap(stage.Tap { send: m.clone(), label: "See all of $title" }, stage.Style { h: .Px(32.0), align: .Center, hover: .Glow }) { mut v => v.text("see all →", tinted(l.small(), l.tint)) }
             } }
             if l.form is .Wide && !a.env.touch {
                 arrow(mut v, l, "chevron-left", "Back along $title", .Nudge("row-$key", -1))
@@ -259,7 +297,7 @@ pub fn row_of(mut v: stage.Ui<Msg>, a: App, l: Look, title: str, key: str, all: 
 }
 
 /// A shelf of titles.
-pub fn shelf(mut v: stage.Ui<Msg>, a: App, l: Look, s: bleam.api.Shelf, all: Option<Msg>, focus: bool = false) {
+pub fn shelf(mut v: stage.Ui<Msg>, a: App, l: Look, s: circulate.api.Shelf, all: Option<Msg>, focus: bool = false) {
     if s.style == "track" {
         v.keyed("shelf-${s.id}")
         v.col(stage.Style { gap: 12.0 * l.k }) { mut v =>
@@ -281,21 +319,20 @@ pub fn shelf(mut v: stage.Ui<Msg>, a: App, l: Look, s: bleam.api.Shelf, all: Opt
 }
 
 priv fn arrow(mut v: stage.Ui<Msg>, l: Look, icon: str, label: str, send: Msg) {
-    v.tap(stage.Tap { send: send.clone(), label: label.clone() }, stage.Style { w: .Px(32.0), h: .Px(32.0), radius: 16.0, align: .Center, justify: .Center, hover: .Fill(l.ink.fade(0.12)), ease: 140 }) { mut v => v.icon(icon, 16.0, l.soft) }
+    v.tap(stage.Tap { send: send.clone(), label: label.clone() }, stage.Style { w: .Px(32.0), h: .Px(32.0), align: .Center, justify: .Center, hover: .Fill(l.ink.fade(0.12)), ease: 140 }) { mut v => v.icon(icon, 16.0, l.soft) }
 }
 
 /// Someone's initial in their own colour.
 pub fn face(mut v: stage.Ui<Msg>, name: str, hue: u32, size: f32) {
-    let c = wheel(hue)
-    v.row(stage.Style { w: .Px(size), h: .Px(size), radius: size / 2.0, fill: .Fade { angle: 145.0, from: c.0, to: c.1 }, align: .Center, justify: .Center, ghost: true }) { mut v =>
+    let light = turn(hue, 0.50)
+    let ground: stage.Fill = .Flat(stage.mix(DARK, turn(hue, 0.80), 0.34))
+    v.row(stage.Style { w: .Px(size), h: .Px(size), radius: CORNER, fill: ground, align: .Center, justify: .Center, ghost: true }) { mut v =>
         let first = if name == "" { "" } else { initial(name) }
-        v.text(first, stage.Type { size: size * 0.44, weight: 750, stretch: 112, leading: 1.0, color: stage.hex(0x0b0c0e) })
+        v.text(first, stage.Type { size: size * 0.64, weight: 850, stretch: 62, leading: 1.0, color: light })
     }
 }
 
-/// Two related light colours for a hue in degrees.
-priv fn wheel(hue: u32) -> (stage.Color, stage.Color) { (turn(hue, 0.55), turn((hue + 35) % 360, 0.72)) }
-
+/// A light colour for a hue in degrees.
 priv fn turn(hue: u32, depth: f32) -> stage.Color {
     let h = hue.to_f32() / 60.0
     let x = 1.0 - ((h % 2.0) - 1.0).abs()

@@ -1,12 +1,12 @@
-namespace bleam.server.lyrics
+namespace circulate.server.lyrics
 
 test "timed words come in the order they're sung" {
     let l = parse("[ar:Ada Vane]\n[ti:Low Water]\n[00:12.50]The tide went out\n[00:20.00][01:05.25]And left the light on\n[00:16]\n")
     assert l.timed
     assert l.lines.len() == 4
-    assert l.lines[0] == bleam.api.Line { at: 12_500, text: "The tide went out" }
-    assert l.lines[1] == bleam.api.Line { at: 16_000, text: "" }
-    assert l.lines[3] == bleam.api.Line { at: 65_250, text: "And left the light on" }
+    assert l.lines[0] == circulate.api.Line { at: 12_500, text: "The tide went out" }
+    assert l.lines[1] == circulate.api.Line { at: 16_000, text: "" }
+    assert l.lines[3] == circulate.api.Line { at: 65_250, text: "And left the light on" }
 }
 
 test "an offset moves them" {

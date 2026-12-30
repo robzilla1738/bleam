@@ -1,5 +1,5 @@
 /// Looks, as the style text a browser reads.
-namespace bleam.page
+namespace circulate.page
 
 /// A length with at most two decimals.
 pub fn px(n: f32) -> str { "${num(n)}px" }
@@ -17,7 +17,11 @@ pub fn color(c: stage.Color) -> str { "#${std.text.fmt_hex_u64((((c.argb & 0xff_
 
 /// Text, the same for measuring as for showing.
 pub fn type_css(t: stage.Type) -> str {
-    let out = "font:${t.weight} ${px(t.size)}/${num(t.leading)} Archivo,sans-serif;font-stretch:${t.stretch}%;"
+    let out = match t.face {
+        .Sans => "font:${t.weight} ${px(t.size)}/${num(t.leading)} Archivo,sans-serif;font-stretch:${t.stretch}%;",
+        .Mono => "font:${t.weight} ${px(t.size)}/${num(t.leading)} OpenMono,ui-monospace,monospace;",
+    }
+    if t.caps { out.push("text-transform:uppercase;") }
     if t.track != 0.0 { out.push("letter-spacing:${px(t.track * t.size / 1_000.0)};") }
     if t.tabular { out.push("font-variant-numeric:tabular-nums;") }
     out
@@ -42,8 +46,10 @@ pub fn look_css<M>(n: stage.Node<M>) -> str {
         .Fade { angle, from, to } => out.push("--a:${color(from)};--c:${color(to)};background-image:linear-gradient(${num(angle)}deg,var(--a),var(--c));"),
         .Blend { angle, from, mid, at, to } => out.push("--a:${color(from)};--b:${color(mid)};--c:${color(to)};background-image:linear-gradient(${num(angle)}deg,var(--a),var(--b) ${num(at * 100.0)}%,var(--c));"),
         .Glow { x, y, reach, from, to } => out.push("--a:${color(from)};--c:${color(to)};background-image:radial-gradient(circle ${px(reach * n.width)} at ${num(x * 100.0)}% ${num(y * 100.0)}%,var(--a),var(--c));"),
+        .Hatch { color: c, step } => out.push(hatch_css(c, step)),
+        .Grain => out.push("background-image:url(/grain.png);background-size:128px 128px;"),
     }
-    if s.radius > 0.0 { out.push("border-radius:${px(s.radius)};") }
+    if s.torn { out.push(torn_css(n.width, n.height)) } else if s.radius > 0.0 { out.push("border-radius:${px(s.radius)};") }
     if s.border > 0.0 { out.push("border:${px(s.border)} solid ${color(s.line)};") }
     match s.shadow { .None => {}, .Soft => out.push("box-shadow:0 10px 28px -14px #000c;"), .Deep => out.push("box-shadow:0 30px 80px -12px #000d,0 0 0 1px #ffffff12;") }
     if s.opacity < 1.0 { out.push("opacity:${num(s.opacity)};") }
@@ -64,6 +70,17 @@ pub fn look_css<M>(n: stage.Node<M>) -> str {
         _ => {},
     }
     out
+}
+
+fn torn_css(w: f32, h: f32) -> str {
+    let points: Vec<str> = []
+    for p in stage.torn(w, h) { points.push("${px(p.0)} ${px(p.1)}") }
+    "clip-path:polygon(${std.text.join(points, ",")});"
+}
+
+fn hatch_css(c: stage.Color, step: f32) -> str {
+    let line = step * 0.42
+    "background-image:repeating-linear-gradient(135deg,${color(c)} 0 ${px(line)},transparent ${px(line)} ${px(step)});"
 }
 
 /// The classes that give a node its behaviour. `site.css` says what each does.
@@ -87,5 +104,11 @@ pub fn classes<M>(n: stage.Node<M>) -> str {
 
 test "numbers and colours come out short" {
     assert num(12.0) == "12" && num(-3.456) == "-3.46" && num(0.5) == "0.5" && num(7.05) == "7.05" && num(-0.001) == "0"
-    assert color(stage.hex(0xdff5a6)) == "#dff5a6ff" && color(stage.hex(1).fade(0.5)) == "#00000180"
+    assert color(stage.hex(0xe8324c)) == "#e8324cff" && color(stage.hex(1).fade(0.5)) == "#00000180"
+}
+
+test "letters say which family they are from" {
+    let mono = type_css(stage.Type { size: 13.0, face: .Mono, weight: 700, caps: true })
+    assert mono == "font:700 13px/1.4 OpenMono,ui-monospace,monospace;text-transform:uppercase;"
+    assert type_css(stage.Type { size: 40.0, stretch: 62 }).contains("Archivo") && !type_css(stage.Type { size: 40.0 }).contains("uppercase")
 }

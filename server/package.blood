@@ -1,13 +1,13 @@
-/// The Bleam media server.
+/// The Circulate media server.
 Package {
-    name: "bleam.server"
+    name: "circulate.server"
     version: "0.1.0"
-    entry: "bleam.server.main"
+    entry: "circulate.server.main"
     caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
     // For the socket options that let nearby.blood share a port with the system's own service.
     ffi: Ffi {}
     deps: [
-        Dep { name: "bleam.api" }
+        Dep { name: "circulate.api" }
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "tls", source: .Blood, caps: [.Fs] }
         Dep { name: "xml", source: .Blood }

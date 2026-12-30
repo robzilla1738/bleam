@@ -1,4 +1,4 @@
-namespace bleam.server.scan
+namespace circulate.server.scan
 
 priv fn file(path: str, size: i64) -> Found { Found { path: path.clone(), root: "/films", size, modified: 1 } }
 priv fn row(id: i64, path: str, size: i64) -> Known { Known { id, item: id, path: path.clone(), size, modified: 1 } }
@@ -24,7 +24,7 @@ test "what couldn't be read isn't forgotten" {
 
 test "a folder that's away is noted, and samples and hidden files are passed over" {
     provide { std.sys.Host } {
-        let root = "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/bleam-scan-${std.time.wall_ns()}"
+        let root = "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/circulate-scan-${std.time.wall_ns()}"
         std.sys.Fs.make_dir_all("$root/Heat (1995)/extras")?
         defer { std.sys.Fs.remove_tree(root) ?? () }
         for name in ["Heat (1995)/Heat.mkv", "Heat (1995)/Heat-sample.mkv", "Heat (1995)/extras/cut.mkv", "Heat (1995)/notes.txt", ".hidden.mkv"] {

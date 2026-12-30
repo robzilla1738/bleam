@@ -82,6 +82,10 @@ pub enum Fill {
     Blend { angle: f32, from: Color, mid: Color, at: f32, to: Color }
     /// Light from a point: `x` and `y` place it as parts of the size, `reach` is a part of the width.
     Glow { x: f32, y: f32, reach: f32, from: Color, to: Color }
+    /// Thin slanted lines, `step` apart, with nothing between them.
+    Hatch { color: Color, step: f32 }
+    /// The fine grain of film. The node's opacity says how much of it.
+    Grain
 }
 
 /// What changes while a pointer is over a tappable node, or while it has focus on a TV.
@@ -133,6 +137,8 @@ pub struct Style {
     /// Blurs what is behind the node.
     pub blur: f32 = 0.0
     pub clip: bool = false
+    /// Edges as uneven as a rubber stamp's. Takes the place of `radius`, and cuts off what reaches outside.
+    pub torn: bool = false
     pub hover: Hover = .None
     /// Milliseconds a change of colour, place or opacity takes.
     pub ease: u32 = 0
@@ -141,9 +147,19 @@ pub struct Style {
     pub ghost: bool = false
 }
 
+/// The two families everything is set in.
+@derive(Eq, Show, Copy)
+pub enum Face {
+    /// A sans-serif whose letters come in any weight and width.
+    Sans
+    /// Letters that all take the same room, in regular and bold.
+    Mono
+}
+
 @derive(Eq, Show, Copy)
 pub struct Type {
     pub size: f32
+    pub face: Face = .Sans
     pub weight: u32 = 400
     /// Width of the letters in percent: 100 is normal, 125 is expanded.
     pub stretch: u32 = 100
@@ -157,4 +173,6 @@ pub struct Type {
     pub lines: u32 = 0
     /// Digits that all take the same width, for times that tick.
     pub tabular: bool = false
+    /// Shown in capitals. Assistive technology still hears the words as they were written.
+    pub caps: bool = false
 }
