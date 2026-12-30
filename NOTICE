@@ -1,0 +1,17 @@
+Vein
+Copyright 2026 the Vein authors
+
+Licensed under the Apache License, Version 2.0. The text is in LICENSE.
+
+This repository also holds work by others, under their own licences:
+
+- vendor/objc comes from the Blood project.
+  Copyright (c) 2026 Anomaly. MIT License, in vendor/objc/LICENSE.
+- Archivo, in web/static and apple/res.
+  Copyright 2020 The Archivo Project Authors. SIL Open Font License 1.1, in archivo-license.txt beside it.
+- OpenMono, in web/static and apple/res. It is built on Iosevka.
+  Copyright (c) 2015-2026 Renzhi Li, (c) 2025 Ahmed Hatem, (c) 2026 Anomaly.
+  SIL Open Font License 1.1, in openmono-license.txt beside it.
+
+A built Vein also contains parts of Blood's standard library and packages, which are under the MIT License.
+What those are based on is listed in THIRD-PARTY-NOTICES.md of each Blood release.

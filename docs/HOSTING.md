@@ -59,11 +59,16 @@ vein mcp --server ADDRESS [--key K]   connect an agent that starts its servers i
 vein password NAME [--data DIR]       set a new password for someone who forgot theirs
 vein inspect FILE                     what Vein finds in a media file
 vein demo DIR                         a small generated library to try things with
+vein version                          which Vein this is
 ```
+
+Some of these can be set in the environment instead: `VEIN_DATA` and `VEIN_PORT` for `serve`, `VEIN_SERVER` and `VEIN_KEY` for `mcp`.
 
 The port is 8420 unless you say otherwise. Accounts, history and pictures live in the data folder: `~/.local/share/vein`, or `~/Library/Application Support/Vein` on a Mac. Back that folder up. Vein never writes to your media folders.
 
 To install it, copy `build/vein` and the folder `build/web` to one place, side by side.
+
+To update it, stop Vein, back up the data folder, and replace both. Vein brings its database up to date when it starts. An older Vein may not be able to read it after that.
 
 ## Keeping it running on Linux
 

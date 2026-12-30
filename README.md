@@ -75,4 +75,8 @@ One app, written once, decides everything about what is on screen. Small hosts s
 
 `scripts/check.sh` runs the tests, the linter and a search for unused code, as GitHub does for each change.
 
-The typefaces are [Archivo](https://github.com/Omnibus-Type/Archivo) and OpenMono, which Anomaly built on [Iosevka](https://github.com/be5invis/Iosevka) for Blood. Both are under the SIL Open Font License. `vendor/objc` comes from the Blood project, under the MIT licence.
+## Licence
+
+Vein is under the [Apache License 2.0](LICENSE). What you contribute to it is too, unless you say otherwise.
+
+Parts by others keep their own licences, which [NOTICE](NOTICE) lists. The typefaces are [Archivo](https://github.com/Omnibus-Type/Archivo) and OpenMono, which Anomaly built on [Iosevka](https://github.com/be5invis/Iosevka) for Blood. Both are under the SIL Open Font License. `vendor/objc` comes from the Blood project, under the MIT licence.

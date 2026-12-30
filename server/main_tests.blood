@@ -1,0 +1,12 @@
+namespace vein.server
+
+test "a command says what it can't use instead of leaving it out" {
+    let serve: Vec<str> = ["--data", "--port"]
+    assert stray(["serve", "--data", "/srv", "--port=9000"], serve, 0) == .None
+    assert stray(["serve", "--prot", "9000"], serve, 0) == .Some("--prot")
+    assert stray(["serve", "9000"], serve, 0) == .Some("9000")
+    // A name without its value.
+    assert stray(["serve", "--port"], serve, 0) == .Some("--port")
+    assert stray(["password", "Ada", "--data", "/srv"], ["--data"], 1) == .None
+    assert stray(["password", "Ada", "Bo"], ["--data"], 1) == .Some("Bo")
+}
