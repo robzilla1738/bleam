@@ -1,0 +1,49 @@
+/// The parts of UIKit and Foundation that Bleam uses, by selector.
+///
+/// An [[Obj]] is a plain pointer. Everything made here is autoreleased at once and kept by whoever
+/// holds it: a superview, a dictionary, or a field of [[Host]].
+namespace bleam.apple
+
+@derive(Copy)
+@repr(transparent) pub struct Obj { priv raw: u64 }
+
+extern service Ui {
+    fn app_main(argc: i32, argv: Option<std.ffi.Ptr<u8>>, principal: Option<Obj>, delegate: Option<Obj>) -> i32 = "UIApplicationMain";
+
+    @objc_class("NSString") fn string_cls() -> objc.ObjcClass;
+    @objc_class("UIColor") fn color_cls() -> objc.ObjcClass;
+    @objc_class("UILabel") fn label_cls() -> objc.ObjcClass;
+    @objc_class("UIResponder") fn responder_cls() -> objc.ObjcClass;
+    @objc_class("UIViewController") fn controller_cls() -> objc.ObjcClass;
+    @objc_class("UIWindow") fn window_cls() -> objc.ObjcClass;
+
+    @objc("stringWithUTF8String:") fn string(cls: objc.ObjcClass, s: std.ffi.CStr) -> Obj;
+    @objc("colorWithRed:green:blue:alpha:") fn rgba(cls: objc.ObjcClass, r: f64, g: f64, b: f64, a: f64) -> Obj;
+    @objc("alloc") fn alloc(cls: objc.ObjcClass) -> Obj;
+    @objc("init") fn init(o: Obj) -> Obj;
+    @objc("autorelease") fn autorelease(o: Obj) -> Obj;
+    @objc("retain") fn retain(o: Obj) -> Obj;
+    @objc("initWithWindowScene:") fn init_scene(o: Obj, scene: Obj) -> Obj;
+    @objc("makeKeyAndVisible") fn show(w: Obj);
+    @objc("setRootViewController:") fn set_root(w: Obj, c: Obj);
+    @objc("view") fn view(c: Obj) -> Obj;
+    @objc("bounds") fn bounds(v: Obj) -> objc.CgRect;
+    @objc("setFrame:") fn set_frame(v: Obj, move r: objc.CgRect);
+    @objc("setText:") fn set_text(v: Obj, s: Obj);
+    @objc("setTextColor:") fn set_text_color(v: Obj, c: Obj);
+    @objc("setBackgroundColor:") fn set_ground(v: Obj, c: Obj);
+    @objc("addSubview:") fn add(v: Obj, child: Obj);
+
+    @c_symbol("bleam_launched") fn launched_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>, Option<Obj>) -> bool>;
+    @c_symbol("bleam_scene") fn scene_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Obj, Option<Obj>, Option<Obj>) -> ()>;
+}
+
+/// An `NSString`. Text with a NUL inside is cut there.
+fn text(s: str) -> Obj needs { Ui } {
+    provide { std.mem.Arena } {
+        let c = std.ffi.CStr.from_str(s) catch { _ => std.ffi.cstr_static("") }
+        Ui.string(Ui.string_cls(), c)
+    }
+}
+
+fn make(cls: objc.ObjcClass) -> Obj needs { Ui } { Ui.autorelease(Ui.init(Ui.alloc(cls))) }

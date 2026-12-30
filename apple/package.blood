@@ -1,4 +1,21 @@
+/// Bleam for iPhone, iPad and Apple TV: UIKit through the Objective-C runtime.
 Package {
     name: "bleam.apple"
     caps: []
+    deps: [
+        Dep { name: "bleam.api" }
+        Dep { name: "bleam.app" }
+        Dep { name: "bleam.page" }
+        Dep { name: "stage" }
+        Dep { name: "objc", allow_ffi: true }
+    ]
+    ffi: Ffi {
+        symbols: [
+            "bleam_*", "UIApplicationMain", "_Block_copy",
+            "NSObject", "NSString", "UIColor", "UILabel", "UIResponder", "UIViewController", "UIWindow",
+            "alloc", "autorelease", "init", "initWithWindowScene:", "makeKeyAndVisible", "retain", "setBackgroundColor:", "setFrame:", "setRootViewController:",
+            "setText:", "setTextColor:", "stringWithUTF8String:", "addSubview:", "view", "bounds", "colorWithRed:green:blue:alpha:",
+            "application:didFinishLaunchingWithOptions:", "scene:willConnectToSession:options:",
+        ]
+    }
 }

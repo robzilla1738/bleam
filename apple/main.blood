@@ -1,0 +1,54 @@
+namespace bleam.apple
+
+/// The program's start: registers Bleam's classes, then hands over to UIKit.
+@export("bleam_main")
+pub fn main_c(argc: i32, argv: Option<std.ffi.Ptr<u8>>) -> i32 {
+    provide { std.Unsafe } { provide { Ui, objc.Runtime, objc.ClassRuntime } {
+        define_host()
+        define_scene()
+        Ui.app_main(argc, argv, .None, .Some(text("BleamHost")))
+    } }
+}
+
+fn sel(name: std.ffi.CStr) -> objc.ObjcSel needs { objc.Runtime } { objc.Runtime.sel_register(name) }
+
+fn define_host() needs { Ui, objc.Runtime, objc.ClassRuntime, std.Unsafe } {
+    match objc.allocate_class(Ui.responder_cls(), "BleamHost") {
+        .Ok(b) => {
+            if objc.Imp.from_c_fn(Ui.launched_cb()) is .Some(i) { let _ = objc.add_method(mut b, sel(c"application:didFinishLaunchingWithOptions:"), i, "B@:@@") }
+            let _ = objc.register_class(move b)
+        },
+        .Err(_) => {},
+    }
+}
+
+fn define_scene() needs { Ui, objc.Runtime, objc.ClassRuntime, std.Unsafe } {
+    match objc.allocate_class(Ui.responder_cls(), "BleamScene") {
+        .Ok(b) => {
+            if objc.Imp.from_c_fn(Ui.scene_cb()) is .Some(i) { let _ = objc.add_method(mut b, sel(c"scene:willConnectToSession:options:"), i, "v@:@@@") }
+            let _ = objc.register_class(move b)
+        },
+        .Err(_) => {},
+    }
+}
+
+@c_fn("bleam_launched")
+pub fn launched(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, app: Option<Obj>, options: Option<Obj>) -> bool { true }
+
+@c_fn("bleam_scene")
+pub fn connected(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, scene: Obj, session: Option<Obj>, options: Option<Obj>) {
+    provide { Ui } {
+        let window = Ui.init_scene(Ui.alloc(Ui.window_cls()), scene)
+        let root = make(Ui.controller_cls())
+        Ui.set_root(window, root)
+        let v = Ui.view(root)
+        Ui.set_ground(v, Ui.rgba(Ui.color_cls(), 0.05, 0.06, 0.05, 1.0))
+        let label = make(Ui.label_cls())
+        Ui.set_text(label, text("Bleam, written in Blood"))
+        Ui.set_text_color(label, Ui.rgba(Ui.color_cls(), 0.87, 0.96, 0.65, 1.0))
+        let b = Ui.bounds(v)
+        Ui.set_frame(label, objc.CgRect.new(40.0, b.size.height / 2.0, b.size.width - 80.0, 60.0))
+        Ui.add(v, label)
+        Ui.show(window)
+    }
+}
