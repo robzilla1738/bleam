@@ -175,6 +175,7 @@ extern service Ui {
     @objc("state") fn gesture_state(g: Obj) -> i64;
     @objc("locationInView:") fn place_in(g: Obj, v: Option<Obj>) -> objc.CgPoint;
     @objc("setEnabled:") fn set_enabled(g: Obj, on: bool);
+    @objc("setCancelsTouchesInView:") fn set_greedy(g: Obj, on: bool);
     @objc("addGestureRecognizer:") fn add_gesture(v: Obj, g: Obj);
     @objc("setIsAccessibilityElement:") fn set_spoken(v: Obj, on: bool);
     @objc("setAccessibilityLabel:") fn set_label(v: Obj, s: Obj);
@@ -348,7 +349,7 @@ extern service Ui {
     @c_symbol("bleam_first") fn first_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> Obj>;
     @c_symbol("bleam_focused") fn focused_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Obj, Option<Obj>) -> ()>;
     @c_symbol("bleam_can_focus") fn can_focus_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> bool>;
-    @c_symbol("bleam_hit") fn hit_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, objc.CgPoint, Option<Obj>) -> Option<Obj>>;
+    @c_symbol("bleam_hit") fn hit_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, move objc.CgPoint, Option<Obj>) -> Option<Obj>>;
     @c_symbol("bleam_cancels") fn cancels_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>) -> bool>;
     @c_symbol("bleam_gradient") fn gradient_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> objc.ObjcClass>;
     @c_symbol("bleam_film") fn film_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> objc.ObjcClass>;

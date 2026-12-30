@@ -11,7 +11,7 @@ pub fn playable(d: bleam.api.Detail) -> Option<bleam.api.Card> {
 }
 
 pub fn title(mut v: stage.Ui<Msg>, a: App, l: Look, id: i64) {
-    v.scroll("/title/$id", stage.Style { w: .Full, h: .Full }, .None) { mut v =>
+    leaf(mut v, a, l, "/title/$id", .None) { mut v =>
         match a.title(id) {
             .Some(d) => detail(mut v, a, l, d, ""),
             .None => if a.title_error != "" {
@@ -68,29 +68,47 @@ pub fn detail(mut v: stage.Ui<Msg>, a: App, l: Look, d: bleam.api.Detail, token:
 
 /// Play, and what else can be done with a title.
 priv fn actions(mut v: stage.Ui<Msg>, a: App, l: Look, d: bleam.api.Detail, token: str) {
-    let c = d.card
     let phone = l.form is .Phone
     let play = playable(d)
+    if phone {
+        // One wide button, and everything else in a row under it.
+        v.col(stage.Style { gap: 14.0 }) { mut v =>
+            if play is .Some(_) { play_button(mut v, a, l, d, token) }
+            if token == "" { v.row(stage.Style { gap: 12.0, wrap: true }) { mut v => others(mut v, a, l, d) } }
+        }
+        return
+    }
     v.row(stage.Style { gap: 10.0 * l.k, align: .Center, wrap: true }) { mut v =>
-        if play is .Some(p) {
-            let label = if token != "" { "Play" } else if p.id != c.id { if p.position > 0 { "Resume ${place(p)}" } else { "Play ${place(p)}" } } else if p.position > 0 { "Resume" } else { "Play" }
-            let send: Msg = if token != "" { .PlayShared(token.clone(), p.id) } else { .Play(p.id) }
-            button(mut v, l, .Bright, if a.opening { "spinner" } else { "play" }, label, send, true)
-            if p.position > 0 && token == "" { round(mut v, l, "restart", "Play from the beginning", .PlayFrom(p.id)) }
-        }
-        if token == "" {
-            round(mut v, l, if d.in_list { "check" } else { "plus" }, if d.in_list { "Remove from my list" } else { "Add to my list" }, .Keep(c.id, !d.in_list), d.in_list)
-            round(mut v, l, "seen", if c.watched { "Mark as not watched" } else { "Mark as watched" }, .Watched(c.id, !c.watched), c.watched)
-            if a.owner() && l.form != .Tv { round(mut v, l, "share", "Share with a link", .Open(.Share(c.id))) }
-            if l.form != .Tv && (a.owner() || (match a.me { .Some(u) => u.can_download, .None => false })) { round(mut v, l, "more", "More", .Open(.More(c.id))) }
-        }
-        if play is .Some(p) { if p.position > 0 && p.duration > 0 && !phone && token == "" {
+        play_button(mut v, a, l, d, token)
+        if token == "" { others(mut v, a, l, d) }
+        if play is .Some(p) { if p.position > 0 && p.duration > 0 && token == "" {
             v.gap(6.0)
             v.col(stage.Style { w: .Px(150.0 * l.k), gap: 7.0 * l.k }) { mut v =>
                 v.text("${length(p.duration - p.position)} left", one_line(l.small()))
                 bar(mut v, l, p.position.to_f32() / p.duration.to_f32(), l.tint)
             }
         } }
+    }
+}
+
+/// Plays a title, or carries on with it.
+priv fn play_button(mut v: stage.Ui<Msg>, a: App, l: Look, d: bleam.api.Detail, token: str) {
+    if playable(d) is .Some(p) {
+        let label = if token != "" { "Play" } else if p.id != d.card.id { if p.position > 0 { "Resume ${place(p)}" } else { "Play ${place(p)}" } } else if p.position > 0 { "Resume" } else { "Play" }
+        let send: Msg = if token != "" { .PlayShared(token.clone(), p.id) } else { .Play(p.id) }
+        button(mut v, l, .Bright, if a.opening { "spinner" } else { "play" }, label, send, true)
+    }
+}
+
+/// What else can be done with a title.
+priv fn others(mut v: stage.Ui<Msg>, a: App, l: Look, d: bleam.api.Detail) {
+    let c = d.card
+    if playable(d) is .Some(p) { if p.position > 0 { round(mut v, l, "restart", "Play from the beginning", .PlayFrom(p.id)) } }
+    round(mut v, l, if d.in_list { "check" } else { "plus" }, if d.in_list { "Remove from my list" } else { "Add to my list" }, .Keep(c.id, !d.in_list), d.in_list)
+    round(mut v, l, "seen", if c.watched { "Mark as not watched" } else { "Mark as watched" }, .Watched(c.id, !c.watched), c.watched)
+    if l.form != .Tv {
+        if a.owner() { round(mut v, l, "share", "Share with a link", .Open(.Share(c.id))) }
+        if a.owner() || (match a.me { .Some(u) => u.can_download, .None => false }) { round(mut v, l, "more", "More", .Open(.More(c.id))) }
     }
 }
 

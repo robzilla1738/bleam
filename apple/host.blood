@@ -219,8 +219,7 @@ fn State.step(mut s: State, m: bleam.app.Msg) needs { Ui, objc.Runtime, objc.Cla
     if s.app.dirty { s.draw() }
 }
 
-/// The same from outside. Anything that comes up while the app is busy with something else is dropped:
-/// only the system's own echoes of what is being done arrive then.
+/// The same from outside.
 fn with(m: bleam.app.Msg) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
     let _ = std.hot.try_with_box_mut<State, bool>(kept("_state"), { mut s =>
         s.step(m)
@@ -233,10 +232,13 @@ fn with(m: bleam.app.Msg) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.Bloc
 pub fn heard(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, arg: Option<Obj>) {
     provide { std.Unsafe } { provide { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockSys, objc.DarwinBlockRuntime } {
         let name = Ui.name_of(cmd) ?? ""
-        let _ = std.hot.try_with_box_mut<State, bool>(kept("_state"), { mut s =>
+        let done = std.hot.try_with_box_mut<State, bool>(kept("_state"), { mut s =>
             s.hear(name, arg)
             true
-        })
+        }) ?? false
+        // The keyboard comes and goes while a page is being drawn, so what is heard then waits its turn.
+        // Scrolling that drawing itself causes is no news.
+        if !done && name != "scrollViewDidScroll:" && name != "tick:" { if Ui.delegate(Ui.app(Ui.app_cls())) is .Some(h) { Ui.later(h, cmd, arg, 0.02) } }
     } }
 }
 
@@ -262,6 +264,7 @@ fn State.hear(mut s: State, name: str, arg: Option<Obj>) needs { Ui, objc.Runtim
         },
         "back:" => if arg is .Some(g) { if Ui.gesture_state(g) == (if s.app.env.device is .Tv { 3i64 } else { 1i64 }) { s.step(if s.app.sheet != .None { .Close } else { .Back }) } },
         "keys:" => if arg is .Some(n) { s.keys(n) },
+        "aside:" => if arg is .Some(g) { s.aside(g) },
         "arrived:" => if arg is .Some(a) { s.hang(a) },
         "nowhere:" => if arg is .Some(n) { s.step(.Reply { id: Ui.as_double(n).to_u32(), status: 0, body: "" }) },
         "ended:" => s.step(.Video(.Ended)),
@@ -325,6 +328,19 @@ fn State.keys(mut s: State, news: Obj) needs { Ui, objc.BlockRuntime } {
     ease(280, Ui.once({ => Ui.set_path(Ui.layer(v), number(-up), ns("transform.translation.y")) }))
 }
 
+/// Puts the keyboard away after a touch outside every field.
+fn State.aside(mut s: State, g: Obj) needs { Ui, objc.Runtime } {
+    let typing: Option<Obj> = .None
+    for n in s.screen.nodes { if n.kind is .Field { if s.views.lookup(n.id) is .Some(v) {
+        let at = Ui.place_in(g, .Some(v))
+        let b = Ui.bounds(v).size
+        if at.x >= 0.0 && at.y >= 0.0 && at.x < b.width && at.y < b.height { return }
+        if Ui.has_keys(v) { typing = .Some(v) }
+    } } }
+    // A moment later, so that what was touched is still under the finger when it's let go.
+    if typing is .Some(v) { Ui.later(v, sel(c"resignFirstResponder"), .None, 0.05) }
+}
+
 /// Tells the app how large the screen is and how much of it is clear.
 fn State.fit(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
     let b = Ui.bounds(Ui.view(s.root))
@@ -352,15 +368,21 @@ fn State.tick(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.Bl
 }
 
 /// After drawing: what has focus, which way back there is, and how the system's bars look.
-fn State.look_after(mut s: State, focus: u32) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
+fn State.look_after(mut s: State, asked: u32) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
     let playing = s.app.page() is .Player
+    let focus = asked
     if s.app.env.device is .Tv {
+        focus = s.screen.landing(s.spot(), s.app.pages.len(), asked)
         let panel: u64 = match s.keyed("sheet") { .Some(v) => v.raw, .None => 0u64 }
         let held = kept("_panel")
         keep_here("_panel", panel)
         if held == 0 && panel != 0 { s.before = s.lit }
         // Closing a panel gives focus back to what opened it.
-        let want = if focus != 0 { focus } else if held != 0 && panel == 0 { s.before } else { 0u32 }
+        let shut = held != 0 && panel == 0 && s.screen.find(s.before) is .Some(_)
+        // Nothing has focus when a page has only just appeared, or when what had it is gone.
+        let adrift = focus == 0 && !shut && panel == 0 && !playing && s.screen.find(s.lit) is .None && !s.known(kept("_focus"))
+        if adrift { focus = s.screen.opening(bleam.app.BAR) }
+        let want = if focus != 0 { focus } else if shut { s.before } else { 0u32 }
         if s.views.lookup(want) is .Some(v) { keep_here("_focus", v.raw) } else if held != panel || !s.known(kept("_focus")) { keep_here("_focus", 0) }
         if focus != 0 || held != panel { Ui.needs_focus(s.root) }
         if s.menu is .Some(g) { Ui.set_enabled(g, s.app.pages.len() > 1 || s.app.sheet != .None) }
@@ -383,6 +405,9 @@ fn State.look_after(mut s: State, focus: u32) needs { Ui, objc.Runtime, objc.Cla
         s.refit_soon()
     }
 }
+
+/// What the page that has focus is called.
+fn State.spot(s: State) -> str { if s.app.page() is .Player { "player" } else { s.app.scroller() } }
 
 fn State.known(s: State, raw: u64) -> bool {
     for v in s.views.values_view() { if v.raw == raw { return true } }

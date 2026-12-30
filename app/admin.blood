@@ -6,7 +6,7 @@ fn tab_name(t: Tab) -> str { match t { .Activity => "Activity", .Libraries => "L
 fn tab_key(t: Tab) -> str { path_of(.Server(t)) }
 
 pub fn server(mut v: stage.Ui<Msg>, a: App, l: Look, tab: Tab) {
-    v.scroll(tab_key(tab), stage.Style { w: .Full, h: .Full }, .None) { mut v =>
+    leaf(mut v, a, l, tab_key(tab), .None) { mut v =>
         page_title(mut v, l, match a.info { .Some(i) => i.name.clone(), .None => "Server" }, "")
         v.shelf("tabs", stage.Style { pad: stage.sides(l.gutter, l.halo()), gap: 8.0 * l.k, align: .Center }) { mut v =>
             for t in [Tab.Activity, Tab.Libraries, Tab.People, Tab.Sharing, Tab.Settings] { choice(mut v, l, tab_name(t), t == tab, .Go(.Server(t))) }
@@ -313,8 +313,8 @@ priv fn panel(mut v: stage.Ui<Msg>, a: App, l: Look) {
         },
         .Confirm { title, text, yes, then } => {
             panel_title(mut v, l, title, text)
-            v.row(stage.Style { gap: 8.0, justify: .End }) { mut v =>
-                button(mut v, l, .Plain, "", "Keep it", .Close, true)
+            v.row(stage.Style { gap: if l.form is .Tv { 26.0 } else { 8.0 }, justify: .End }) { mut v =>
+                button(mut v, l, .Plain, "", match then { .SignOut | .Elsewhere => "Stay", .StopPlay(_) => "Let it play", _ => "Keep it" }, .Close, true)
                 button(mut v, l, .Danger, "", yes, .Sure(then.clone()))
             }
         },

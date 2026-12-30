@@ -16,7 +16,11 @@ pub fn App.step(mut a: App, msg: Msg) -> Vec<Effect> {
         .Went(path) => a.went(mut fx, path),
         .Back => { let _ = a.back(mut fx) },
         .Key(k) => a.key(mut fx, k),
-        .Moved => a.wake(),
+        .Moved => {
+            // A mouse moves often, and only its first move brings the controls out.
+            a.dirty = a.on() && (a.playing[0].shown_until <= a.env.now || a.playing[0].drag >= 0)
+            a.wake()
+        },
         .Video(v) => a.video(mut fx, v),
 
         .Type(b, text) => {
@@ -75,15 +79,7 @@ pub fn App.step(mut a: App, msg: Msg) -> Vec<Effect> {
             let p = a.page()
             if p is .Start { a.ask(mut fx, .Info, "GET", "/api/info", "") } else { a.visit(mut fx, p) }
         },
-        .Forget => {
-            a.saved.server = ""
-            fx.push(.Save { key: "server", value: "" })
-            a.saved.token = ""
-            fx.push(.Save { key: "token", value: "" })
-            a.me = .None
-            a.info = .None
-            a.pages = [.Connect]
-        },
+        .Forget => a.leave_server(mut fx),
 
         .Play(id) => a.request_play(mut fx, id, -1, ""),
         .PlayFrom(id) => {
@@ -155,8 +151,10 @@ pub fn App.step(mut a: App, msg: Msg) -> Vec<Effect> {
             a.wake()
         },
         .Pull(m) => {
+            // A tap on the picture puts an open menu away, then the controls.
+            let away = a.on() && m is .None && a.playing[0].menu is .None
             if a.on() { a.playing[0].menu = if a.playing[0].menu == m { .None } else { m } }
-            a.wake()
+            if away { a.playing[0].shown_until = 0 } else { a.wake() }
         },
         .Captions(i) => a.set_captions(mut fx, i),
         .Audio(i) => if a.on() { a.reopen(mut fx, i) },
@@ -496,6 +494,17 @@ fn App.went(mut a: App, mut fx: Vec<Effect>, path: str) {
     a.visit(mut fx, to)
 }
 
+/// Asks for another server's address.
+fn App.leave_server(mut a: App, mut fx: Vec<Effect>) {
+    a.forget(mut fx)
+    // Whatever that server still answers is no longer of interest.
+    a.requests = []
+    a.saved.server = ""
+    fx.push(.Save { key: "server", value: "" })
+    a.info = .None
+    a.pages = [.Connect]
+}
+
 fn App.sure(mut a: App, mut fx: Vec<Effect>, s: Sure) {
     a.sheet = .None
     match s {
@@ -508,6 +517,10 @@ fn App.sure(mut a: App, mut fx: Vec<Effect>, s: Sure) {
         .SignOut => {
             a.ask(mut fx, .Report(""), "POST", "/api/sign-out", "")
             a.forget(mut fx)
+        },
+        .Elsewhere => {
+            a.ask(mut fx, .Report(""), "POST", "/api/sign-out", "")
+            a.leave_server(mut fx)
         },
     }
 }
@@ -546,7 +559,6 @@ fn App.key(mut a: App, mut fx: Vec<Effect>, k: str) {
 fn App.wake(mut a: App) {
     let now = a.env.now
     if a.on() {
-        a.dirty = a.playing[0].shown_until <= now || a.playing[0].drag >= 0
         a.playing[0].shown_until = now + LINGER
     }
 }

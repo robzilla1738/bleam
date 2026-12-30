@@ -318,7 +318,10 @@ fn mark(v: Obj, n: stage.Node<bleam.app.Msg>) needs { Ui } {
     let live = n.tap is .Some(_) || n.slide is .Some(_) || n.kind is .Field || n.flow is .ScrollX | .ScrollY
     let bits: i64 = (if live { LIVE } else { 0i64 }) | (if n.style.ghost && !live { GHOST } else { 0i64 }) | (if n.style.hover is .Lift { LIFTS } else { 0i64 })
     Ui.set_tag(v, n.id.to_i64() | bits)
-    if n.tap is .Some(_) {
+    if n.slide is .Some(_) {
+        Ui.set_spoken(v, true)
+        Ui.set_label(v, ns(n.hint))
+    } else if n.tap is .Some(_) {
         Ui.set_spoken(v, true)
         Ui.set_label(v, ns(n.hint))
         Ui.set_traits(v, if n.on { 9 } else { 1 })
@@ -376,7 +379,7 @@ fn State.field(mut s: State, v: Obj, n: stage.Node<bleam.app.Msg>) needs { Ui } 
     if n.entry is .Secret { Ui.set_content_type(v, ns("password")) }
     Ui.set_keyboard(v, match n.entry { .Address => 3, .Number => 2, _ => 0 })
     if n.entry is .Address | .Search | .Number | .Secret { Ui.set_correction(v, 1) }
-    Ui.set_return_key(v, if n.entry is .Search { 6 } else if n.submit is .Some(_) { 1 } else { 9 })
+    Ui.set_return_key(v, if n.entry is .Search { 6 } else if s.screen.after(n.id) != 0 { 4 } else if n.submit is .Some(_) { 1 } else { 9 })
 }
 
 /// A node's text, picture or value.

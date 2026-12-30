@@ -117,7 +117,7 @@ pub enum Sheet {
 
 /// What to do once someone says they're sure.
 @derive(Eq, Show)
-pub enum Sure { DropLibrary(i64), DropPerson(i64), SignOut, DropDevice(i64), DropShare(str), DropInvite(str), StopPlay(str) }
+pub enum Sure { DropLibrary(i64), DropPerson(i64), SignOut, Elsewhere, DropDevice(i64), DropShare(str), DropInvite(str), StopPlay(str) }
 
 @derive(Eq, Show)
 pub struct Grid {

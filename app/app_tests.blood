@@ -108,6 +108,22 @@ test "only movement someone can see draws the page again" {
     assert a.dirty
 }
 
+test "the player's menus open at once, and a tap on the picture puts things away" {
+    let a = signed_in()
+    let fx = a.step(.Play(4))
+    let _ = answer(mut a, fx, "/api/play", 200, play_info(.None))
+    let _ = a.step(.Video(.Playing))
+    let _ = a.step(.Moved)
+    let _ = a.step(.Moved)
+    assert !a.dirty
+    let _ = a.step(.Pull(.Quality))
+    assert a.dirty && a.playing[0].menu == .Quality
+    let _ = a.step(.Pull(.None))
+    assert a.dirty && a.playing[0].menu == .None && showing(a.playing[0], a.env.now)
+    let _ = a.step(.Pull(.None))
+    assert a.dirty && !showing(a.playing[0], a.env.now)
+}
+
 test "a grid adds pages and starts over when the order changes" {
     let a = signed_in()
     let fx = a.step(.Go(.Library(1)))
@@ -163,4 +179,16 @@ test "a server that stays away ends the wait" {
         if again.len() > 0 { let _ = answer(mut a, again, "/api/play", 0, "") }
     }
     assert a.playing[0].phase == .Broken
+}
+
+test "going to another server ends the session here first" {
+    let a = signed_in()
+    a.env.origin = ""
+    a.saved.server = "http://tv"
+    let fx = a.step(.Sure(.Elsewhere))
+    assert fx[0] is .Send { method: "POST", url: "http://tv/api/sign-out", .. }
+    assert a.page() == .Connect && a.me is .None && a.saved.server == "" && a.saved.token == ""
+    // Late answers don't lead back.
+    for f in fx { if f is .Send { id, .. } { let _ = a.step(.Reply { id, status: 200, body: "{}" }) } }
+    assert a.page() == .Connect
 }

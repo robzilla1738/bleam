@@ -142,7 +142,7 @@ pub fn column(mut v: stage.Ui<Msg>, l: Look, f: (mut stage.Ui<Msg>) -> ()) {
 
 pub fn you(mut v: stage.Ui<Msg>, a: App, l: Look) {
     let .Some(u) = a.me else { return }
-    v.scroll("/you", stage.Style { w: .Full, h: .Full }, .None) { mut v =>
+    leaf(mut v, a, l, "/you", .None) { mut v =>
         v.gap(l.head() + (if l.form is .Phone { 4.0f32 } else { 26.0f32 }))
         column(mut v, l) { mut v =>
             v.row(stage.Style { gap: 18.0 * l.k, align: .Center }) { mut v =>
@@ -193,8 +193,8 @@ pub fn you(mut v: stage.Ui<Msg>, a: App, l: Look) {
                 }
             }
             v.row(stage.Style { gap: 10.0 * l.k }) { mut v =>
-                button(mut v, l, .Quiet, "", "Sign out", .Sure(.SignOut))
-                if a.env.origin == "" { button(mut v, l, .Plain, "", "Another server", .Forget) }
+                button(mut v, l, .Quiet, "", "Sign out", .Open(.Confirm { title: "Sign out?", text: "Your list and your place in every title stay on the server.", yes: "Sign out", then: .SignOut }))
+                if a.env.origin == "" { button(mut v, l, .Plain, "", "Another server", .Open(.Confirm { title: "Go to another server?", text: "This signs you out here first.", yes: "Sign out", then: .Elsewhere })) }
             }
         }
         v.gap(l.foot())

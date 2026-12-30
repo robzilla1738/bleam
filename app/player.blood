@@ -18,7 +18,7 @@ pub fn player(mut v: stage.Ui<Msg>, a: App, page: Look) {
 
         // Touching or clicking the picture itself.
         v.keyed("glass")
-        if !a.env.native_player { v.tap(stage.Tap { send: if a.env.touch { if shown { .Pull(.None) } else { .Moved } } else { .Toggle }, label: if p.phase is .Playing { "Pause" } else { "Play" }, focus: true }, stage.Style { pin: stage.cover() }) { mut v => } }
+        if !a.env.native_player { v.tap(stage.Tap { send: if a.env.touch { if shown { .Pull(.None) } else { .Moved } } else { .Toggle }, label: if a.env.touch { if shown { "Hide the controls" } else { "Show the controls" } } else if p.phase is .Playing { "Pause" } else { "Play" }, focus: true }, stage.Style { pin: stage.cover() }) { mut v => } }
         captions(mut v, l, p, shown)
 
         if p.phase is .Broken {

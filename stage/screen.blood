@@ -22,14 +22,21 @@ pub enum Patch {
 
 pub struct Offset { pub key: str, pub x: f32, pub y: f32 }
 
+/// What had focus on a page, by its name and place: ids don't outlive the page.
+pub struct Mark { pub page: str, pub name: str, pub at: u64, pub inside: str }
+
 pub struct Screen<M> {
     pub nodes: Vec<Node<M>>
     /// How far each scrolling node was scrolled, kept after it leaves.
     pub offsets: Vec<Offset>
+    pub marks: Vec<Mark>
+    /// The page last drawn, and how many lay under it.
+    priv page: str
+    priv depth: u64
     priv next_id: u32
 }
 
-pub fn Screen.new<M>() -> Screen<M> { Screen<M> { nodes: [], offsets: [], next_id: 1 } }
+pub fn Screen.new<M>() -> Screen<M> { Screen<M> { nodes: [], offsets: [], marks: [], page: "", depth: 0, next_id: 1 } }
 
 /// Shows `view`, and answers what changed since the last one.
 pub fn Screen.show<M: std.Clone>(mut s: Screen<M>, move view: Ui<M>, w: f32, h: f32) -> Vec<Patch> needs { Measure } {
@@ -136,6 +143,15 @@ pub fn Screen.submitted<M: std.Clone>(s: Screen<M>, id: u32) -> Option<M> {
     match s.find(id) { .Some(i) => s.nodes[i].submit.clone(), .None => Option<M>.None }
 }
 
+/// The field to go on to after field `id`: the next one of the same form, or 0 at its end.
+/// Fields belong to one form when the boxes that hold them and their labels are side by side.
+pub fn Screen.after<M>(s: Screen<M>, id: u32) -> u32 {
+    let .Some(i) = s.find(id) else { return 0 }
+    let form = s.nodes[s.nodes[i].parent.to_u64()].parent
+    for n in s.nodes[i + 1..] { if n.kind is .Field && s.nodes[n.parent.to_u64()].parent == form { return n.id } }
+    0
+}
+
 /// Notes how far node `id` is scrolled, and answers what it sends when its end is near.
 pub fn Screen.scrolled<M: std.Clone>(mut s: Screen<M>, id: u32, x: f32, y: f32) -> Option<M> {
     let .Some(i) = s.find(id) else { return .None }
@@ -227,3 +243,63 @@ pub fn Screen.toward<M>(s: Screen<M>, from: u32, way: Way, panel: str = "") -> O
 
 /// The distance between two spans, or below zero when they overlap.
 priv fn gap(a: f32, aw: f32, b: f32, bw: f32) -> f32 { (if a > b { a } else { b }) - (if a + aw < b + bw { a + aw } else { b + bw }) }
+
+// Focus on screens without a pointer -------------------------------------------------------------
+
+/// Node `id` has focus on `page`. `bar` is the key of what stays the same from page to page.
+pub fn Screen.lit<M>(mut s: Screen<M>, page: str, id: u32, bar: str) {
+    let .Some(i) = s.find(id) else { return }
+    let mark = Mark { page: page.clone(), name: s.nodes[i].hint.clone(), at: i, inside: if s.under(i, bar) { bar.clone() } else { "" } }
+    for j in 0..s.marks.len() { if s.marks[j].page == page { s.marks[j] = mark; return } }
+    s.marks.push(mark)
+}
+
+/// What should take focus now that `page` is drawn with `depth` pages under it, or 0 to leave focus alone.
+/// `fresh` is what the page itself asks for. Coming back to a page returns to what was left there. A page
+/// that asks for nothing leaves focus on what led to it, when that is still there: a tab, or the bar.
+pub fn Screen.landing<M>(mut s: Screen<M>, page: str, depth: u64, fresh: u32) -> u32 {
+    if page == s.page { return fresh }
+    let back = depth < s.depth
+    let from = s.page.clone()
+    s.page = page.clone()
+    s.depth = depth
+    if back && !s.barred(from) { for m in s.marks { if m.page == page { let same = s.like(m); if same != 0 { return same } } } }
+    if fresh == 0 { for m in s.marks { if m.page == from { let same = s.like(m); if same != 0 { return same } } } }
+    fresh
+}
+
+/// The first thing on the page that can be pressed, leaving out the bar, or 0.
+pub fn Screen.opening<M>(s: Screen<M>, bar: str) -> u32 {
+    for i in 0..s.nodes.len() { if s.nodes[i].tap is .Some(_) && !s.under(i, bar) { return s.nodes[i].id } }
+    0
+}
+
+/// Whether the bar had focus on `page`.
+priv fn Screen.barred<M>(s: Screen<M>, page: str) -> bool {
+    for m in s.marks { if m.page == page { return m.inside != "" } }
+    false
+}
+
+/// Whether node `i` is in the one called `key`.
+priv fn Screen.under<M>(s: Screen<M>, i: u64, key: str) -> bool {
+    let k = i.to_u32()
+    while k != NONE {
+        if s.nodes[k.to_u64()].key == key { return true }
+        k = s.nodes[k.to_u64()].parent
+    }
+    false
+}
+
+/// The node with a mark's name that is nearest to its old place.
+priv fn Screen.like<M>(s: Screen<M>, m: Mark) -> u32 {
+    let best = 0u32
+    let miss = u64.MAX
+    for i in 0..s.nodes.len() { if s.nodes[i].tap is .Some(_) && s.nodes[i].hint == m.name && (m.inside == "" || s.under(i, m.inside)) {
+        let off = if i > m.at { i - m.at } else { m.at - i }
+        if off < miss {
+            miss = off
+            best = s.nodes[i].id
+        }
+    } }
+    best
+}

@@ -16,7 +16,7 @@ fn define() needs { Ui, objc.Runtime, objc.ClassRuntime, std.Unsafe } {
         for name in ["_state", "_letters", "_panel", "_focus", "_dark", "_turns"] { let _ = objc.add_ivar(mut b, name, 8, 8, objc.ENC_U64) }
         method(mut b, c"application:didFinishLaunchingWithOptions:", objc.Imp.from_c_fn(Ui.launched_cb()), "B@:@@")
         let heard = objc.Imp.from_c_fn(Ui.heard_cb())
-        for name in [c"tick:", c"tapped:", c"chosen:", c"pressed:", c"lifted:", c"slid:", c"typed:", c"back:", c"keys:", c"arrived:", c"nowhere:", c"ended:", c"awake:", c"refit:",
+        for name in [c"tick:", c"tapped:", c"chosen:", c"pressed:", c"lifted:", c"slid:", c"typed:", c"back:", c"keys:", c"aside:", c"arrived:", c"nowhere:", c"ended:", c"awake:", c"refit:",
             c"textViewDidChange:", c"scrollViewDidScroll:", c"playerViewControllerDidEndDismissalTransition:"] { method(mut b, name, heard, "v@:@") }
         method(mut b, c"textFieldShouldReturn:", objc.Imp.from_c_fn(Ui.asked_cb()), "B@:@")
         method(mut b, c"command:", objc.Imp.from_c_fn(Ui.command_cb()), "q@:@")
@@ -123,7 +123,12 @@ fn open(scene: Obj) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRunti
     let back = Ui.init_gesture(Ui.alloc(if tv { Ui.tap_cls() } else { class_named(c"UIScreenEdgePanGestureRecognizer") ?? Ui.tap_cls() }), host, sel(c"back:"))
     if tv { Ui.set_presses(back, array([whole(5)])) } else { Ui.set_edges(back, 2) }
     Ui.add_gesture(ground, back)
-    if tv { s.menu = .Some(back) }
+    if tv { s.menu = .Some(back) } else {
+        // Touching anything but a field puts the keyboard away.
+        let aside = Ui.init_gesture(Ui.alloc(Ui.tap_cls()), host, sel(c"aside:"))
+        Ui.set_greedy(aside, false)
+        Ui.add_gesture(ground, aside)
+    }
 
     let news = Ui.center(Ui.news_cls())
     Ui.observe(news, host, sel(c"ended:"), ns("AVPlayerItemDidPlayToEndTimeNotification"), .None)
@@ -165,9 +170,11 @@ pub fn laid_out(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel) {
 pub fn asked(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, field: Option<Obj>) -> bool {
     provide { std.Unsafe } { provide { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockSys, objc.DarwinBlockRuntime } {
         let .Some(v) = field else { return true }
-        let _ = Ui.drop_keys(v)
+        // On to the next field, or done.
         let _ = std.hot.try_with_box_mut<State, bool>(kept("_state"), { mut s =>
-            if s.screen.submitted(node_of(v)) is .Some(m) { s.step(m) }
+            let next = s.screen.after(node_of(v))
+            if next == 0 || s.app.env.device is .Tv { let _ = Ui.drop_keys(v) }
+            if next == 0 { if s.screen.submitted(node_of(v)) is .Some(m) { s.step(m) } } else if s.app.env.device != .Tv { if s.views.lookup(next) is .Some(f) { let _ = Ui.take_keys(f) } }
             true
         })
     } }
@@ -205,7 +212,7 @@ pub fn cancels(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, v: Option<Obj>) -> bool
 /// Which view a touch is for. Boxes that can't be pressed pass it to the one around them that can, and
 /// ghosts let it through to what is behind.
 @c_fn("bleam_hit")
-pub fn hit(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, at: objc.CgPoint, event: Option<Obj>) -> Option<Obj> {
+pub fn hit(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, move at: objc.CgPoint, event: Option<Obj>) -> Option<Obj> {
     provide { Ui, objc.Runtime } {
         let me = Obj { raw: this.raw() }
         let .Some(own) = class_named(c"BleamBox") else { return .None }
@@ -251,8 +258,12 @@ pub fn focused(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, context: Obj, together:
             if from is .Some(v) { s.dim(v) }
             if to is .Some(v) {
                 s.lit = node_of(v)
+                if s.app.sheet == .None { s.screen.lit(s.spot(), s.lit, bleam.app.BAR) }
                 s.light(v)
-            } else { Ui.remove(s.ring) }
+            } else {
+                s.lit = 0
+                Ui.remove(s.ring)
+            }
             true
         })
     } }
@@ -264,6 +275,11 @@ fn State.face(s: State, v: Obj) -> Option<(Obj, stage.Node<bleam.app.Msg>)> need
     let n = s.screen.nodes[i]
     if n.style.hover is .Lift && n.first != stage.NONE {
         let c = s.screen.nodes[n.first.to_u64()]
+        if s.views.lookup(c.id) is .Some(x) { return .Some((x, c.clone())) }
+    }
+    // A field without looks of its own sits in a box that has them.
+    if n.kind is .Field && n.style.radius == 0.0 && n.parent != stage.NONE {
+        let c = s.screen.nodes[n.parent.to_u64()]
         if s.views.lookup(c.id) is .Some(x) { return .Some((x, c.clone())) }
     }
     .Some((v, n.clone()))

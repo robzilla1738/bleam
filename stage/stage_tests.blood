@@ -114,3 +114,41 @@ test "arrow keys go to the nearest neighbour" {
         assert s.toward(s.nodes[at(0, 2)].id, .Right) == .None
     }
 }
+
+/// A page with a bar over a row of titles.
+fn paged(mut s: Screen<Msg>, key: str, titles: Vec<str>) needs { Measure } {
+    let _ = s.show(build<Msg>({ mut v =>
+        v.keyed(key)
+        v.col(Style {}) { mut v =>
+            v.keyed("bar")
+            v.row(Style {}) { mut v => for name in ["Home", "Films"] { v.tap(Tap { send: Msg.Go(0), label: name.clone() }, Style { w: .Px(50.0), h: .Px(20.0) }) { mut v => } } }
+            for name in titles { v.tap(Tap { send: Msg.Go(1), label: name.clone() }, Style { w: .Px(50.0), h: .Px(50.0) }) { mut v => } }
+        }
+    }), 400.0, 400.0)
+}
+
+fn named(s: Screen<Msg>, name: str) -> u32 {
+    for n in s.nodes { if n.hint == name { return n.id } }
+    0
+}
+
+test "going back returns to what had focus, and the bar keeps it" {
+    provide { Plain } {
+        let s = Screen.new<Msg>()
+        paged(mut s, "home", ["Resume", "Red Static", "Films"])
+        assert s.landing("home", 1, named(s, "Resume")) == named(s, "Resume")
+        s.lit("home", named(s, "Red Static"), "bar")
+        // Opening a title goes to what it asks for.
+        paged(mut s, "title", ["Play"])
+        assert s.landing("title", 2, named(s, "Play")) == named(s, "Play")
+        s.lit("title", named(s, "Play"), "bar")
+        // Back again, with a new title in front of the old ones.
+        paged(mut s, "home", ["Resume", "Glasshouse", "Red Static", "Films"])
+        assert s.landing("home", 1, named(s, "Resume")) == named(s, "Red Static")
+        assert s.landing("home", 1, 0) == 0
+        // The bar's Films, not the title of that name.
+        s.lit("home", named(s, "Films"), "bar")
+        paged(mut s, "films", ["Films"])
+        assert s.landing("films", 1, 0) == named(s, "Films")
+    }
+}

@@ -14,7 +14,7 @@ pub fn App.featured(a: App) -> Option<bleam.api.Card> {
 }
 
 pub fn home(mut v: stage.Ui<Msg>, a: App, l: Look) {
-    v.scroll("/", stage.Style { w: .Full, h: .Full }, .None) { mut v =>
+    leaf(mut v, a, l, "/", .None) { mut v =>
         match a.home {
             .Waiting => pending(mut v, l),
             .Failed(why) => {
@@ -177,7 +177,7 @@ pub fn library(mut v: stage.Ui<Msg>, a: App, l: Look, id: i64) {
     let kind = "movies"
     for x in a.libraries { if x.id == id { name = x.name.clone(); kind = x.kind.clone() } }
     let g = match a.grid(id) { .Some(i) => a.grids[i].clone(), .None => Grid { library: id } }
-    v.scroll("/library/$id", stage.Style { w: .Full, h: .Full }, .Some(Msg.More(id))) { mut v =>
+    leaf(mut v, a, l, "/library/$id", .Some(Msg.More(id))) { mut v =>
         let many = if g.total < 0 { "" } else { match kind { "movies" => count(g.total, "film", "films"), "shows" => count(g.total, "show", "shows"), _ => count(g.total, "video", "videos") } }
         page_title(mut v, l, name, many)
         v.shelf("filters-$id", stage.Style { pad: stage.sides(l.gutter, l.halo()), gap: 8.0 * l.k, align: .Center }) { mut v =>
@@ -220,7 +220,7 @@ pub fn browse(mut v: stage.Ui<Msg>, a: App, l: Look) {
 // Search and list ---------------------------------------------------------------------------------
 
 pub fn search(mut v: stage.Ui<Msg>, a: App, l: Look) {
-    v.scroll("/search", stage.Style { w: .Full, h: .Full }, .None) { mut v =>
+    leaf(mut v, a, l, "/search", .None) { mut v =>
         v.col(stage.Style { pad: stage.edges(l.head() + (if l.form is .Phone { 2.0f32 } else { 26.0f32 }), l.gutter, 26.0 * l.k, l.gutter) }) { mut v =>
             v.row(stage.Style { h: .Px((if l.form is .Phone { 50.0f32 } else { 64.0f32 }) * l.k), max_w: 760.0 * l.k, pad: stage.sides(18.0 * l.k, 0.0), gap: 12.0 * l.k, align: .Center, radius: 16.0 * l.k, fill: .Flat(l.ink.fade(0.08)), border: 1.0, line: l.ink.fade(0.14) }) { mut v =>
                 v.icon("search", 20.0 * l.k, l.soft)
@@ -247,7 +247,7 @@ pub fn search(mut v: stage.Ui<Msg>, a: App, l: Look) {
 }
 
 pub fn list(mut v: stage.Ui<Msg>, a: App, l: Look) {
-    v.scroll("/list", stage.Style { w: .Full, h: .Full }, .None) { mut v =>
+    leaf(mut v, a, l, "/list", .None) { mut v =>
         page_title(mut v, l, "My list", "")
         match a.list {
             .Waiting => pending(mut v, l),
