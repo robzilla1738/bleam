@@ -6,7 +6,7 @@ priv fn holds(c: bleam.api.Collection) -> str {
     if c.count == 0 { return "Nothing yet" }
     let films = true
     for x in c.items { if x.kind != "movie" { films = false } }
-    let n = if films { count(c.count, "film", "films") } else { count(c.count, "title", "titles") }
+    let n = if c.music { count(c.count, "song", "songs") } else if films { count(c.count, "film", "films") } else { count(c.count, "title", "titles") }
     if c.duration > 0 { "$n, ${length(c.duration)}" } else { n }
 }
 
@@ -22,6 +22,10 @@ priv fn deck(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Collection, wid
             }) { mut v => v.icon("playlist", width * 0.24, l.faint) }
             return
         }
+        if c.music {
+            v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), bottom: .Some(0.0) }) }) { mut v => sleeve(mut v, a, l, c, width) }
+            return
+        }
         // The ones behind are narrower and darker, and only their top edge shows.
         for back in [2u64, 1] {
             if back >= c.items.len() { continue }
@@ -34,6 +38,31 @@ priv fn deck(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Collection, wid
             }) { _ => }
         }
         v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), bottom: .Some(0.0) }) }) { mut v => poster(mut v, a, l, bleam.api.Card { watched: false, unwatched: 0, ..c.items[0].clone() }, width) }
+    }
+}
+
+/// A playlist of music is a cover with its own name above, like a cassette's card.
+priv fn sleeve(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Collection, width: f32) {
+    let o = of(l, c.items[0])
+    v.col(stage.Style { w: .Px(width), h: .Px(width * 1.5), radius: 9.0 * l.k, clip: true, fill: .Flat(o.tint), shadow: .Soft }) { mut v =>
+        v.col(stage.Style { grow: 1.0, pad: stage.all(width * 0.08), justify: .End }) { mut v =>
+            v.text(c.title, stage.Type { size: width * 0.125, weight: 800, stretch: 125, leading: 1.02, track: -14.0, color: o.on_tint(), lines: 3 })
+        }
+        v.stack(stage.Style { w: .Px(width), h: .Px(width), clip: true }) { mut v => mosaic(mut v, a, l, c, width) }
+    }
+}
+
+/// The covers of the first four albums in a playlist, or one when there aren't as many.
+priv fn mosaic(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Collection, width: f32) {
+    let some: Vec<bleam.api.Card> = []
+    for x in c.items { if some.len() < 4 && !some.any({ y => y.show == x.show }) { some.push(x.clone()) } }
+    if some.len() < 4 {
+        cover(mut v, a, l, some[0], width)
+        return
+    }
+    let half = width / 2.0
+    v.row(stage.Style { w: .Px(width), h: .Px(width), radius: 9.0 * l.k, clip: true, shadow: .Soft, wrap: true }) { mut v =>
+        for x in some { front(mut v, a, l, x, half) }
     }
 }
 
@@ -82,7 +111,7 @@ pub fn collections(mut v: stage.Ui<Msg>, a: App, l: Look) {
         if some.len() == 0 {
             blank(mut v, l, "playlist", "No collections yet", "Films that belong to a series are gathered here by themselves. You can also start a collection from any title's page.", .None)
         } else {
-            grid_of(mut v, l, some.len(), false) { mut v, i, width => deck_tile(mut v, a, l, some[i], width, i == 0) }
+            grid_of(mut v, l, some.len(), .Poster) { mut v, i, width => deck_tile(mut v, a, l, some[i], width, i == 0) }
         }
         v.gap(l.foot())
     }
@@ -100,8 +129,8 @@ pub fn collection(mut v: stage.Ui<Msg>, a: App, l: Look, id: i64) {
         }
         heading(mut v, a, l, c)
         v.gap(28.0 * l.k)
-        if c.items.len() == 0 { blank(mut v, l, "playlist", "Nothing in here yet", "Open a film or a show and choose “Add to a playlist”.", .None) }
-        else if c.kind == "collection" && !a.arranging { grid_of(mut v, l, c.items.len(), false) { mut v, i, width => poster_tile(mut v, a, l, c.items[i], width) } }
+        if c.items.len() == 0 { blank(mut v, l, "playlist", "Nothing in here yet", "Open a film, a show or an album and choose “Add to a playlist”.", .None) }
+        else if c.kind == "collection" && !a.arranging { grid_of(mut v, l, c.items.len(), .Poster) { mut v, i, width => poster_tile(mut v, a, l, c.items[i], width) } }
         else { running_order(mut v, a, l, c) }
         v.gap(l.foot())
     }
@@ -109,36 +138,60 @@ pub fn collection(mut v: stage.Ui<Msg>, a: App, l: Look, id: i64) {
 
 /// The first title with a picture lights the page.
 pub fn cover_card(c: bleam.api.Collection) -> Option<bleam.api.Card> {
-    for x in c.items { if x.wide != "" { return .Some(x.clone()) } }
+    for x in c.items { if x.wide != "" || c.music { return .Some(x.clone()) } }
     if c.items.len() > 0 { .Some(c.items[0].clone()) } else { .None }
 }
 
 priv fn heading(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Collection) {
+    if c.music && c.items.len() > 0 {
+        let size: f32 = match l.form { .Phone => l.w * 0.46, .Tv => 380.0, .Wide => (l.w * 0.21).clamp(180.0, 290.0) }
+        bill(mut v, l, size, { mut v => mosaic(mut v, a, l, c, size) }) { mut v => v.col(stage.Style { gap: 18.0 * l.k }) { mut v =>
+            naming(mut v, l, c)
+            handles(mut v, a, l, c)
+        } }
+        return
+    }
     let tall: f32 = match l.form { .Phone => l.w * 0.80, .Tv => 560.0, .Wide => (l.w * 0.32).clamp(380.0, 560.0) }
     v.keyed("top")
     v.stack(stage.Style { h: .Px(tall), clip: true }) { mut v =>
         if cover_card(c) is .Some(x) { backdrop(mut v, a, l, x, tall) }
-        v.col(stage.Style {
-            pin: .Some(stage.Pin { left: .Some(l.gutter), right: .Some(l.gutter), bottom: .Some(0.0) }), gap: 12.0 * l.k, align: .Start, enter: .Rise,
-        }) { mut v =>
-            v.text(if c.kind == "playlist" { "Playlist" } else { "Collection" }, one_line(tinted(l.strong(), l.tint)))
-            v.text(c.title, stage.Type { lines: 3, ..l.display(match l.form { .Phone => 34.0, .Tv => 56.0, .Wide => (l.w * 0.046).clamp(40.0, 72.0) }) }, stage.Style { max_w: 980.0 * l.k })
-            v.text(holds(c), one_line(tinted(stage.Type { weight: 550, tabular: true, ..l.body() }, l.ink.fade(0.86))))
-        }
+        let foot = stage.Pin { left: .Some(l.gutter), right: .Some(l.gutter), bottom: .Some(0.0) }
+        v.stack(stage.Style { pin: .Some(foot), enter: .Rise }) { mut v => naming(mut v, l, c) }
     }
     v.gap(18.0 * l.k)
-    v.col(stage.Style { pad: stage.sides(l.gutter, 0.0), gap: 20.0 * l.k }) { mut v =>
+    v.col(stage.Style { pad: stage.sides(l.gutter, 0.0) }) { mut v => handles(mut v, a, l, c) }
+}
+
+/// What it is, what it is called and how much is in it.
+priv fn naming(mut v: stage.Ui<Msg>, l: Look, c: bleam.api.Collection) {
+    v.col(stage.Style { gap: 12.0 * l.k, align: .Start }) { mut v =>
+        v.text(if c.kind == "playlist" { "Playlist" } else { "Collection" }, one_line(tinted(l.strong(), l.tint)))
+        let size: f32 = match l.form { .Phone => 34.0, .Tv => 56.0, .Wide => (l.w * 0.046).clamp(40.0, 72.0) }
+        v.text(c.title, stage.Type { lines: 3, ..l.display(size) }, stage.Style { max_w: 980.0 * l.k })
+        v.text(holds(c), one_line(tinted(stage.Type { weight: 550, tabular: true, ..l.body() }, l.ink.fade(0.86))))
+    }
+}
+
+/// What can be done with it, and what it is about.
+priv fn handles(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Collection) {
+    v.col(stage.Style { gap: 20.0 * l.k }) { mut v =>
         v.row(stage.Style { gap: 10.0 * l.k, align: .Center, wrap: true }) { mut v =>
             if c.items.len() > 0 {
-                button(mut v, l, .Bright, if a.opening { "spinner" } else { "play" }, if begun(c) { "Resume" } else { "Play" }, .PlayAll(c.id, false), true)
+                let icon = if a.opening is .Some(_) { "spinner" } else { "play" }
+                button(mut v, l, .Bright, icon, if begun(c) { "Resume" } else { "Play" }, .PlayAll(c.id, false), true)
                 if c.items.len() > 2 { button(mut v, l, .Quiet, "shuffle", "Shuffle", .PlayAll(c.id, true)) }
             }
             if c.mine {
-                if c.items.len() > 1 { round(mut v, l, "arrange", if a.arranging { "Done arranging" } else { "Arrange" }, .Arrange(!a.arranging), a.arranging) }
+                if c.items.len() > 1 {
+                    round(mut v, l, "arrange", if a.arranging { "Done arranging" } else { "Arrange" }, .Arrange(!a.arranging), a.arranging)
+                }
                 round(mut v, l, "edit", "Change its name", .Open(.Collection(c.id)))
             }
         }
-        if c.overview != "" { v.text(c.overview, stage.Type { size: 16.0 * l.k, leading: 1.55, color: l.ink.fade(0.80) }, stage.Style { max_w: 720.0 * l.k }) }
+        if c.overview != "" {
+            let t = stage.Type { size: 16.0 * l.k, leading: 1.55, color: l.ink.fade(0.80) }
+            v.text(c.overview, t, stage.Style { max_w: 720.0 * l.k })
+        }
     }
 }
 
@@ -152,15 +205,15 @@ priv fn running_order(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Collec
             let x = c.items[i]
             v.keyed("m${x.id}")
             v.row(stage.Style { gap: 8.0 * l.k, align: .Center }) { mut v =>
-                v.tap(stage.Tap { send: .PlayIn(c.id, x.id), label: "Play ${x.title}" }, stage.Style {
+                v.tap(stage.Tap { send: if c.music { .PlayFromList(.Collection(c.id), x.id) } else { .PlayIn(c.id, x.id) }, label: "Play ${x.title}", on: a.hearing(x) }, stage.Style {
                     grow: 1.0, pad: stage.all(10.0 * l.k), gap: (if phone { 12.0f32 } else { 20.0f32 }) * l.k, radius: 14.0 * l.k, align: .Center, hover: .Fill(l.ink.fade(0.07)), ease: 160,
                 }) { mut v =>
                     if !phone { v.text("${i + 1}", stage.Type { size: 15.0 * l.k, weight: 700, leading: 1.3, color: l.tint, tabular: true, lines: 1 }, stage.Style { w: .Px(24.0 * l.k) }) }
-                    frame(mut v, a, of(l, x), x, picture * l.k, false)
+                    if c.music { thumb(mut v, a, l, x, 48.0 * l.k, a.hearing(x)) } else { frame(mut v, a, of(l, x), x, picture * l.k, false) }
                     v.col(stage.Style { grow: 1.0, gap: 3.0 * l.k }) { mut v =>
                         v.text(x.title, stage.Type { lines: if phone { 2 } else { 1 }, ..l.strong() })
-                        let from = if x.show_title != "" { "${x.show_title}, ${place(x)}" } else if x.year > 0 { "${x.year}" } else { "" }
-                        let long = if x.position > 0 { "${length(x.duration - x.position)} left" } else if x.duration > 0 { length(x.duration) } else { "" }
+                        let from = if c.music { x.artist.clone() } else if x.show_title != "" { "${x.show_title}, ${place(x)}" } else if x.year > 0 { "${x.year}" } else { "" }
+                        let long = if c.music { clock(x.duration) } else if x.position > 0 { "${length(x.duration - x.position)} left" } else if x.duration > 0 { length(x.duration) } else { "" }
                         v.text(if from != "" && long != "" { "$from · $long" } else { "$from$long" }, one_line(l.small()))
                     }
                 }
@@ -168,7 +221,7 @@ priv fn running_order(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Collec
                     if i > 0 { round(mut v, l, "up", "Move ${x.title} up", .Shift(c.id, x.id, -1)) } else if !phone { v.gap(44.0 * l.k) }
                     if i + 1 < c.items.len() { round(mut v, l, "down", "Move ${x.title} down", .Shift(c.id, x.id, 1)) } else if !phone { v.gap(44.0 * l.k) }
                     round(mut v, l, "close", "Take ${x.title} out", .Put(c.id, x.id, false))
-                }
+                } else if c.music { dots(mut v, l, "More about ${x.title}", .Open(.Track { card: x.clone(), turn: .None })) }
             }
         }
     }
@@ -184,15 +237,16 @@ priv fn begun(c: bleam.api.Collection) -> bool {
 
 // Panels ------------------------------------------------------------------------------------------
 
-/// Where to put a title: into playlists, and for the owner into collections.
-pub fn gather_panel(mut v: stage.Ui<Msg>, a: App, l: Look, id: i64) {
-    let d = a.title(id)
-    let name = match d { .Some(x) => x.card.title.clone(), .None => "this title" }
-    let within: Vec<i64> = match d { .Some(x) => x.within.clone(), .None => [] }
-    panel_title(mut v, l, "Add $name to", "")
+/// Where to put a title: into playlists, and for the owner into collections. Music goes with music.
+pub fn gather_panel(mut v: stage.Ui<Msg>, a: App, l: Look, card: bleam.api.Card) {
+    let id = card.id
+    let music = is_music(card.kind)
+    let within: Vec<i64> = match a.title(id) { .Some(x) => x.within.clone(), .None => [] }
+    panel_title(mut v, l, "Add ${card.title} to", "")
     for kind in ["playlist", "collection"] {
-        if kind == "collection" && !a.owner() { continue }
+        if kind == "collection" && (!a.owner() || music) { continue }
         let some = a.of_kind(kind)
+        some.retain({ c => c.count == 0 || c.music == music })
         if some.len() == 0 { continue }
         v.col(stage.Style { gap: 9.0 }) { mut v =>
             v.text(if kind == "playlist" { "Your playlists" } else { "Collections, for everyone" }, stage.Type { weight: 600, ..l.small() })
@@ -206,14 +260,14 @@ pub fn gather_panel(mut v: stage.Ui<Msg>, a: App, l: Look, id: i64) {
         }
     }
     v.stack(stage.Style { h: .Px(1.0), fill: .Flat(l.hair) }) { _ => }
-    new_group(mut v, a, l, false)
+    new_group(mut v, a, l, false, music)
     panel_end(mut v, a, l, "Make it")
 }
 
 /// The name of a new playlist or collection.
-priv fn new_group(mut v: stage.Ui<Msg>, a: App, l: Look, focus: bool) {
+priv fn new_group(mut v: stage.Ui<Msg>, a: App, l: Look, focus: bool, music: bool) {
     entry(mut v, l, if a.forms.kind == "collection" { "A new collection" } else { "A new playlist" }, .Title, a.forms.title, "Its name", .Text, focus)
-    if a.owner() {
+    if a.owner() && !music {
         v.row(stage.Style { gap: 8.0, wrap: true }) { mut v =>
             choice(mut v, l, "Playlist, for you", a.forms.kind != "collection", .Kind("playlist"))
             choice(mut v, l, "Collection, for everyone", a.forms.kind == "collection", .Kind("collection"))
@@ -225,7 +279,7 @@ priv fn new_group(mut v: stage.Ui<Msg>, a: App, l: Look, focus: bool) {
 pub fn collection_panel(mut v: stage.Ui<Msg>, a: App, l: Look, id: i64) {
     let .Some(c) = a.collection(id) else {
         panel_title(mut v, l, "New playlist", "")
-        new_group(mut v, a, l, true)
+        new_group(mut v, a, l, true, false)
         panel_end(mut v, a, l, "Make it")
         return
     }
@@ -270,24 +324,24 @@ pub fn first_of(items: Vec<bleam.api.Card>) -> u64 {
 }
 
 /// Whether `playing` is what the queue's `c` stands for. A show stands for each of its episodes.
-priv fn stands_for(c: bleam.api.Card, playing: bleam.api.Card) -> bool { c.id == playing.id || (c.kind == "show" && playing.show == c.id) }
+fn stands_for(c: bleam.api.Card, playing: bleam.api.Card) -> bool { c.id == playing.id || (c.kind == "show" && playing.show == c.id) }
 
-/// Says what comes after `info` when it is part of a queue, and notes how far the queue has got.
-fn App.follow(mut a: App, info: bleam.api.PlayInfo) -> Option<bleam.api.Card> {
-    if a.queue.len() == 0 { return info.next.clone() }
-    if a.turn + 1 < a.queue.len() && !stands_for(a.queue[a.turn], info.item) && stands_for(a.queue[a.turn + 1], info.item) { a.turn += 1 }
-    // A show in a queue goes on through its own episodes first.
-    if a.queue[a.turn].kind == "show" && info.next is .Some(_) { return info.next.clone() }
+/// What comes after `info`: the next in the queue, once a show in it has gone through its episodes.
+fn App.after(a: App, info: bleam.api.PlayInfo) -> Option<bleam.api.Card> {
+    if a.queue.len() == 0 || (a.queue[a.turn].kind == "show" && info.next is .Some(_)) { return info.next.clone() }
     if a.turn + 1 < a.queue.len() { .Some(a.queue[a.turn + 1].clone()) } else { .None }
 }
 
-/// Starts `items` at place `at`.
-fn App.play_queue(mut a: App, mut fx: Vec<Effect>, items: Vec<bleam.api.Card>, at: u64) {
-    if at >= items.len() { return }
-    a.queue = items.clone()
-    a.turn = at
-    let id = items[at].id
-    a.request_play(mut fx, id, -1, "")
+/// Plays a collection from one of its titles on, or all of it in no order. `start` is as for [[bleam.app.Opening]].
+fn App.play_through(mut a: App, mut fx: Vec<Effect>, c: bleam.api.Collection, at: u64, mixed: bool, start: i64) {
+    if c.music {
+        a.hear(mut fx, c.items, at, mixed)
+        return
+    }
+    let queue = if mixed { shuffled(c.items, a.env.now) } else { c.items.clone() }
+    if at >= queue.len() { return }
+    let id = queue[at].id
+    a.request_play(mut fx, id, -1, "", Opening { queue, turn: at, start })
 }
 
 /// Moves a title in a collection by one place, at once here and then on the server.

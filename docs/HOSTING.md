@@ -2,7 +2,7 @@
 
 ## Folders and file names
 
-Give each library its own folder. A library holds films, shows or home videos.
+Give each library its own folder. A library holds films, shows, home videos or music.
 
 ```
 Films/
@@ -27,6 +27,29 @@ Common release names work too. What Bleam uses, in this order:
 Pictures called `poster`, `folder` or `cover`, and `fanart`, `backdrop` or `background`, are used when the folder holds one title. `<video name>-poster.jpg` always is. Next comes a cover inside the video file. Without any of these, Bleam takes a frame from the film and draws a poster.
 
 You can also correct a title, its year and its description on its own page.
+
+### Music
+
+```
+Music/
+  Maren Holt/
+    artist.jpg
+    Slow Rooms (2022)/
+      cover.jpg
+      01 - Low Water.flac
+      01 - Low Water.lrc
+      02 - Ember.flac
+  Songs for the Last Train/
+    CD 1/
+      01 - Paper Cartographers - Platform Nine.mp3
+```
+
+- **Artists, albums and numbers** come from each file's tags. Where a tag is missing, Bleam uses the names of the file and its folders, in the forms above.
+- **An album by several artists** goes under Various Artists, unless its tags say who the album is by.
+- **Covers** are pictures called `cover`, `folder`, `front` or `album` beside the songs, or else the one inside a file. An artist's picture is `artist`, `folder`, `poster` or `photo` in their folder, or else their newest album's cover.
+- **Words** come from a `.lrc` or `.txt` file with the song's name, or from its tags. With the times of an `.lrc` file they scroll along.
+
+A song in a format a device can't play is converted once, and the copy is kept for two weeks after it was made.
 
 ## The command
 

@@ -54,7 +54,7 @@ priv fn route(ask: bleam.server.wire.Ask, site: Site, hub: std.sync.Mutex<bleam.
 }
 
 priv fn api(ask: bleam.server.wire.Ask, site: Site, hub: std.sync.Mutex<bleam.server.hub.State>) -> bleam.server.wire.Answer
-    needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Random }
+    needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random }
     fails { bleam.server.auth.Refused, sql.Error }
 {
     let verb = if ask.method is .Head { "GET" } else { ask.method.name() }
@@ -108,7 +108,12 @@ priv fn api(ask: bleam.server.wire.Ask, site: Site, hub: std.sync.Mutex<bleam.se
         },
         "GET search" => bleam.server.wire.json(bleam.server.catalog.search(lens, ask.param("q"))?),
         "GET libraries" => if id > 0 && sub == "items" { grid(ask, lens, id)? } else { libraries(lens, hub)? },
-        "GET items" => bleam.server.wire.json(bleam.server.catalog.detail(lens, id)?),
+        "GET items" => match sub {
+            "" => bleam.server.wire.json(bleam.server.catalog.detail(lens, id)?),
+            "tracks" => bleam.server.wire.json(bleam.server.catalog.tracks(lens, id)?),
+            "lyrics" => bleam.server.wire.json(words(lens, id)?),
+            _ => fail missing(),
+        },
         "POST items" => act(ask, me, lens, site, hub, id, sub)?,
         "PUT items" => {
             owner(me)?

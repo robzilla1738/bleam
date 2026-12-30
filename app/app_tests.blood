@@ -1,7 +1,7 @@
 namespace bleam.app
 
 fn env() -> Env {
-    Env { origin: "http://tv", now: 1_000_000, caps: bleam.api.Caps { containers: ["mp4"], video: ["h264"], audio: ["aac"], hls: false, max_height: 0 } }
+    Env { origin: "http://tv", now: 1_000_000, caps: bleam.api.Caps { containers: ["mp4"], video: ["h264"], audio: ["aac"], music: ["flac/flac"], hls: false, max_height: 0 } }
 }
 
 fn card(id: i64, title: str) -> bleam.api.Card {

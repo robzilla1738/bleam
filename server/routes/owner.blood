@@ -11,7 +11,7 @@ priv fn activity(hub: std.sync.Mutex<bleam.server.hub.State>) -> bleam.server.wi
     let playing = hub.with({ mut s =>
         let out: Vec<bleam.api.NowPlaying> = []
         for p in s.plays {
-            if p.state == "stopped" { continue }
+            if p.state == "stopped" || p.state == "ready" { continue }
             out.push(bleam.api.NowPlaying {
                 session: p.id.clone(), user: p.user_name.clone(), hue: p.hue.to_u32(), device: p.device.clone(), item: p.card.clone(),
                 state: p.state.clone(), mode: p.plan.mode.clone(), reason: p.plan.reason.clone(), position: p.position, quality: p.plan.height,

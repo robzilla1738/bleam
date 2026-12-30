@@ -11,7 +11,7 @@ pub fn history(mut v: stage.Ui<Msg>, a: App, l: Look) {
                 .Failed(why) => blank(mut v, l, "warning", "Your history isn't here", why, .Some(("Try again", Msg.Retry))),
                 .Ready(h) => {
                     if h.entries.len() == 0 {
-                        blank(mut v, l, "history", "Nothing yet", "What you watch for more than a minute shows up here.", .None)
+                        blank(mut v, l, "history", "Nothing yet", "What you watch or hear for more than a minute shows up here.", .None)
                         return
                     }
                     v.col(stage.Style { gap: (if l.form is .Tv { 20.0f32 } else { 8.0f32 }) * l.k }) { mut v =>
@@ -42,8 +42,9 @@ priv fn viewing(mut v: stage.Ui<Msg>, a: App, l: Look, x: bleam.api.Viewing, foc
             // Where they are in it now says nothing about that evening.
             frame(mut v, a, o, bleam.api.Card { position: 0, watched: false, unwatched: 0, ..c.clone() }, (if small { 112.0f32 } else { 156.0f32 }) * l.k, false)
             v.col(stage.Style { grow: 1.0, gap: 3.0 }) { mut v =>
-                v.text(if c.show_title != "" { c.show_title } else { c.title }, one_line(l.strong()))
-                if c.show_title != "" { v.text("${place(c)} · ${c.title}", one_line(l.small())) }
+                let names = named(c)
+                v.text(names.0, one_line(l.strong()))
+                if c.show_title != "" { v.text(names.1, one_line(l.small())) }
                 v.text("On ${x.device}, ${ago(x.at, a.env.now)}", one_line(tinted(l.small(), l.faint)))
             }
             if !small { v.text(length(x.watched), stage.Type { tabular: true, ..one_line(tinted(l.small(), l.soft)) }) }

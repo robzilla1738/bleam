@@ -60,6 +60,19 @@ pub fn place(c: bleam.api.Card) -> str {
     if c.last_episode > c.episode { "S${c.season} E${c.episode}–${c.last_episode}" } else { "S${c.season} E${c.episode}" }
 }
 
+/// The two lines that say what something is: `Harbour` and `S2 E5 · Night Ferry`, `Low Water` and `Maren Holt`.
+pub fn named(c: bleam.api.Card) -> (str, str) {
+    if is_music(c.kind) { return (c.title.clone(), c.artist.clone()) }
+    if c.kind == "episode" { return (c.show_title.clone(), "${place(c)} · ${c.title}") }
+    if c.show_title != "" { return (c.show_title.clone(), c.title.clone()) }
+    (c.title.clone(), if c.year > 0 { "${c.year}" } else { "" })
+}
+
+/// What something is called where its kind isn't clear: `Harbour, Night Ferry`, `Low Water, Maren Holt`.
+pub fn full_name(c: bleam.api.Card) -> str {
+    if is_music(c.kind) { if c.artist != "" { "${c.title}, ${c.artist}" } else { c.title.clone() } } else if c.show_title != "" { "${c.show_title}, ${c.title}" } else { c.title.clone() }
+}
+
 /// `4K`, `1080p`.
 pub fn picture(height: i64, width: i64) -> str {
     if width >= 3_800 || height >= 2_100 { "4K" } else if width >= 1_900 || height >= 1_060 { "1080p" } else if width >= 1_270 || height >= 700 { "720p" } else if height > 0 { "${height}p" } else { "" }

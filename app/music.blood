@@ -1,0 +1,230 @@
+/// Playing music: the queue, going through it, and having the next track ready in time.
+///
+/// Music plays in the same place as a film, `playing[0]`, so there is one way to pause, seek and report.
+/// It differs in having no page it must be on: it plays while someone looks around.
+namespace bleam.app
+
+/// How long before the end of a track the next one is made ready.
+priv const SOON: i64 = 20_000
+
+pub fn is_music(kind: str) -> bool { kind == "track" || kind == "album" || kind == "artist" }
+
+/// Whether music is on.
+pub fn App.tuned(a: App) -> bool { a.on() && a.playing[0].info.item.kind == "track" }
+
+/// Whether `c` is the track that is on.
+pub fn App.hearing(a: App, c: bleam.api.Card) -> bool { a.tuned() && a.playing[0].info.item.id == c.id }
+
+/// Which place in the queue comes after this one. `asked` is set when someone wants to go on from a track that repeats.
+pub fn App.following(a: App, asked: bool) -> Option<u64> {
+    if a.queue.len() == 0 { return .None }
+    if a.loops == .One && !asked { return .Some(a.turn) }
+    if a.turn + 1 < a.queue.len() { return .Some(a.turn + 1) }
+    if a.loops == .Off { .None } else { .Some(0) }
+}
+
+/// Plays `items` from place `at` on, or all of them in no order.
+fn App.hear(mut a: App, mut fx: Vec<Effect>, items: Vec<bleam.api.Card>, at: u64, mixed: bool, shared: str = "") {
+    if at >= items.len() { return }
+    let queue = if mixed { shuffled(items, a.env.now) } else { items.clone() }
+    let turn = if mixed { 0 } else { at }
+    let id = queue[turn].id
+    a.request_play(mut fx, id, -1, shared, Opening { queue, turn, straight: if mixed { items.clone() } else { [] }, start: 0 })
+}
+
+/// Goes to a place in the queue.
+fn App.turn_to(mut a: App, mut fx: Vec<Effect>, turn: u64) {
+    let id = a.queue[turn].id
+    let shared = a.playing[0].shared.clone()
+    let o = Opening { queue: a.queue.clone(), turn, straight: a.straight.clone(), start: 0, onward: true }
+    if a.ahead is .Some(.Ready(p)) { if p.item.id == id {
+        // It is already here.
+        let info = p.clone()
+        a.report(mut fx, "stopped")
+        a.opening = .Some(o)
+        a.begin(mut fx, info, shared)
+        return
+    } }
+    a.request_play(mut fx, id, -1, shared, o)
+}
+
+/// Goes on to the next track. When there is none, music that ran out ends, and pressing Next does nothing.
+fn App.next_track(mut a: App, mut fx: Vec<Effect>, asked: bool) {
+    match a.following(asked) { .Some(t) => a.turn_to(mut fx, t), .None => if !asked { a.leave(mut fx) } }
+}
+
+/// Goes back to the start of the track, or from there to the one before.
+fn App.previous(mut a: App, mut fx: Vec<Effect>) {
+    if !a.tuned() { return }
+    let before: Option<u64> = if a.turn > 0 { .Some(a.turn - 1) } else if a.loops == .All { .Some(a.queue.len() - 1) } else { .None }
+    match before { .Some(t) => if a.playing[0].position < 3_000 { a.turn_to(mut fx, t) } else { a.seek(mut fx, 0) }, .None => a.seek(mut fx, 0) }
+}
+
+/// Moves on from a track that can't be played, so that one bad file doesn't end the music.
+fn App.pass_over(mut a: App, mut fx: Vec<Effect>, turn: u64, why: str) {
+    if turn + 1 < a.queue.len() {
+        a.say(why, true)
+        a.turn_to(mut fx, turn + 1)
+        return
+    }
+    a.playing[0].phase = .Broken
+    a.playing[0].error = why.clone()
+}
+
+/// Mixes what is left of the queue, or puts all of it back in order.
+fn App.mix(mut a: App, mut fx: Vec<Effect>) {
+    if a.queue.len() < 2 { return }
+    let now = a.queue[a.turn].clone()
+    if a.straight.len() > 0 {
+        a.queue = std.mem.take(mut a.straight)
+        a.turn = a.queue.find_index({ c => c.id == now.id }) ?? 0
+    } else {
+        a.straight = a.queue.clone()
+        let rest: Vec<bleam.api.Card> = []
+        for i in 0..a.queue.len() { if i != a.turn { rest.push(a.queue[i].clone()) } }
+        a.queue = [now]
+        a.queue.append_move(shuffled(rest, a.env.now))
+        a.turn = 0
+    }
+    a.recue(mut fx)
+}
+
+/// Puts tracks after the one that is on, or at the end. With nothing on, they start.
+fn App.line_up(mut a: App, mut fx: Vec<Effect>, items: Vec<bleam.api.Card>, next: bool) {
+    if items.len() == 0 { return }
+    if !a.tuned() {
+        a.hear(mut fx, items, 0, false)
+        return
+    }
+    let at = if next { a.turn + 1 } else { a.queue.len() }
+    let rest = a.queue[at..].to_vec()
+    a.queue = a.queue[0..at].to_vec()
+    for c in items {
+        a.queue.push(c.clone())
+        if a.straight.len() > 0 { a.straight.push(c.clone()) }
+    }
+    a.queue.append_move(rest)
+    let what = if items.len() == 1 { items[0].title.clone() } else { count(items.len().to_i64(), "song", "songs") }
+    a.say(if next { "$what will play next" } else { "Added $what to the queue" }, false)
+    a.recue(mut fx)
+}
+
+/// Takes a track out of the queue. The one that is on stays.
+fn App.unqueue(mut a: App, mut fx: Vec<Effect>, turn: u64) {
+    if turn >= a.queue.len() || turn == a.turn { return }
+    let id = a.queue[turn].id
+    a.queue = without(a.queue, turn)
+    if turn < a.turn { a.turn -= 1 }
+    if a.straight.find_index({ c => c.id == id }) is .Some(i) { a.straight = without(a.straight, i) }
+    a.recue(mut fx)
+}
+
+priv fn without(all: Vec<bleam.api.Card>, at: u64) -> Vec<bleam.api.Card> {
+    let out = all[0..at].to_vec()
+    out.append_move(all[at + 1..].to_vec())
+    out
+}
+
+/// After the queue changed: lets go of a track that was ready but no longer comes next.
+fn App.recue(mut a: App, mut fx: Vec<Effect>) {
+    if a.ahead is .Some(.Ready(p)) {
+        if a.following(false) is .Some(t) { if a.queue[t].id == p.item.id { return } }
+        fx.push(.Cue(""))
+    }
+    a.ahead = .None
+}
+
+/// Asks for the next track shortly before this one ends, so that one follows the other without a gap.
+fn App.look_ahead(mut a: App, mut fx: Vec<Effect>) {
+    let p = a.playing[0]
+    if a.ahead is .Some(_) || a.opening is .Some(_) || p.phase != .Playing || p.info.duration - p.position > SOON { return }
+    let .Some(t) = a.following(false) else { return }
+    let id = a.queue[t].id
+    let shared = p.shared.clone()
+    a.ahead = .Some(.Waiting)
+    a.send_play(mut fx, .Ahead(id), id, -1, shared, true)
+}
+
+/// The next track may start as soon as this one ends, unless something else comes next by now.
+fn App.ready(mut a: App, mut fx: Vec<Effect>, id: i64, p: bleam.api.PlayInfo) {
+    if !a.tuned() || !(a.ahead is .Some(.Waiting)) { return }
+    let .Some(t) = a.following(false) else { return }
+    if a.queue[t].id != id { return }
+    fx.push(.Cue("${a.saved.server}${p.url}"))
+    a.ahead = .Some(.Ready(p.clone()))
+}
+
+/// The track that was ready has begun.
+fn App.rolled(mut a: App, mut fx: Vec<Effect>) {
+    let info: Option<bleam.api.PlayInfo> = match a.ahead { .Some(.Ready(p)) => .Some(p.clone()), _ => .None }
+    let next = a.following(false)
+    if info is .Some(p) { if next is .Some(t) {
+        let shared = a.playing[0].shared.clone()
+        a.playing[0].position = a.playing[0].info.duration
+        a.report(mut fx, "stopped")
+        a.turn = t
+        a.adopt(p, shared, 0)
+        a.introduce(mut fx)
+        return
+    } }
+    a.next_track(mut fx, false)
+}
+
+/// The tracks in a list that is on some page.
+fn App.listed(a: App, from: From) -> Vec<bleam.api.Card> {
+    match from {
+        .Title(id) => match a.title(id) { .Some(d) => d.tracks.clone(), .None => [] },
+        .Library(id) => match a.grid(id) { .Some(i) => a.grids[i].items.clone(), .None => [] },
+        .Collection(id) => match a.collection(id) { .Some(c) => c.items.clone(), .None => [] },
+        .Found => match a.results { .Ready(r) => match r.shelves.find_index({ s => s.style == "track" }) { .Some(i) => r.shelves[i].items.clone(), .None => [] }, _ => [] },
+        .Shared => match a.shared { .Ready(s) => s.detail.tracks.clone(), _ => [] },
+    }
+}
+
+/// Plays a list from one of its tracks on. Choosing the track that is on pauses it, or goes on with it.
+fn App.play_from(mut a: App, mut fx: Vec<Effect>, from: From, id: i64) {
+    if a.tuned() { if a.playing[0].info.item.id == id {
+        a.toggle(mut fx)
+        return
+    } }
+    let items = a.listed(from)
+    let shared = if from is .Shared { match a.page() { .Shared(t) => t.clone(), _ => "" } } else { "" }
+    if items.find_index({ c => c.id == id }) is .Some(i) { a.hear(mut fx, items, i, false, shared) }
+}
+
+/// Plays or lines up everything in an album or by an artist.
+fn App.play_music(mut a: App, mut fx: Vec<Effect>, id: i64, how: Put) {
+    if a.title(id) is .Some(d) { if d.card.kind == "album" {
+        a.gathered(mut fx, how, d.tracks)
+        return
+    } }
+    a.ask(mut fx, .Tracks(how), "GET", "/api/items/$id/tracks", "")
+}
+
+fn App.gathered(mut a: App, mut fx: Vec<Effect>, how: Put, items: Vec<bleam.api.Card>) {
+    match how {
+        .Play => a.hear(mut fx, items, 0, false), .Mix => a.hear(mut fx, items, 0, true),
+        .Next => a.line_up(mut fx, items, true), .Last => a.line_up(mut fx, items, false),
+    }
+}
+
+/// Asks for the words of what is on while its page shows, and keeps the line being sung in view.
+fn App.follow_words(mut a: App, mut fx: Vec<Effect>) {
+    if !a.tuned() || !(a.page() is .Now) { return }
+    let id = a.playing[0].info.item.id
+    if a.words is .Waiting && !a.waiting_for(.Words(id)) {
+        // Words are for people with an account: a link shares the music.
+        if a.playing[0].shared != "" { a.words = .Ready(bleam.api.Lyrics { timed: false, lines: [] }) } else { a.ask(mut fx, .Words(id), "GET", "/api/items/$id/lyrics", "") }
+    }
+    // On a TV the few lines around it are all there is.
+    if a.side == .Words && a.env.device != .Tv { if a.line() is .Some(i) { fx.push(.Center("line$i")) } }
+}
+
+/// Which line is being sung.
+pub fn App.line(a: App) -> Option<u64> {
+    let .Ready(w) = a.words else { return .None }
+    if !w.timed || !a.on() { return .None }
+    let at: Option<u64> = .None
+    for i in 0..w.lines.len() { if w.lines[i].at <= a.playing[0].position { at = .Some(i) } }
+    at
+}

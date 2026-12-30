@@ -130,7 +130,7 @@ pub fn poster(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Card, width: f
 }
 
 /// The size at which a title's longest line fills `width`.
-priv fn letters(title: str, width: f32, most: f32) -> f32 {
+pub fn letters(title: str, width: f32, most: f32) -> f32 {
     let longest: f32 = 1.0
     for w in lines_of(title) { longest = longest.max(ems(w)) }
     (width / (longest * 1.03)).min(most)
@@ -214,8 +214,12 @@ priv fn under(c: bleam.api.Card) -> str {
     if c.kind == "episode" { if left == "" { "${place(c)} · ${c.title}" } else { "${place(c)} · $left" } } else { left }
 }
 
-/// A 16:9 picture with its progress.
+/// A 16:9 picture with its progress. Music has its cover, as tall as the pictures around it.
 pub fn frame(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Card, width: f32, plays: bool) {
+    if is_music(c.kind) {
+        v.row(stage.Style { w: .Px(width), justify: .Center }) { mut v => cover(mut v, a, l, c, width / 1.7778) }
+        return
+    }
     v.stack(stage.Style { w: .Px(width), ratio: 1.7778, radius: 9.0 * l.k, clip: true, fill: .Fade { angle: 160.0, from: l.glow, to: stage.mix(l.glow, DARK, 0.7) }, shadow: .Soft, ease: 220 }) { mut v =>
         if c.wide != "" { v.image(a.picture(c.wide, width), stage.Style { pin: stage.cover() }, c.title) }
         if plays {
@@ -256,10 +260,22 @@ pub fn row_of(mut v: stage.Ui<Msg>, a: App, l: Look, title: str, key: str, all: 
 
 /// A shelf of titles.
 pub fn shelf(mut v: stage.Ui<Msg>, a: App, l: Look, s: bleam.api.Shelf, all: Option<Msg>, focus: bool = false) {
+    if s.style == "track" {
+        v.keyed("shelf-${s.id}")
+        v.col(stage.Style { gap: 12.0 * l.k }) { mut v =>
+            v.row(stage.Style { pad: stage.sides(l.gutter, 0.0) }) { mut v => v.text(s.title, l.heading()) }
+            track_list(mut v, a, l, s.items, Rows { from: .Found, wide: true })
+        }
+        return
+    }
     row_of(mut v, a, l, s.title, s.id, all) { mut v =>
         for i in 0..s.items.len() {
             let c = s.items[i]
-            if s.style == "poster" { poster_tile(mut v, a, l, c, l.poster, focus && i == 0) } else { wide_tile(mut v, a, l, c, l.wide, s.id == "continue", focus && i == 0) }
+            let first = focus && i == 0
+            match s.style {
+                "poster" => poster_tile(mut v, a, l, c, l.poster, first), "square" => album_tile(mut v, a, l, c, l.square, c.artist, first),
+                "round" => artist_tile(mut v, a, l, c, l.square * 0.84, first), _ => wide_tile(mut v, a, l, c, l.wide, s.id == "continue", first),
+            }
         }
     }
 }

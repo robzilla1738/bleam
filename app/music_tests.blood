@@ -1,0 +1,174 @@
+namespace bleam.app
+
+fn song(id: i64, title: str) -> bleam.api.Card {
+    bleam.api.Card { kind: "track", show: 20, show_title: "Low Water", artist: "Maren Holt", episode: id - 20, season: 1, duration: 200_000, year: 0, ..card(id, title) }
+}
+
+priv fn songs() -> Vec<bleam.api.Card> { [song(21, "One"), song(22, "Two"), song(23, "Three"), song(24, "Four")] }
+
+priv fn record_of() -> bleam.api.Detail {
+    bleam.api.Detail {
+        card: bleam.api.Card { kind: "album", show: 9, artist: "Maren Holt", ..card(20, "Low Water") }, overview: "", tagline: "", rating: "", score: 0.0, studio: "", released: "",
+        genres: [], cast: [], crew: [], files: [], seasons: [], episodes: [], tracks: songs(), similar: [], chapters: [], next: .None, in_list: false,
+    }
+}
+
+/// How the server plays track `id`.
+priv fn how(id: i64, session: str = "s") -> str {
+    std.json.encode(bleam.api.PlayInfo {
+        session: "$session$id", item: song(id, "Song $id"), mode: "direct", reason: "", url: "/play/$session$id/file", mime: "audio/flac", duration: 200_000, start: 0, quality: 0, qualities: [0], audio: 1,
+        audio_tracks: [], subtitles: [], next: .None, chapters: [],
+    })
+}
+
+/// An app on the page of an album whose second song has just begun.
+priv fn listening() -> App {
+    let a = signed_in()
+    let opened = a.step(.Go(.Title(20)))
+    let _ = answer(mut a, opened, "/api/items/20", 200, std.json.encode(record_of()))
+    let fx = a.step(.PlayFromList(.Title(20), 22))
+    let _ = answer(mut a, fx, "/api/play", 200, how(22))
+    let _ = a.step(.Video(.Playing))
+    a
+}
+
+priv fn ids(a: App) -> Vec<i64> {
+    let out: Vec<i64> = []
+    for c in a.queue { out.push(c.id) }
+    out
+}
+
+test "a song plays its album from there on, and the page stays" {
+    let a = listening()
+    assert a.page() == .Title(20) && a.tuned() && a.turn == 1 && ids(a) == [21, 22, 23, 24]
+    // The bar is there; the player isn't.
+    assert a.strip(.Phone) > 0.0 && a.playing[0].speed == 100
+    let on = a.step(.Next)
+    let fx = answer(mut a, on, "/api/play", 200, how(23))
+    assert fx[0] is .Load { music: true, hls: false, start: 0, .. } && a.turn == 2
+    // Early in a song, back is the one before; later it is the song's own start.
+    let back = a.step(.Previous)
+    let _ = answer(mut a, back, "/api/play", 200, how(22))
+    assert a.turn == 1
+    let _ = a.step(.Video(.At { position: 90_000, buffered: 0 }))
+    assert a.step(.Previous) == [Effect.SeekTo(0)] && a.turn == 1
+}
+
+test "the next song is ready before this one ends" {
+    let a = listening()
+    assert a.step(.Video(.At { position: 170_000, buffered: 0 })).len() == 0
+    let asked = a.step(.Video(.At { position: 185_000, buffered: 0 }))
+    assert asked[0] is .Send { url: "http://tv/api/play", .. }
+    // Asked for once.
+    assert a.step(.Video(.At { position: 186_000, buffered: 0 })).len() == 0
+    let fx = answer(mut a, asked, "/api/play", 200, how(23))
+    assert fx == [Effect.Cue("http://tv/play/s23/file")] && a.turn == 1
+    let rolled = a.step(.Video(.Rolled))
+    assert a.turn == 2 && a.playing[0].info.session == "s23" && a.playing[0].position == 0
+    // The host plays it already, so it is only told what it is.
+    assert !rolled.any({ f => f is .Load { .. } }) && rolled.any({ f => f is .Label { title: "Song 23", .. } })
+    assert sends(rolled, "/api/progress")
+}
+
+test "a song put next takes the place of the one that was ready" {
+    let a = listening()
+    let asked = a.step(.Video(.At { position: 185_000, buffered: 0 }))
+    let _ = answer(mut a, asked, "/api/play", 200, how(23))
+    let more = a.step(.PlayMusic(31, .Next))
+    let fx = answer(mut a, more, "/api/items/31/tracks", 200, std.json.encode(bleam.api.Page { items: [song(31, "Guest")], total: 1, genres: [] }))
+    assert fx.contains(Effect.Cue("")) && ids(a) == [21, 22, 31, 23, 24] && a.ahead is .None
+    // It is asked for again, and this time it is the new one.
+    let again = a.step(.Video(.At { position: 186_000, buffered: 0 }))
+    assert again[0] is .Send { .. } && a.ahead is .Some(.Waiting)
+    let cue = answer(mut a, again, "/api/play", 200, how(31))
+    assert cue == [Effect.Cue("http://tv/play/s31/file")]
+    let _ = a.step(.Unqueue(2))
+    assert ids(a) == [21, 22, 23, 24] && a.ahead is .None
+}
+
+test "shuffling keeps the song that is on, and undoing it the order" {
+    let a = listening()
+    let _ = a.step(.Mix)
+    assert a.turn == 0 && a.queue[0].id == 22 && a.queue.len() == 4
+    for c in songs() { assert ids(a).contains(c.id) }
+    let _ = a.step(.Mix)
+    assert ids(a) == [21, 22, 23, 24] && a.turn == 1
+}
+
+test "repeat goes round the album or stays on the song" {
+    let a = listening()
+    a.turn = 3
+    assert a.following(false) is .None
+    let _ = a.step(.Loop)
+    assert a.loops == .All && a.following(false) == .Some(0)
+    let _ = a.step(.Loop)
+    // Someone who asks for the next song gets it all the same.
+    assert a.loops == .One && a.following(false) == .Some(3) && a.following(true) == .Some(0)
+    let _ = a.step(.Loop)
+    let end = a.step(.Video(.Ended))
+    assert end.contains(Effect.Unload) && !a.on() && a.page() == .Title(20)
+}
+
+test "a song that can't be played is passed over" {
+    let a = listening()
+    let fx = a.step(.Video(.Failed("This browser can't play this file.")))
+    assert a.tuned() && a.toast is .Some(_)
+    let refused = answer(mut a, fx, "/api/play", 500, "{\"error\":\"The file is gone.\"}")
+    // The next one is gone too, so the one after that gets its chance.
+    let _ = answer(mut a, refused, "/api/play", 200, how(24))
+    assert a.turn == 3 && a.playing[0].info.item.id == 24
+    let _ = a.step(.Video(.Failed("Broken.")))
+    assert a.playing[0].phase == .Broken && a.playing[0].error == "Broken."
+}
+
+test "a film that doesn't start leaves the music alone, and one that does ends it" {
+    let a = listening()
+    let fx = a.step(.Play(4))
+    let _ = answer(mut a, fx, "/api/play", 500, "{\"error\":\"The file is gone.\"}")
+    assert a.tuned() && a.playing[0].phase == .Playing && a.queue.len() == 4
+    let again = a.step(.Play(4))
+    let _ = answer(mut a, again, "/api/play", 200, play_info(.None))
+    assert !a.tuned() && a.page() == .Player && a.queue.len() == 0
+}
+
+test "words follow the song on its own page" {
+    let a = listening()
+    let fx = a.step(.Go(.Now))
+    let words = bleam.api.Lyrics { timed: true, lines: [bleam.api.Line { at: 1_000, text: "Low water" }, bleam.api.Line { at: 5_000, text: "and the boats lean" }] }
+    let _ = answer(mut a, fx, "/api/items/22/lyrics", 200, std.json.encode(words))
+    let _ = a.step(.Beside(.Words))
+    assert a.line() is .None && a.strip(.Phone) == 0.0
+    assert a.step(.Video(.At { position: 1_200, buffered: 0 })).contains(Effect.Center("line0"))
+    // Said once for each line.
+    assert a.step(.Video(.At { position: 1_400, buffered: 0 })).len() == 0
+    assert a.step(.Video(.At { position: 5_100, buffered: 0 })).contains(Effect.Center("line1")) && a.line() == .Some(1)
+    // Going back shows the line that is sung there, before the player has moved.
+    assert a.step(.Seek(1_500)).contains(Effect.Center("line0"))
+}
+
+test "media keys work on any page, and typing doesn't" {
+    let a = listening()
+    assert a.step(.Key(" ")).contains(Effect.Hold)
+    let _ = a.step(.Video(.Paused))
+    assert a.step(.Key("Toggle")).contains(Effect.Run)
+    let next = a.step(.Key("Next"))
+    assert sends(next, "/api/play")
+    assert a.step(.Key("ArrowLeft")).len() == 0
+}
+
+test "play and pause from outside the app do what they say, and nothing when it is already so" {
+    let a = listening()
+    assert a.step(.Key("Play")).len() == 0
+    assert a.step(.Key("Pause")).contains(Effect.Hold)
+    let _ = a.step(.Video(.Paused))
+    assert a.step(.Key("Pause")).len() == 0
+    assert a.step(.Key("Play")).contains(Effect.Run)
+}
+
+test "a song's own address leads to its album" {
+    let a = signed_in()
+    let fx = a.step(.Go(.Title(22)))
+    let track = bleam.api.Detail { card: song(22, "Two"), tracks: [], ..record_of() }
+    let on = answer(mut a, fx, "/api/items/22", 200, std.json.encode(track))
+    assert a.page() == .Title(20) && a.pages.len() == 2 && sends(on, "/api/items/20")
+}

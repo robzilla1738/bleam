@@ -48,6 +48,8 @@ extern service Ui {
     @objc("autorelease") fn autorelease(o: Obj) -> Obj;
     @objc("retain") fn retain(o: Obj) -> Obj;
     @objc("release") fn release(o: Obj);
+    @objc_class("NSThread") fn thread_cls() -> objc.ObjcClass;
+    @objc("isMainThread") fn on_main_now(c: objc.ObjcClass) -> bool;
     @objc("performSelector:withObject:afterDelay:") fn later(o: Obj, s: objc.ObjcSel, with: Option<Obj>, seconds: f64);
     @objc("performSelectorOnMainThread:withObject:waitUntilDone:") fn on_main(o: Obj, s: objc.ObjcSel, with: Option<Obj>, wait: bool);
     @objc("setValue:forKeyPath:") fn set_path(o: Obj, value: Obj, path: Obj);
@@ -294,8 +296,9 @@ extern service Ui {
     @objc("closePath") fn close(p: Obj);
     @objc("CGPath") fn cg_path(p: Obj) -> Obj;
 
-    // Films.
+    // Films and music.
     @objc_class("AVPlayer") fn player_cls() -> objc.ObjcClass;
+    @objc_class("AVQueuePlayer") fn deck_cls() -> objc.ObjcClass;
     @objc_class("AVPlayerItem") fn item_cls() -> objc.ObjcClass;
     @objc_class("AVPlayerLayer") fn player_layer_cls() -> objc.ObjcClass;
     @objc_class("AVPlayerViewController") fn theatre_cls() -> objc.ObjcClass;
@@ -305,8 +308,14 @@ extern service Ui {
     @objc_class("UIMenu") fn menu_cls() -> objc.ObjcClass;
     @objc_class("MPNowPlayingInfoCenter") fn now_playing_cls() -> objc.ObjcClass;
     @objc_class("MPRemoteCommandCenter") fn commands_cls() -> objc.ObjcClass;
+    @objc_class("MPMediaItemArtwork") fn artwork_cls() -> objc.ObjcClass;
     @objc("playerItemWithURL:") fn item(c: objc.ObjcClass, url: Obj) -> Obj;
     @objc("replaceCurrentItemWithPlayerItem:") fn set_item(p: Obj, i: Option<Obj>);
+    @objc("removeAllItems") fn clear(p: Obj);
+    @objc("insertItem:afterItem:") fn line_up(p: Obj, i: Obj, after: Option<Obj>);
+    @objc("removeItem:") fn drop(p: Obj, i: Obj);
+    @objc("advanceToNextItem") fn advance(p: Obj);
+    @objc("items") fn items(p: Obj) -> Obj;
     @objc("setAppliesMediaSelectionCriteriaAutomatically:") fn set_choosy(p: Obj, on: bool);
     @objc("setAllowedSubtitleOptionLanguages:") fn set_languages(c: Obj, a: Obj);
     @objc("currentItem") fn current_item(p: Obj) -> Option<Obj>;
@@ -346,7 +355,15 @@ extern service Ui {
     @objc("playCommand") fn play_command(c: Obj) -> Obj;
     @objc("pauseCommand") fn pause_command(c: Obj) -> Obj;
     @objc("togglePlayPauseCommand") fn toggle_command(c: Obj) -> Obj;
+    @objc("nextTrackCommand") fn next_command(c: Obj) -> Obj;
+    @objc("previousTrackCommand") fn previous_command(c: Obj) -> Obj;
+    @objc("skipForwardCommand") fn forward_command(c: Obj) -> Obj;
+    @objc("skipBackwardCommand") fn backward_command(c: Obj) -> Obj;
+    @objc("changePlaybackPositionCommand") fn move_command(c: Obj) -> Obj;
+    @objc("setPreferredIntervals:") fn set_intervals(c: Obj, seconds: Obj);
+    @objc("positionTime") fn position_time(e: Obj) -> f64;
     @objc("addTarget:action:") fn command_target(c: Obj, who: Obj, s: objc.ObjcSel);
+    @objc("initWithImage:") fn init_artwork(a: Obj, i: Obj) -> Obj;
     @objc("initWithPlayerLayer:") fn init_pip(p: Obj, l: Obj) -> Option<Obj>;
     @objc("setCanStartPictureInPictureAutomaticallyFromInline:") fn set_pip_auto(p: Obj, on: bool);
 

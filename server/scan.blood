@@ -8,7 +8,7 @@ namespace bleam.server.scan
 /// Settings a scan needs from the server.
 pub struct Setup { pub data: str }
 
-priv struct Found { path: str, root: str, size: i64, modified: i64 }
+struct Found { path: str, root: str, size: i64, modified: i64 }
 
 /// The videos found, and the folders and files that couldn't be read this time.
 priv struct Disk { found: Vec<Found> = [], unread: Vec<str> = [] }
@@ -32,7 +32,8 @@ pub fn library(id: i64, setup: Setup, hub: std.sync.Mutex<bleam.server.hub.State
     let .Some(lib) = row else { return }
     let roots: Vec<str> = std.json.decode<Vec<str>>(lib.paths) ?? []
     let disk = Disk {}
-    for root in roots { walk(root, root, 0, mut disk) }
+    let music = lib.kind == "music"
+    for root in roots { walk(root, root, 0, music, mut disk) }
 
     let known = sql"SELECT id, item, path, size, modified FROM files WHERE library = $id".query_as<Known>()?
     let news = compare(disk, known)
@@ -42,7 +43,8 @@ pub fn library(id: i64, setup: Setup, hub: std.sync.Mutex<bleam.server.hub.State
     let total = fresh.len().to_i64()
     report(hub, bleam.api.Scan { library: id, name: lib.name.clone(), done: 0, total, current: "" })
     let at: u64 = 0
-    let batch: u64 = 6
+    // An album is often in one batch this way, so its details are put together once.
+    let batch: u64 = if music { 24 } else { 6 }
     while at < fresh.len() {
         let n = if fresh.len() - at < batch { fresh.len() - at } else { batch }
         // Probing waits on the disk, so a few files are probed at once; the database is written in order.
@@ -50,7 +52,7 @@ pub fn library(id: i64, setup: Setup, hub: std.sync.Mutex<bleam.server.hub.State
         for i in 0..n {
             let f = fresh[at + i]
             if probes[i] is .Some(p) {
-                if p.video() is .Some(_) { place(lib, f, p)? }
+                if if music { p.is_music() } else { p.video() is .Some(_) } { place(lib, f, p)? }
             }
             report(hub, bleam.api.Scan { library: id, name: lib.name.clone(), done: (at + i + 1).to_i64(), total, current: bleam.server.names.base(f.path) })
         }
@@ -96,8 +98,8 @@ priv fn compare(disk: Disk, known: Vec<Known>) -> News {
     news
 }
 
-/// Collects the videos under `dir`, and notes what couldn't be read.
-priv fn walk(root: str, dir: str, depth: u64, mut out: Disk) needs { std.sys.Fs } {
+/// Collects the videos or the music under `dir`, and notes what couldn't be read.
+priv fn walk(root: str, dir: str, depth: u64, music: bool, mut out: Disk) needs { std.sys.Fs } {
     if depth > DEPTH { return }
     let entries = std.sys.Fs.list(dir) catch {
         std.sys.IoError { .. } => {
@@ -117,8 +119,8 @@ priv fn walk(root: str, dir: str, depth: u64, mut out: Disk) needs { std.sys.Fs 
             },
         }
         if st.kind is .Dir {
-            if !bleam.server.names.is_extra(e.name) { walk(root, path, depth + 1, mut out) }
-        } else if st.kind is .File && bleam.server.names.is_video(e.name) && !bleam.server.names.is_extra(bleam.server.names.stem(e.name)) {
+            if music || !bleam.server.names.is_extra(e.name) { walk(root, path, depth + 1, music, mut out) }
+        } else if st.kind is .File && if music { bleam.server.names.is_music(e.name) } else { bleam.server.names.is_video(e.name) && !bleam.server.names.is_extra(bleam.server.names.stem(e.name)) } {
             out.found.push(Found { path, root: root.clone(), size: st.len.to_i64(), modified: st.modified.ns / 1_000_000 })
         }
     }
@@ -130,20 +132,23 @@ priv fn place(lib: LibraryRow, f: Found, p: bleam.server.media.Probe) needs { sq
     let item = match lib.kind {
         "movies" => {
             let t = bleam.server.names.movie(relative)
-            ensure(lib.id, "movie", 0, 0, "${bleam.server.names.match_key(t.title)}|${t.year}", t.title, t.year, 0, 0, 0, t.tmdb, f.modified)?
+            ensure(Fresh { library: lib.id, kind: "movie", key: "${bleam.server.names.match_key(t.title)}|${t.year}", title: t.title, year: t.year, tmdb: t.tmdb, added: f.modified })?
         },
         "shows" => {
             let .Some(e) = bleam.server.names.episode(relative) else { return }
             let key = bleam.server.names.match_key(e.show)
-            let show = ensure(lib.id, "show", 0, 0, key, e.show, e.year, 0, 0, 0, e.tmdb, f.modified)?
+            let show = ensure(Fresh { library: lib.id, kind: "show", key, title: e.show, year: e.year, tmdb: e.tmdb, added: f.modified })?
             let name = if e.season == 0 { "Specials" } else { "Season ${e.season}" }
-            let season = ensure(lib.id, "season", show, show, "$show|${e.season}", name, 0, e.season, 0, 0, 0, f.modified)?
+            let season = ensure(Fresh { library: lib.id, kind: "season", parent: show, show, key: "$show|${e.season}", title: name, season: e.season, added: f.modified })?
             let title = if e.title == "" { "Episode ${e.episode}" } else { e.title.clone() }
-            ensure(lib.id, "episode", season, show, "$show|${e.season}|${e.episode}", title, 0, e.season, e.episode, e.last, 0, f.modified)?
+            ensure(Fresh {
+                library: lib.id, kind: "episode", parent: season, show, key: "$show|${e.season}|${e.episode}", title, season: e.season, episode: e.episode, last: e.last, added: f.modified,
+            })?
         },
+        "music" => track(lib.id, relative, f, p)?,
         _ => {
             let t = bleam.server.names.clip(relative)
-            ensure(lib.id, "video", 0, 0, f.path, t.title, 0, 0, 0, 0, 0, f.modified)?
+            ensure(Fresh { library: lib.id, kind: "video", key: f.path.clone(), title: t.title, added: f.modified })?
         },
     }
     let blob = std.json.encode(p)
@@ -152,27 +157,35 @@ priv fn place(lib: LibraryRow, f: Found, p: bleam.server.media.Probe) needs { sq
     let _ = sql"UPDATE items SET duration = ${p.duration}, detailed = 0 WHERE id = $item".exec()?
 }
 
-priv fn ensure(library: i64, kind: str, parent: i64, show: i64, key: str, title: str, year: i64, season: i64, episode: i64, last: i64, tmdb: i64, added: i64) -> i64
-    needs { sql.Db, std.sys.Clock } fails { sql.Error }
-{
-    let have = sql"SELECT id FROM items WHERE library = $library AND kind = $kind AND match_key = $key LIMIT 1".scalar_opt<i64>()?
-    if have is .Some(id) {
-        // A show counts as new when an episode arrives.
-        if kind == "show" { let _ = sql"UPDATE items SET added_at = max(added_at, $added) WHERE id = $id".exec()? }
-        return id
-    }
-    let sort = bleam.server.names.sort_key(title)
-    let now = bleam.server.schema.now()
-    let at = if added > 0 && added < now { added } else { now }
-    sql"INSERT INTO items(library, kind, parent, show, match_key, title, sort_title, year, season, episode, last_episode, tmdb, added_at)
-        VALUES($library, $kind, $parent, $show, $key, $title, $sort, $year, $season, $episode, $last, $tmdb, $at) RETURNING id".returning_one<bleam.server.auth.Id>()?.id
+/// An item a file belongs to. `key` is what tells it from the others of its kind.
+struct Fresh {
+    library: i64, kind: str, parent: i64 = 0, show: i64 = 0, key: str, title: str, artist: str = ""
+    year: i64 = 0, season: i64 = 0, episode: i64 = 0, last: i64 = 0, tmdb: i64 = 0, added: i64
 }
 
-/// Removes items whose files are gone, then seasons and shows left empty.
+/// The item `n` describes, made if it isn't there yet.
+fn ensure(n: Fresh) -> i64 needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let have = sql"SELECT id FROM items WHERE library = ${n.library} AND kind = ${n.kind} AND match_key = ${n.key} LIMIT 1".scalar_opt<i64>()?
+    if have is .Some(id) {
+        // A show counts as new when an episode arrives, and an artist when an album does.
+        if n.kind == "show" || n.kind == "artist" { let _ = sql"UPDATE items SET added_at = max(added_at, ${n.added}) WHERE id = $id".exec()? }
+        return id
+    }
+    let sort = bleam.server.names.sort_key(n.title)
+    let now = bleam.server.schema.now()
+    let at = if n.added > 0 && n.added < now { n.added } else { now }
+    sql"INSERT INTO items(library, kind, parent, show, match_key, title, sort_title, artist, year, season, episode, last_episode, tmdb, added_at)
+        VALUES(${n.library}, ${n.kind}, ${n.parent}, ${n.show}, ${n.key}, ${n.title}, $sort, ${n.artist}, ${n.year}, ${n.season}, ${n.episode}, ${n.last}, ${n.tmdb}, $at)
+        RETURNING id".returning_one<bleam.server.auth.Id>()?.id
+}
+
+/// Removes items whose files are gone, then what they leave empty: seasons and shows, albums and artists.
 priv fn prune(library: i64) needs { sql.Db } fails { sql.Error } {
-    let _ = sql"DELETE FROM items WHERE library = $library AND kind IN ('movie', 'episode', 'video') AND id NOT IN (SELECT item FROM files WHERE library = $library)".exec()?
+    let _ = sql"DELETE FROM items WHERE library = $library AND kind IN ('movie', 'episode', 'video', 'track') AND id NOT IN (SELECT item FROM files WHERE library = $library)".exec()?
     let _ = sql"DELETE FROM items WHERE library = $library AND kind = 'season' AND id NOT IN (SELECT parent FROM items WHERE library = $library AND kind = 'episode')".exec()?
     let _ = sql"DELETE FROM items WHERE library = $library AND kind = 'show' AND id NOT IN (SELECT show FROM items WHERE library = $library AND kind = 'episode')".exec()?
+    let _ = sql"DELETE FROM items WHERE library = $library AND kind = 'album' AND id NOT IN (SELECT parent FROM items WHERE library = $library AND kind = 'track')".exec()?
+    let _ = sql"DELETE FROM items WHERE library = $library AND kind = 'artist' AND id NOT IN (SELECT parent FROM items WHERE library = $library AND kind = 'album')".exec()?
 }
 
 // Details and artwork -----------------------------------------------------------------------------
@@ -181,20 +194,27 @@ priv fn prune(library: i64) needs { sql.Db } fails { sql.Error } {
 pub struct Bare { pub id: i64, pub kind: str, pub title: str, pub year: i64, pub season: i64, pub show: i64, pub locked: bool }
 
 /// Gives every item that lacks them its details and artwork: episodes first, so a show can borrow
-/// a frame from one of them.
+/// a frame from one of them, and albums before the artists who borrow their covers.
 priv fn dress(library: i64, setup: Setup, hub: std.sync.Mutex<bleam.server.hub.State>)
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process } fails { sql.Error }
 {
     let waiting = sql"SELECT id, kind, title, year, season, show, locked FROM items WHERE library = $library AND detailed = 0
-        ORDER BY kind IN ('season', 'show'), id".query_as<Bare>()?
+        ORDER BY kind IN ('season', 'show', 'artist'), id".query_as<Bare>()?
     for b in waiting {
         if hub.with({ mut s => s.stopping }) { return }
-        one(b, setup)?
+        match b.kind {
+            "track" => { let _ = sql"UPDATE items SET detailed = 1 WHERE id = ${b.id}".exec()? },
+            "album" => album(b, setup)?,
+            "artist" => artist(b, setup)?,
+            _ => one(b, setup)?,
+        }
     }
 }
 
 @derive(sql.Row)
-priv struct Source { path: str, probe: str }
+struct Source { path: str, probe: str }
+
+fn Source.read(s: Source) -> bleam.server.media.Probe { std.json.decode<bleam.server.media.Probe>(s.probe) ?? bleam.server.media.Probe {} }
 
 /// Reads details and artwork for one item.
 priv fn one(b: Bare, setup: Setup) needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process } fails { sql.Error } {
@@ -205,7 +225,7 @@ priv fn one(b: Bare, setup: Setup) needs { sql.Db, std.sys.Clock, std.sys.Fs, st
     }
     if files.len() == 0 { return }
     let path = files[0].path.clone()
-    let p = std.json.decode<bleam.server.media.Probe>(files[0].probe) ?? bleam.server.media.Probe {}
+    let p = files[0].read()
     let near = bleam.server.names.folder(path)
     let in_season = bleam.server.names.season_of(bleam.server.names.base(near)) is .Some(_)
     let dir = if (b.kind == "show" || b.kind == "season") && in_season { bleam.server.names.folder(near) } else { near.clone() }

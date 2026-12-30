@@ -1,24 +1,28 @@
 # Bleam
 
-Your own films and shows, on every screen. Bleam is a media server you run at home, with apps for the web, iPhone, iPad and Apple TV. All of it is written in [Blood](https://blood-lang.org) 0.0.27.
+Your own films, shows and music, on every screen. Bleam is a media server you run at home, with apps for the web, iPhone, iPad and Apple TV. All of it is written in [Blood](https://blood-lang.org) 0.0.27.
 
 ![Bleam's home page: a film's picture fills the screen, with things to continue below](docs/images/home.jpg)
 
 ## What it does
 
-**Host libraries.** Point Bleam at folders of films, shows and home videos. It reads titles, years and episode numbers from file names, uses the NFO files and pictures you already have, and looks for changes on its own. Titles without a poster get one drawn for them, in colours taken from the film.
+**Host libraries.** Point Bleam at folders of films, shows, home videos and music. It reads titles, years and episode numbers from file names and artists and albums from a song's tags, uses the NFO files and pictures you already have, and looks for changes on its own. Titles without a poster get one drawn for them, in colours taken from the film.
 
 **Watch anywhere.** A device gets the original file whenever it can play it. If only the container or the sound is a problem, the picture is passed on untouched. Everything else is converted while you watch. Subtitles, several audio tracks, chapters, skipping intros and the next episode are all there, and every device knows where you stopped. Rest on the timeline, or drag along it, to see a small picture of what is there. Play faster or slower, set how large captions are, and look back through your own history.
 
-**Put things in order.** Films that belong to a series are gathered into collections by themselves, from the details beside them or from The Movie Database. Everyone can make playlists of films and episodes, arrange them, and play them through or shuffled.
+**Listen.** Music has its own pages for artists, albums and songs. It keeps playing while you look around, one song follows another without a wait, and its words scroll along when a file has them. Shuffle an album, an artist or everything you own, line songs up, and use the buttons on your keyboard, headphones, lock screen or remote.
 
-**Share.** Invite people with a link and choose which libraries they see, up to which age, and whether they may download. Send one title to someone without an account, with a link that ends when you say. See who is watching, on what and how it reaches them, and stop it if you need to.
+**Put things in order.** Films that belong to a series are gathered into collections by themselves, from the details beside them or from The Movie Database. Everyone can make playlists of films, episodes or songs, arrange them, and play them through or shuffled.
+
+**Share.** Invite people with a link and choose which libraries they see, up to which age, and whether they may download. Send one title or album to someone without an account, with a link that ends when you say. See who is watching or listening, on what and how it reaches them, and stop it if you need to.
 
 **Start without typing.** The Apple apps list the servers on your network by name. A TV then shows a short code: confirm it on your phone and the TV is in.
 
 | | |
 |---|---|
 | ![A film's page](docs/images/title.jpg) | ![A library](docs/images/library.jpg) |
+
+![A song playing, with its words beside it](docs/images/music.jpg)
 
 ![Bleam on a phone: home, a film and a library](docs/images/phone.jpg)
 
@@ -48,7 +52,7 @@ The first person to open it names the server and becomes its owner. To look arou
 - **Blood is young.** The language calls itself pre-alpha, and its cryptography and TLS haven't been audited. Bleam itself speaks plain HTTP. To reach it from outside your home, put it behind a proxy with HTTPS such as Caddy, or use a private network such as Tailscale.
 - **The Apple apps haven't been on an Apple device yet.** They build for iPhone, iPad and Apple TV, and their code has been run on Linux against a stand-in for UIKit. Xcode's own build and a real screen may still turn something up.
 - **ffmpeg does the media work.** Bleam decides what to do and speaks to players; ffmpeg reads, repackages and converts.
-- **Not every line is Blood.** A web page can't start without JavaScript, so `web/static/shim.js` (about 360 lines) passes events and changes between the browser and the app. The build scripts are shell.
+- **Not every line is Blood.** A web page can't start without JavaScript, so `web/static/shim.js` (about 400 lines) passes events and changes between the browser and the app. The build scripts are shell.
 - **Looking up details is off until you add a key.** With a key from The Movie Database, Bleam sends your titles' names and years there. This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 ## How it's built

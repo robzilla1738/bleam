@@ -2,7 +2,8 @@
 ///
 /// Both sides compile against these types, so a field can't drift between them.
 /// Times are Unix milliseconds. Durations and positions are milliseconds.
-/// A title's `kind` is `movie`, `show`, `season`, `episode` or `video`; a library's is `movies`, `shows` or `videos`.
+/// A title's `kind` is `movie`, `show`, `season`, `episode`, `video`, `artist`, `album` or `track`; a library's is
+/// `movies`, `shows`, `videos` or `music`.
 namespace bleam.api
 
 pub const VERSION: str = "0.1.0"
@@ -89,16 +90,20 @@ pub struct Card {
     pub kind: str
     pub title: str
     pub library: i64
-    /// The show an episode or season belongs to; 0 and empty otherwise.
+    /// The show an episode or season belongs to, an album's artist or a track's album; 0 and empty otherwise.
     pub show: i64
     pub show_title: str
+    /// Who made an album or a track.
+    pub artist: str = ""
+    /// A track's disc.
     pub season: i64
+    /// A track's number on its disc, or 0.
     pub episode: i64
     /// Above `episode` when one file holds several.
     pub last_episode: i64
     pub overview: str
     pub year: i64
-    /// Path of the 2:3 poster, or empty when there is none.
+    /// Path of the 2:3 poster, or empty when there is none. Music has a square cover here.
     pub poster: str
     /// Path of a 16:9 picture, or empty when there is none.
     pub wide: str
@@ -112,7 +117,7 @@ pub struct Card {
     pub unwatched: i64
 }
 
-/// `id` says what the shelf is (`continue`, `library-3`); `style` is `hero`, `poster` or `wide`.
+/// `id` says what the shelf is (`continue`, `library-3`); `style` is `hero`, `poster`, `wide`, `square`, `round` or `track`.
 @derive(std.Json, Eq, Show)
 pub struct Shelf {
     pub id: str
@@ -190,6 +195,11 @@ pub struct Detail {
     pub files: Vec<MediaFile>
     pub seasons: Vec<Card>
     pub episodes: Vec<Card>
+    /// An artist's albums, or the others by an album's artist.
+    pub albums: Vec<Card> = []
+    /// What is on an album, or what is played most by an artist.
+    pub tracks: Vec<Card> = []
+    /// For an artist, other people's albums they are on.
     pub similar: Vec<Card>
     pub chapters: Vec<Chapter>
     /// The episode Play starts, for shows and seasons.
@@ -215,6 +225,8 @@ pub struct Collection {
     pub items: Vec<Card>
     /// Whether the person asking may change it.
     pub mine: bool
+    /// Whether it holds music. One playlist can't mix music with films, because they play in different places.
+    pub music: bool = false
 }
 
 @derive(std.Json, Eq, Show)
@@ -243,6 +255,8 @@ pub struct Caps {
     pub audio: Vec<str>
     pub hls: bool
     pub max_height: i64
+    /// The kinds of music file it plays as they are, as `container/codec`: `flac/flac`, `mp4/aac`, `wav/pcm`.
+    pub music: Vec<str> = []
 }
 
 @derive(std.Json, Eq, Show)
@@ -257,6 +271,8 @@ pub struct PlayRequest {
     pub file: i64 = 0
     /// The playback this one takes over from, as when its quality changes. It ends, and doesn't count twice.
     pub instead_of: str = ""
+    /// Asks for the next track before the one in `instead_of` is over. That one goes on, and this one waits its turn.
+    pub ahead: bool = false
 }
 
 @derive(std.Json, Eq, Show)
@@ -322,6 +338,13 @@ pub struct Noted {
 
 @derive(std.Json, Eq, Show)
 pub struct Results { pub shelves: Vec<Shelf> }
+
+/// A track's words. When they are timed, `at` says when each line is sung.
+@derive(std.Json, Eq, Show)
+pub struct Lyrics { pub timed: bool, pub lines: Vec<Line> }
+
+@derive(std.Json, Eq, Show)
+pub struct Line { pub at: i64 = 0, pub text: str }
 
 /// An invitation creates an account with access to `libraries`.
 @derive(std.Json, Eq, Show)

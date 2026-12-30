@@ -48,9 +48,20 @@ struct State {
     letters: i64
     /// Until this tick the player still says where it was before a jump.
     quiet: u64
-    film: str
-    about: str
+    about: Label
+    /// Whether the player is the one for music, and the address of the song it plays next.
+    tuned: bool
+    cued: str
+    /// Until this tick a second press of play or pause is the same one.
+    pressed: u64
+    /// Whether a call stopped the music.
+    cut: bool
+    /// The key of a node to bring to the middle of its list with the next drawing.
+    center: str
 }
+
+/// What is on, in the words a lock screen shows.
+struct Label { title: str, detail: str, album: str, art: str }
 
 // What is kept between calls ----------------------------------------------------------------------
 
@@ -136,11 +147,12 @@ fn State.fetch(s: State, id: u32, a: Ask) needs { Ui, objc.Runtime, objc.ClassRu
 
 /// Shows the picture at `address`, now if it was here before.
 fn State.picture(s: State, v: Obj, id: u32, address: str) needs { Ui, objc.Runtime, objc.BlockRuntime } {
+    if Ui.get(s.pictures, ns(address)) is .Some(i) { Ui.set_image(v, .Some(i)) } else { s.request_picture(id, address) }
+}
+
+/// Fetches a picture for node `id`.
+fn State.request_picture(s: State, id: u32, address: str) needs { Ui, objc.Runtime, objc.BlockRuntime } {
     let key = ns(address)
-    if Ui.get(s.pictures, key) is .Some(i) {
-        Ui.set_image(v, .Some(i))
-        return
-    }
     let .Some(u) = url(address) else { return }
     let .Some(host) = Ui.delegate(Ui.app(Ui.app_cls())) else { return }
     let _ = Ui.retain(key)
@@ -163,7 +175,10 @@ fn State.act(mut s: State, fx: Vec<bleam.app.Effect>) needs { Ui, objc.Runtime, 
             .Send { id, method, url, token, body } => s.fetch(id, Ask { method: method.clone(), address: url.clone(), token: token.clone(), body: body.clone() }),
             .Save { key, value } => if key == "token" { save_token(value) } else { save(key, value) },
             .Path { .. } => {},
-            .Load { url, start, title, detail, volume, speed, .. } => s.load(url, start, title, detail, volume, speed),
+            .Load { url, start, music, volume, speed, .. } => s.load(url, start, music, volume, speed),
+            .Label { title, detail, album, art } => s.label(Label { title: title.clone(), detail: detail.clone(), album: album.clone(), art: art.clone() }),
+            .Cue(url) => s.cue(url),
+            .Center(key) => s.center = key.clone(),
             .Run => if s.player is .Some(p) { Ui.play(p) },
             .Hold => if s.player is .Some(p) { Ui.pause(p) },
             .SeekTo(at) => s.seek(at),
@@ -241,6 +256,11 @@ fn with(m: bleam.app.Msg) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.Bloc
 @c_fn("bleam_heard")
 pub fn heard(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, arg: Option<Obj>) {
     provide { std.Unsafe } { provide { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockSys, objc.DarwinBlockRuntime } {
+        // Some of the system's news arrives on another thread.
+        if !Ui.on_main_now(Ui.thread_cls()) {
+            if Ui.delegate(Ui.app(Ui.app_cls())) is .Some(h) { Ui.on_main(h, cmd, arg, false) }
+            return
+        }
         let name = Ui.name_of(cmd) ?? ""
         let done = std.hot.try_with_box_mut<State, bool>(kept("_state"), { mut s =>
             s.hear(name, arg)
@@ -280,7 +300,12 @@ fn State.hear(mut s: State, name: str, arg: Option<Obj>) needs { Ui, objc.Runtim
         "met:" => if arg is .Some(n) { s.meet(n) },
         "netServiceDidResolveAddress:" => if arg is .Some(n) { s.learn(n) },
         "parted:" => if arg is .Some(n) { s.step(.Far(read(.Some(Ui.name(n))))) },
-        "ended:" => s.step(.Video(.Ended)),
+        "ended:" => s.ended(),
+        "interrupted:" => if arg is .Some(n) { s.interrupted(n) },
+        "toggle:" => s.toggle(),
+        "play:" => s.step(.Key("Play")), "pause:" => s.step(.Key("Pause")), "next:" => s.step(.Key("Next")), "previous:" => s.step(.Key("Previous")),
+        "forward:" => s.step(.Skip(10_000)), "backward:" => s.step(.Skip(-10_000)),
+        "move:" => if arg is .Some(e) { s.step(.Seek((Ui.position_time(e) * 1_000.0).to_i64())) },
         "awake:" => {
             s.say_time()
             s.fit()
@@ -294,12 +319,16 @@ fn State.hear(mut s: State, name: str, arg: Option<Obj>) needs { Ui, objc.Runtim
 fn node_of(v: Obj) -> u32 needs { Ui } { (Ui.tag(v) & 0xffff_ffff).to_u32() }
 
 /// A picture came, or didn't: shows it if its view is still there and still wants it.
-fn State.hang(mut s: State, note: Obj) needs { Ui } {
+fn State.hang(mut s: State, note: Obj) needs { Ui, objc.Runtime } {
     if Ui.count(note) < 3 { return }
     let id = Ui.as_double(Ui.item_at(note, 0)).to_u32()
     let picture = Ui.item_at(note, 2)
     let key = Ui.item_at(note, 1)
     Ui.put(s.pictures, picture, key)
+    if id == COVER {
+        if s.about.art == read(.Some(key)) { s.announce(s.said == "playing") }
+        return
+    }
     let .Some(i) = s.screen.find(id) else { return }
     if s.screen.nodes[i].text != read(.Some(key)) { return }
     let .Some(v) = s.views.lookup(id) else { return }

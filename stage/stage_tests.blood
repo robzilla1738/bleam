@@ -93,6 +93,23 @@ test "only what changed is patched" {
     }
 }
 
+test "a node comes to the middle of its list, but no further than the list goes" {
+    provide { Plain } {
+        let s = Screen.new<Msg>()
+        let _ = s.show(build<Msg>({ mut v =>
+            v.stack(Style { pad: all(20.0) }) { mut v =>
+                v.scroll("words", Style { h: .Px(50.0) }, .None) { mut v => v.col(Style { pad: edges(5.0, 0.0, 0.0, 0.0) }) { mut v => for i in 0..20u64 {
+                    v.keyed("line$i")
+                    v.stack(Style { h: .Px(10.0) }) { _ => }
+                } } }
+            }
+        }), 100.0, 90.0)
+        let list = s.nodes[s.nodes.find_index({ n => n.key == "words" }) ?? 0].id
+        assert s.center("line0") == .Some((list, 0.0)) && s.center("line10") == .Some((list, 85.0)) && s.center("line19") == .Some((list, 155.0))
+        assert s.center("words") is .None && s.center("nowhere") is .None
+    }
+}
+
 fn at(row: u64, i: u64) -> u64 { 3 + row * 4 + i }
 
 test "arrow keys go to the nearest neighbour" {

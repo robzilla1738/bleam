@@ -32,11 +32,12 @@ pub struct Opening {
 
 /// Opens a playback and says how to play it.
 pub fn open(o: Opening, data: str, tools: bleam.server.convert.Tools, hub: std.sync.Mutex<bleam.server.hub.State>) -> bleam.api.PlayInfo
-    needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Random } fails { bleam.server.auth.Refused, sql.Error }
+    needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random } fails { bleam.server.auth.Refused, sql.Error }
 {
     let path = o.file.path.clone()
     if !(std.sys.Fs.exists(path) ?? false) { fail bleam.server.auth.no(404, "The file for this title is missing. Its drive may be disconnected.") }
     let p = o.file.read()
+    if p.is_music() { return listen(o, p, data, tools, hub)? }
     let caps = o.request.caps
     let sides = sidecars(path)
     let keys = if caps.containers.contains(p.container) && !caps.hls { [] } else { bleam.server.keyframes.read(path) ?? [] }
@@ -52,7 +53,6 @@ pub fn open(o: Opening, data: str, tools: bleam.server.convert.Tools, hub: std.s
         fail bleam.server.auth.no(503, "This title needs converting, and ffmpeg isn't installed on the server.")
     }
     let id = bleam.server.auth.token()?
-    let now = bleam.server.schema.now()
     let bounds: Vec<i64> = if plan.mode == bleam.server.decide.DIRECT { [0, p.duration] }
         else if plan.copy_video { bleam.server.hls.on_keyframes(keys, p.duration) }
         else { bleam.server.hls.even(p.duration) }
@@ -89,20 +89,37 @@ pub fn open(o: Opening, data: str, tools: bleam.server.convert.Tools, hub: std.s
         audio: plan.audio_index, audio_tracks, subtitles: subtitles.clone(), chapters: bleam.server.catalog.chapters_of(p), next: o.next.clone(),
         strip: match strip { .Some(j) => .Some(bleam.server.strip.describe(j, "/play/$id/strip-")), .None => .None },
     }
-    let _ = sql"INSERT INTO viewings(session, user, item, device, mode, started_at) VALUES($id, NULLIF(${o.user}, 0), ${card.id}, ${o.device}, ${plan.mode}, $now)".exec()?
-    let play = bleam.server.hub.Play {
-        id, user: o.user, user_name: o.user_name.clone(), hue: o.hue, device: o.device.clone(), item: card.id, card: card.clone(),
-        file: o.file.id, path, probe: p, plan, bounds, subtitles, started_at: now, seen: now, position: start, state: "playing",
-        watched: 0, reported: now, runs: [], wanted: 0, next_run: 1, share: o.share.clone(),
-        strip: match strip { .Some(j) => j.folder.clone(), .None => "" },
+    if o.strips { if strip is .Some(j) { if !bleam.server.strip.finished(j.folder) { hub.with({ mut s => s.request_strip(j) }) } } }
+    let play = o.play(id, path, p, plan, start)
+    note(bleam.server.hub.Play { bounds, subtitles, strip: match strip { .Some(j) => j.folder.clone(), .None => "" }, ..play }, o.request.instead_of, hub)?
+    info
+}
+
+/// A playback with nothing converted for it yet.
+fn Opening.play(o: Opening, id: str, path: str, p: bleam.server.media.Probe, plan: bleam.server.decide.Plan, start: i64) -> bleam.server.hub.Play needs { std.sys.Clock } {
+    let now = bleam.server.schema.now()
+    bleam.server.hub.Play {
+        id: id.clone(), user: o.user, user_name: o.user_name.clone(), hue: o.hue, device: o.device.clone(), item: o.card.id, card: o.card.clone(),
+        file: o.file.id, path: path.clone(), probe: p.clone(), plan: plan.clone(), bounds: [], subtitles: [], started_at: now, seen: now, position: start,
+        state: if o.request.ahead { "ready" } else { "playing" }, watched: 0, reported: now, runs: [], wanted: 0, next_run: 1, share: o.share.clone(),
     }
-    let making = o.strips && match strip { .Some(j) => !bleam.server.strip.finished(j.folder), .None => false }
+}
+
+/// Puts a playback on the list and in the history, in place of the one it takes over from. One that waits its
+/// turn gets its place in the history when it starts.
+fn note(move play: bleam.server.hub.Play, instead_of: str, hub: std.sync.Mutex<bleam.server.hub.State>) needs { sql.Db } fails { sql.Error } {
+    let waits = play.state == "ready"
+    if !waits { write_down(play)? }
     hub.with({ mut s =>
-        if making { if strip is .Some(j) { s.request_strip(j) } }
-        if s.play(o.request.instead_of) is .Some(i) { s.plays[i].state = "stopped" }
+        if !waits { if s.play(instead_of) is .Some(i) { s.plays[i].state = "stopped" } }
         s.plays.push(play.clone())
     })
-    info
+}
+
+/// Adds a playback to its viewer's history.
+pub fn write_down(p: bleam.server.hub.Play) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"INSERT INTO viewings(session, user, item, device, mode, started_at)
+        VALUES(${p.id}, NULLIF(${p.user}, 0), ${p.item}, ${p.device}, ${p.plan.mode}, ${p.started_at})".exec()?
 }
 
 // Sidecar subtitles --------------------------------------------------------------------------------
@@ -318,7 +335,7 @@ priv fn convert(o: bleam.server.hub.Order, hub: std.sync.Mutex<bleam.server.hub.
         let ended = exit is .Some(_)
         // `.None` means nobody needs this run any more.
         let ahead = hub.with({ mut s => match s.play(o.play) {
-            .Some(i) => note(mut s.plays[i], o.run, pieces, ended),
+            .Some(i) => progressed(mut s.plays[i], o.run, pieces, ended),
             .None => Option<i64>.None,
         } })
         if ended {
@@ -349,7 +366,7 @@ priv fn find_task(p: bleam.server.hub.Play, run: u64, tools: bleam.server.conver
 
 /// Records what a run has finished. Answers how far it is ahead of the viewer, or `.None` when a
 /// later run took over.
-priv fn note(mut p: bleam.server.hub.Play, run: u64, pieces: Vec<bleam.server.hls.Piece>, ended: bool) -> Option<i64> {
+priv fn progressed(mut p: bleam.server.hub.Play, run: u64, pieces: Vec<bleam.server.hls.Piece>, ended: bool) -> Option<i64> {
     let n = p.runs.len()
     if n == 0 || p.runs[n - 1].id != run { return .None }
     p.runs[n - 1].pieces = pieces.clone()

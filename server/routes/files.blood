@@ -24,19 +24,9 @@ priv fn download(ask: bleam.server.wire.Ask, site: Site) -> bleam.server.wire.An
     if path == "" { fail missing() }
     let name = ""
     std.url.encode_component(mut name, bleam.server.names.base(path))
-    let a = bleam.server.wire.file(path, mime_of(path), "private, no-store")
+    let a = bleam.server.wire.file(path, bleam.server.wire.mime_of(path), "private, no-store")
     a.headers.push(("Content-Disposition", "attachment; filename*=UTF-8''$name"))
     a
-}
-
-priv fn mime_of(path: str) -> str {
-    match bleam.server.names.extension(path) {
-        "mp4" | "m4v" => "video/mp4", "mov" => "video/quicktime", "webm" => "video/webm", "mkv" => "video/x-matroska",
-        "html" => "text/html; charset=utf-8", "js" => "text/javascript; charset=utf-8", "css" => "text/css; charset=utf-8",
-        "wasm" => "application/wasm", "svg" => "image/svg+xml", "png" => "image/png", "jpg" => "image/jpeg", "ico" => "image/x-icon",
-        "woff2" => "font/woff2", "webmanifest" => "application/manifest+json", "txt" => "text/plain; charset=utf-8",
-        _ => "application/octet-stream",
-    }
 }
 
 priv const POLICY: str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
@@ -54,7 +44,7 @@ priv fn page(ask: bleam.server.wire.Ask, site: Site) -> bleam.server.wire.Answer
     let st = std.sys.Fs.stat(path) catch { _ => fail if name == "index.html" { bleam.server.auth.no(404, "The web client isn't installed next to the server. Pass its folder with --web.") } else { missing() } }
     if !(st.kind is .File) { fail missing() }
     let tag = "\"${std.enc.hex_str(std.bytes.of_str("${st.len}-${st.modified.ns}"))}\""
-    let a = bleam.server.wire.file(path, mime_of(name), "no-cache")
+    let a = bleam.server.wire.file(path, bleam.server.wire.mime_of(name), "no-cache")
     if name.ends_with(".woff2") { a.cache = "public, max-age=31536000, immutable" }
     if name == "index.html" { a.headers.push(("Content-Security-Policy", POLICY)) }
     a.headers.push(("ETag", tag.clone()))

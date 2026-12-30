@@ -195,3 +195,67 @@ test "history is its owner's own, and can be forgotten" {
         assert ask("DELETE /api/people/2", ada, "").status == 200 && sql"SELECT count(*) FROM viewings WHERE user = 2".scalar<i64>()? == 0
     }
 }
+
+/// Adds a music library (3): an artist (20) with an album (21) of two tracks (22, 23), one of them explicit.
+priv fn tune() needs { sql.Db } fails { sql.Error } {
+    let _ = sql"INSERT INTO libraries(id, name, kind, paths, created_at) VALUES(3, 'Music', 'music', '[\"/music\"]', 0)".exec()?
+    let _ = sql"INSERT INTO items(id, library, kind, parent, show, match_key, title, sort_title, artist, episode, rating, duration, added_at) VALUES
+        (20, 3, 'artist', 0, 0, 'maren', 'Maren Holt', 'maren holt', '', 0, '', 0, 0),
+        (21, 3, 'album', 20, 20, 'slow', 'Slow Rooms', 'slow rooms', 'Maren Holt', 0, '', 400000, 0),
+        (22, 3, 'track', 21, 21, '/m/1', 'Low Water', 'low water', 'Maren Holt', 1, '', 200000, 0),
+        (23, 3, 'track', 21, 21, '/m/2', 'Ember', 'ember', 'Maren Holt', 2, 'Explicit', 200000, 0)".exec()?
+    bleam.server.ages.grade()?
+}
+
+test "music has its own pages, grids and shelves" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        stock()?
+        tune()?
+        let ada = owned()
+        let album = ask("GET /api/items/21", ada, "").is<bleam.api.Detail>()
+        assert album is .Some(_)
+        if album is .Some(d) {
+            assert d.card.show_title == "Maren Holt" && d.tracks.len() == 2 && d.tracks[0].title == "Low Water" && d.tracks[0].show_title == "Slow Rooms"
+        }
+        assert ask("GET /api/items/20/tracks", ada, "").text.contains("Ember")
+        assert ask("GET /api/libraries/3/items", ada, "").text.contains("\"total\":1")
+        assert ask("GET /api/libraries/3/items?kind=track&sort=random", ada, "").text.contains("\"total\":2")
+        assert ask("GET /api/libraries/3/items?kind=artist", ada, "").text.contains("Maren Holt")
+        assert ask("GET /api/home", ada, "").text.contains("\"style\":\"square\"")
+        assert ask("GET /api/search?q=maren", ada, "").text.contains("Slow Rooms")
+        // Watching later and having watched are for films.
+        assert ask("POST /api/items/21/list", ada, "{\"on\":true}").status == 400
+        assert ask("POST /api/items/22/watched", ada, "{\"on\":true}").status == 400
+        assert ask("GET /api/items/10/tracks", ada, "").status == 400
+    }
+}
+
+test "someone young doesn't hear explicit tracks" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        stock()?
+        tune()?
+        let ada = owned()
+        let bo = joined(ada)
+        assert ask("GET /api/items/21", bo, "").status == 404
+        assert ask("PUT /api/people/2", ada, "{\"libraries\":[3],\"can_download\":false,\"max_age\":10}").status == 200
+        let seen = ask("GET /api/items/21", bo, "").text
+        assert seen.contains("Low Water") && !seen.contains("Ember")
+        assert !ask("GET /api/search?q=ember", bo, "").text.contains("Ember")
+        assert ask("GET /api/items/23", bo, "").status == 404
+    }
+}
+
+test "a playlist takes an album as its tracks, and doesn't mix them with films" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        stock()?
+        tune()?
+        let ada = owned()
+        let made = ask("POST /api/collections", ada, "{\"kind\":\"playlist\",\"title\":\"Evening\",\"items\":[21]}")
+        assert made.status == 200 && made.text.contains("\"count\":2") && made.text.contains("\"music\":true")
+        let refused = ask("POST /api/collections/1/items", ada, "{\"item\":10,\"on\":true}")
+        assert refused.status == 400 && refused.text.contains("Evening holds music")
+        assert ask("POST /api/collections/1/items", ada, "{\"item\":21,\"on\":false}").text.contains("\"count\":0")
+        assert ask("POST /api/collections/1/items", ada, "{\"item\":10,\"on\":true}").status == 200
+        assert ask("POST /api/collections/1/items", ada, "{\"item\":22,\"on\":true}").status == 400
+    }
+}

@@ -31,8 +31,8 @@ test "a folder that's away is noted, and samples and hidden files are passed ove
             std.sys.Fs.write("$root/$name", std.bytes.of_str("x"))?
         }
         let disk = Disk {}
-        walk(root, root, 0, mut disk)
-        walk("$root-away", "$root-away", 0, mut disk)
+        walk(root, root, 0, false, mut disk)
+        walk("$root-away", "$root-away", 0, false, mut disk)
         assert disk.found.len() == 1
         assert disk.found[0].path == "$root/Heat (1995)/Heat.mkv"
         assert disk.unread == ["$root-away"]

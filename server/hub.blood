@@ -36,6 +36,7 @@ pub struct Play {
     /// When a request or a progress report last arrived.
     pub seen: i64
     pub position: i64
+    /// `playing`, `paused`, `stopped`, or `ready` for a track that waits for the one before it to end.
     pub state: str
     /// Time actually spent playing.
     pub watched: i64
@@ -98,12 +99,12 @@ pub fn State.halt(mut s: State, which: (Play) -> bool) {
 /// Files to clean up and history to write after a playback ends.
 pub struct Ended { pub id: str, pub user: i64, pub item: i64, pub watched: i64 }
 
-/// Drops playbacks that went quiet: ten minutes while paused, ninety seconds otherwise.
+/// Drops playbacks that went quiet: ten minutes while paused or waiting their turn, ninety seconds otherwise.
 pub fn State.reap(mut s: State, now: i64) -> Vec<Ended> {
     let out: Vec<Ended> = []
     let keep: Vec<Play> = []
     for p in move std.mem.replace(mut s.plays, []) {
-        let patience: i64 = if p.state == "paused" { 600_000 } else { 90_000 }
+        let patience: i64 = if p.state == "paused" || p.state == "ready" { 600_000 } else { 90_000 }
         if p.state == "stopped" || now - p.seen > patience {
             out.push(Ended { id: p.id.clone(), user: p.user, item: p.item, watched: p.watched })
         } else { keep.push(move p) }

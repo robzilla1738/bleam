@@ -12,7 +12,8 @@ priv fn shares(ask: bleam.server.wire.Ask, me: bleam.server.auth.Caller, lens: b
         // Whoever holds a link needs no account, so handing them out is the owner's to decide.
         owner(me)?
         let d = body<bleam.api.ShareDraft>(ask)?
-        let _ = bleam.server.catalog.item(lens, d.item)?
+        let what = bleam.server.catalog.item(lens, d.item)?
+        if what.kind == "artist" { fail bleam.server.auth.no(400, "Share an album instead: a link holds one title.") }
         let token = bleam.server.auth.token()?
         let days = if d.days < 1 { 7 } else if d.days > 365 { 365 } else { d.days }
         let most = if d.max_views < 0 { 0 } else { d.max_views }
@@ -58,14 +59,17 @@ priv fn shared(ask: bleam.server.wire.Ask, site: Site) -> bleam.server.wire.Answ
 {
     let s = open_share(seg(ask, 2), ask.number("item", 0), site)?
     let d = bleam.server.catalog.detail(s.1, s.2)?
-    // Similar titles aren't part of what was shared, and file names can give things away.
+    // Other titles aren't part of what was shared, and file names can give things away.
     d.similar = []
+    d.albums = []
+    d.collections = []
+    d.within = []
     d.files = []
     bleam.server.wire.json(bleam.api.Shared { server: server_name()?, from: bleam.server.auth.person(s.0.user)?.name.clone(), detail: d, expires_at: s.0.expires_at })
 }
 
 priv fn play_shared(ask: bleam.server.wire.Ask, site: Site, hub: std.sync.Mutex<bleam.server.hub.State>) -> bleam.server.wire.Answer
-    needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Random } fails { bleam.server.auth.Refused, sql.Error }
+    needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random } fails { bleam.server.auth.Refused, sql.Error }
 {
     let r = body<bleam.api.PlayRequest>(ask)?
     let s = open_share(seg(ask, 2), r.item, site)?

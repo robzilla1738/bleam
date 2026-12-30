@@ -108,6 +108,7 @@ priv struct Job { path: str, scene: bleam.server.paint.Scene, minutes: i64, make
 
 /// Fills `root` with `Films`, `Shows` and `Home videos`, reporting as it goes.
 pub fn make(root: str, minutes: i64, tell: (str) -> ()) needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks } fails { std.sys.IoError } {
+    music("$root/Music", tell)?
     let jobs: Vec<Job> = []
     for f in films() {
         let name = "${f.title} (${f.year})"

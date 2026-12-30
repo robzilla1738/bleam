@@ -1,11 +1,10 @@
 /// Asks ffprobe what a file contains.
 namespace bleam.server.probe
 
-@derive(std.Json)
-priv struct RawTags {
-    language: str = ""
-    LANGUAGE: str = ""
-    title: str = ""
+/// Tag names come in any case: `ARTIST` in a FLAC file, `artist` in an MP3.
+priv fn tag(tags: Map<str, str>, name: str) -> str {
+    for (k, v) in tags.entries() { if std.text.ascii_lower_str(k) == name { return v.trim() } }
+    ""
 }
 
 @derive(std.Json, Copy)
@@ -28,28 +27,29 @@ priv struct RawStream {
     color_transfer: str = ""
     channels: i64 = 0
     disposition: RawFlags = RawFlags {}
-    tags: RawTags = RawTags {}
+    @std.Json(default: true) tags: Map<str, str>
 }
 
-@derive(std.Json)
+@derive(std.Json, std.Default)
 priv struct RawFormat {
     format_name: str = ""
     duration: str = ""
     bit_rate: str = ""
+    @std.Json(default: true) tags: Map<str, str>
 }
 
 @derive(std.Json)
 priv struct RawChapter {
     start_time: str = ""
     end_time: str = ""
-    tags: RawTags = RawTags {}
+    @std.Json(default: true) tags: Map<str, str>
 }
 
 @derive(std.Json)
 priv struct Raw {
     streams: Vec<RawStream> = []
     chapters: Vec<RawChapter> = []
-    format: RawFormat = RawFormat {}
+    @std.Json(default: true) format: RawFormat
 }
 
 /// Why a file couldn't be read as media.
@@ -70,6 +70,26 @@ pub fn read(path: str) -> bleam.server.media.Probe needs { std.sys.Process } fai
     parse(out.stdout, bleam.server.names.extension(path))?
 }
 
+/// The words a music file carries, or nothing. Taggers name them `lyrics`, `lyrics-eng` or `unsyncedlyrics`.
+pub fn lyrics(path: str) -> str needs { std.sys.Process } {
+    let cmd = std.sys.command("ffprobe")
+    for a in ["-v", "error", "-print_format", "json", "-show_entries", "format_tags:stream_tags", "-i"] { cmd.args.push(a.clone()) }
+    cmd.args.push("file:$path")
+    std.sys.timeout(mut cmd, 30_000_000_000)
+    let out: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+    let raw: Option<Raw> = match out { .Some(o) => try std.json.decode<Raw>(o.stdout), .None => .None }
+    let .Some(r) = raw else { return "" }
+    let all: Vec<Map<str, str>> = [r.format.tags.clone()]
+    for s in r.streams { all.push(s.tags.clone()) }
+    for tags in all {
+        for (k, v) in tags.entries() {
+            let name = std.text.ascii_lower_str(k)
+            if name.starts_with("lyrics") || name == "unsyncedlyrics" || name == "syncedlyrics" { return v.clone() }
+        }
+    }
+    ""
+}
+
 /// Turns ffprobe's JSON into a [[bleam.server.media.Probe]].
 pub fn parse(json: str, extension: str) -> bleam.server.media.Probe fails { Unreadable } {
     let raw: Raw = std.json.decode(json) catch { std.json.Bad { .. } => fail Unreadable { why: "ffprobe's answer makes no sense" } }
@@ -85,22 +105,59 @@ pub fn parse(json: str, extension: str) -> bleam.server.media.Probe fails { Unre
         streams.push(bleam.server.media.Stream {
             index: s.index, kind, codec: s.codec_name.clone(), profile: s.profile.clone(), level: s.level,
             depth: if deep { 10 } else { 8 }, width: s.width, height: s.height, channels: s.channels,
-            language: if s.tags.language != "" { s.tags.language.clone() } else { s.tags.LANGUAGE.clone() },
-            title: s.tags.title.clone(),
+            language: tag(s.tags, "language"), title: tag(s.tags, "title"),
             hdr: s.color_transfer == "smpte2084" || s.color_transfer == "arib-std-b67",
             default: s.disposition.default == 1, forced: s.disposition.forced == 1,
         })
     }
     let chapters: Vec<bleam.server.media.Chapter> = []
     for c in raw.chapters {
-        let title = if c.tags.title == "" { "Chapter ${chapters.len() + 1}" } else { c.tags.title.clone() }
+        let own = tag(c.tags, "title")
+        let title = if own == "" { "Chapter ${chapters.len() + 1}" } else { own }
         chapters.push(bleam.server.media.Chapter { title, start: ms(c.start_time), end: ms(c.end_time) })
     }
-    bleam.server.media.Probe {
+    let p = bleam.server.media.Probe {
         container: container(raw.format.format_name, extension),
         duration: ms(raw.format.duration),
         bitrate: std.num.parse_i64(raw.format.bit_rate) ?? 0,
         streams, chapters,
+    }
+    if p.is_music() {
+        // Ogg files keep their tags with the sound instead of the file.
+        let from = if raw.format.tags.len() > 1 { raw.format.tags } else { spoken(raw) }
+        p.tags = read_tags(from)
+    }
+    p
+}
+
+/// The first number in `3/12`, or 0.
+priv fn number(text: str) -> i64 { std.num.parse_i64(text.split("/")[0].trim()) ?? 0 }
+
+/// The tags of the first sound that has any.
+priv fn spoken(raw: Raw) -> Map<str, str> {
+    for s in raw.streams { if s.codec_type == "audio" && s.tags.len() > 0 { return s.tags.clone() } }
+    Map.new<str, str>()
+}
+
+priv fn read_tags(t: Map<str, str>) -> bleam.server.media.Tags {
+    // Dates come as `1997`, `1997-05-21` and worse.
+    let date = tag(t, "date")
+    if date == "" { date = tag(t, "year") }
+    let year = if date.len() >= 4 { std.num.parse_i64(date[0..date.floor_char_boundary(4)]) ?? 0 } else { 0 }
+    let genres: Vec<str> = []
+    for g in tag(t, "genre").replace(",", ";").replace(" / ", ";").split(";") {
+        let name = g.trim()
+        if name != "" && !genres.contains(name) { genres.push(name) }
+    }
+    let by = tag(t, "album_artist")
+    if by == "" { by = tag(t, "albumartist") }
+    let disc = number(tag(t, "disc"))
+    if disc == 0 { disc = number(tag(t, "discnumber")) }
+    let track = number(tag(t, "track"))
+    if track == 0 { track = number(tag(t, "tracknumber")) }
+    bleam.server.media.Tags {
+        title: tag(t, "title"), artist: tag(t, "artist"), album: tag(t, "album"), album_artist: by, track, disc, year, genres,
+        compilation: tag(t, "compilation") == "1", explicit: tag(t, "itunesadvisory") == "1" || tag(t, "rating") == "1" || tag(t, "rating") == "4",
     }
 }
 

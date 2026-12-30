@@ -3,7 +3,11 @@
 const TAP = 1, TYPE = 2, SUBMIT = 3, SLIDE = 4, SCROLL = 5, KEY = 6, REPLY = 7, TICK = 8, RESIZE = 9,
   WENT = 10, MOVED = 11, AT = 12, STATE = 13, FULL = 14, PULLED = 15
 const $ = (tag, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; return e }
-const root = document.getElementById('stage'), rule = $('div'), video = $('video')
+const root = document.getElementById('stage'), rule = $('div')
+// Films play on the screen. Music has two decks, so that one can hold the next track while the other plays.
+const screen = $('video'), decks = [$('audio'), $('audio')]
+let video = screen, cued = null
+const tuned = () => video !== screen && video.hasAttribute('src')
 const tv = new URLSearchParams(location.search).has('tv')
 // Brings the focused thing on a TV to the middle of each list it's in. Near the top of a page it
 // shows the top instead, so a title keeps its picture.
@@ -24,7 +28,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)')
 const els = new Map(), sizes = new Map()
 let wasm, app = 0n, inside = false, drawing = false, zoom = 1
 rule.id = 'rule'
-video.playsInline = true
+screen.playsInline = true
 document.body.append(rule)
 
 // Calls into the app ------------------------------------------------------------------------------
@@ -68,7 +72,7 @@ const run = {
     e.style.cssText = css
     if (kind === 't') e.textContent = text
     if (kind === 'i') sketch(e, text)
-    if (kind === 'v') e.append(video)
+    if (kind === 'v') e.append(screen)
     if (kind === 'p') {
       e.alt = hint; e.decoding = 'async'; e.draggable = false
       e.onload = () => e.classList.add('here')
@@ -153,18 +157,33 @@ const run = {
   download([url]) { const a = $('a'); a.href = url; a.download = ''; a.click() },
 
   // The player.
-  load([url, start, volume, speed, title, artist, art]) {
+  load([url, start, volume, speed, music]) {
     close()
+    const here = cued?.getAttribute('src') === url
+    video = music !== '1' ? screen : here ? cued : decks.includes(video) ? video : decks[0]
+    cued = null
+    for (const v of [screen, ...decks]) if (v !== video) still(v)
     video.volume = volume / 100
     video.defaultPlaybackRate = speed / 100
     begin = start / 1000
-    if (url) { video.src = url; video.currentTime = begin }
+    if (url && !here) video.src = url
+    if (url) video.currentTime = begin
     roll()
-    if ('mediaSession' in navigator) {
-      navigator.mediaSession.metadata = new MediaMetadata({ title, artist, artwork: art ? [{ src: art }] : [] })
-      const hop = by => () => tell(KEY, 0, 0, 0, by)
-      for (const [name, key] of [['seekbackward', 'j'], ['seekforward', 'l'], ['nexttrack', 'n']]) navigator.mediaSession.setActionHandler(name, hop(key))
-    }
+  },
+  // The next track, to follow as soon as this one ends. Without an address: never mind.
+  cue([url]) {
+    const v = decks.find(v => v !== video)
+    cued = url ? v : null
+    if (url) { v.preload = 'auto'; v.volume = video.volume; v.src = url } else still(v)
+  },
+  label([title, artist, album, art]) {
+    const m = navigator.mediaSession
+    if (!m) return
+    m.metadata = new MediaMetadata({ title, artist, album, artwork: art ? [{ src: art }] : [] })
+    const press = k => () => tell(KEY, 0, 0, 0, k), hop = by => () => { video.currentTime += by; at() }, music = tuned()
+    // A lock screen has room for one pair of buttons: tracks for music, ten seconds for films.
+    for (const [name, does] of [['play', roll], ['pause', () => video.pause()], ['nexttrack', press('Next')], ['previoustrack', music ? press('Previous') : null],
+      ['seekbackward', music ? null : hop(-10)], ['seekforward', music ? null : hop(10)], ['seekto', d => { video.currentTime = d.seekTime; at() }]]) try { m.setActionHandler(name, does) } catch {}
   },
   play() { roll() },
   pause() { video.pause() },
@@ -172,9 +191,9 @@ const run = {
   volume([n]) { video.volume = n / 100 },
   // Loading a film puts the rate back to the default one.
   speed([n]) { video.playbackRate = video.defaultPlaybackRate = n / 100 },
-  unload() { close(); video.pause(); video.removeAttribute('src'); video.load() },
+  unload() { close(); cued = null; for (const v of [screen, ...decks]) still(v); if (navigator.mediaSession) navigator.mediaSession.metadata = null },
   full([on]) {
-    if (on === '1') document.documentElement.requestFullscreen ? document.documentElement.requestFullscreen().catch(() => {}) : video.webkitEnterFullscreen?.()
+    if (on === '1') document.documentElement.requestFullscreen ? document.documentElement.requestFullscreen().catch(() => {}) : screen.webkitEnterFullscreen?.()
     else if (document.fullscreenElement) document.exitFullscreen()
   },
   open([gen, mime, length, early]) {
@@ -228,6 +247,17 @@ function work(m) {
     }
   }
 }
+function still(v) { if (v.hasAttribute('src')) { v.pause(); v.removeAttribute('src'); v.load() } }
+// The next track takes over. An iPhone may only let the deck play that someone started: then the track moves there.
+function change() {
+  const old = video, url = cued.getAttribute('src')
+  video = cued
+  cued = null
+  video.volume = old.volume
+  still(old)
+  video.play().catch(e => { if (e.name !== 'NotAllowedError') return; still(video); video = old; video.src = url; roll() })
+  tell(STATE, 0, 0, 0, 'rolled')
+}
 function close() {
   reel?.abort?.abort()
   if (reel && video.src.startsWith('blob:')) URL.revokeObjectURL(video.src)
@@ -242,13 +272,17 @@ function at() {
   }
   if (!reel || reel.buffer) tell(AT, 0, Math.round(video.currentTime * 1000), Math.round(ready * 1000), spans.join())
 }
-for (const [name, state] of [['playing', 'playing'], ['pause', 'paused'], ['waiting', 'waiting'], ['ended', 'ended']])
-  video.addEventListener(name, () => { if (name !== 'pause' || !video.ended) { tell(STATE, 0, 0, 0, state); if (name === 'waiting') at() } })
-video.addEventListener('seeking', at)
-video.addEventListener('progress', at)
-video.addEventListener('error', () => { if (video.getAttribute('src')) tell(STATE, 0, 0, 0, video.error?.code === 2 ? 'lost' : video.error?.code === 4 ? "This browser can't play this file." : 'Playback stopped because the video could not be read.') })
-video.addEventListener('webkitbeginfullscreen', () => tell(FULL, 0, 1))
-video.addEventListener('webkitendfullscreen', () => tell(FULL, 0, 0))
+// Only what is on now has something to say.
+const hear = (name, then) => { for (const v of [screen, ...decks]) v.addEventListener(name, () => { if (v === video) then() }) }
+hear('playing', () => tell(STATE, 0, 0, 0, 'playing'))
+hear('pause', () => { if (!video.ended && video.hasAttribute('src')) tell(STATE, 0, 0, 0, 'paused') })
+hear('waiting', () => { tell(STATE, 0, 0, 0, 'waiting'); at() })
+hear('ended', () => { if (cued && !cued.error) change(); else tell(STATE, 0, 0, 0, 'ended') })
+hear('seeking', at)
+hear('progress', at)
+hear('error', () => { if (video.getAttribute('src')) tell(STATE, 0, 0, 0, video.error?.code === 2 ? 'lost' : video.error?.code === 4 ? "This browser can't play this file." : 'Playback stopped because the file could not be read.') })
+hear('webkitbeginfullscreen', () => tell(FULL, 0, 1))
+hear('webkitendfullscreen', () => tell(FULL, 0, 0))
 document.addEventListener('fullscreenchange', () => tell(FULL, 0, document.fullscreenElement ? 1 : 0))
 setInterval(() => { if (video.src && !video.paused) at() }, 120)
 
@@ -257,13 +291,13 @@ const idOf = e => +e.dataset.id
 root.addEventListener('click', e => { 
   const t = e.target.closest('.tap')
   if (!t || t.closest('.out')) return
-  // Over a film, the keyboard belongs to the player again once a button was clicked.
-  if (e.detail && video.isConnected) t.blur()
+  // While something is on, the keyboard belongs to it again once a button was clicked.
+  if (e.detail && (screen.isConnected || tuned())) t.blur()
   tell(TAP, idOf(t))
 })
 root.addEventListener('input', e => { if (e.target.matches('.f')) tell(TYPE, idOf(e.target), 0, 0, e.target.value) })
 let pointer = 0
-root.addEventListener('pointermove', () => { const now = performance.now(); if (els.size && video.isConnected && now - pointer > 300) { pointer = now; tell(MOVED) } })
+root.addEventListener('pointermove', () => { const now = performance.now(); if (els.size && screen.isConnected && now - pointer > 300) { pointer = now; tell(MOVED) } })
 root.addEventListener('pointerdown', e => {
   const s = e.target.closest('.slide')
   if (!s) return
@@ -302,7 +336,7 @@ addEventListener('keydown', e => {
   }
   if ((e.key === 'Enter' || e.key === ' ') && f?.matches?.('.tap')) { e.preventDefault(); f.click(); return }
   if (/^(Arrow|Escape|Backspace|Enter$)/.test(e.key) || e.key.length === 1) {
-    if (tv || e.key === '/' || (video.isConnected && /^(Arrow| )/.test(e.key))) e.preventDefault()
+    if (tv || e.key === '/' || (screen.isConnected && /^(Arrow| )/.test(e.key)) || (tuned() && e.key === ' ')) e.preventDefault()
     tell(KEY, id, 0, 0, e.key)
   }
 })
@@ -318,12 +352,14 @@ setInterval(() => tell(TICK, 0, Date.now()), 500)
 
 // Starting ----------------------------------------------------------------------------------------
 function caps() {
-  const plays = m => (window.MediaSource ?? window.ManagedMediaSource)?.isTypeSupported(m) ?? video.canPlayType(m) !== ''
+  const plays = m => (window.MediaSource ?? window.ManagedMediaSource)?.isTypeSupported(m) ?? screen.canPlayType(m) !== ''
+  const songs = { 'mp3/mp3': 'audio/mpeg', 'flac/flac': 'audio/flac', 'mp4/aac': 'audio/mp4; codecs="mp4a.40.2"', 'mp4/alac': 'audio/mp4; codecs="alac"', 'aac/aac': 'audio/aac', 'ogg/opus': 'audio/ogg; codecs="opus"', 'ogg/vorbis': 'audio/ogg; codecs="vorbis"', 'webm/opus': 'audio/webm; codecs="opus"', 'wav/pcm': 'audio/wav; codecs="1"', 'aiff/pcm': 'audio/aiff' }
   const list = o => Object.keys(o).filter(k => o[k].some(plays)).join()
   return {
-    containers: ['mp4', ...(video.canPlayType('video/webm; codecs="vp9"') ? ['webm'] : [])].join(),
+    containers: ['mp4', ...(screen.canPlayType('video/webm; codecs="vp9"') ? ['webm'] : [])].join(),
     video: list({ h264: ['video/mp4; codecs="avc1.640028"'], hevc: ['video/mp4; codecs="hvc1.1.6.L120.90"'], av1: ['video/mp4; codecs="av01.0.08M.08"'], vp9: ['video/mp4; codecs="vp09.00.40.08"', 'video/webm; codecs="vp9"'], vp8: ['video/webm; codecs="vp8"'] }),
     audio: list({ aac: ['audio/mp4; codecs="mp4a.40.2"'], mp3: ['audio/mp4; codecs="mp3"', 'audio/mpeg'], opus: ['audio/mp4; codecs="opus"', 'audio/webm; codecs="opus"'], vorbis: ['audio/webm; codecs="vorbis"'], flac: ['audio/mp4; codecs="flac"'], ac3: ['audio/mp4; codecs="ac-3"'], eac3: ['audio/mp4; codecs="ec-3"'] }),
+    music: Object.keys(songs).filter(k => decks[0].canPlayType(songs[k])).join(),
     hls: window.MediaSource || window.ManagedMediaSource ? '' : '1',
   }
 }

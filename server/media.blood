@@ -28,6 +28,22 @@ pub struct Chapter {
     pub end: i64
 }
 
+/// What a music file says about itself. Anything may be missing.
+@derive(std.Json, Eq, Show)
+pub struct Tags {
+    pub title: str = ""
+    pub artist: str = ""
+    pub album: str = ""
+    /// Who the whole album is by, which on a compilation isn't who a track is by.
+    pub album_artist: str = ""
+    pub track: i64 = 0
+    pub disc: i64 = 0
+    pub year: i64 = 0
+    pub genres: Vec<str> = []
+    pub compilation: bool = false
+    pub explicit: bool = false
+}
+
 /// Everything a probe learned.
 @derive(std.Json, Eq, Show)
 pub struct Probe {
@@ -37,7 +53,12 @@ pub struct Probe {
     pub bitrate: i64 = 0
     pub streams: Vec<Stream> = []
     pub chapters: Vec<Chapter> = []
+    /// Only for files without a picture.
+    pub tags: Tags = Tags {}
 }
+
+/// Whether this is something to listen to: it has sound, and at most a cover for a picture.
+pub fn Probe.is_music(p: Probe) -> bool { p.video() is .None && p.first("audio") is .Some(_) }
 
 pub fn Probe.video(p: Probe) -> Option<Stream> { p.first("video") }
 
@@ -101,7 +122,7 @@ pub fn codec_name(codec: str) -> str {
         "h264" => "H.264", "hevc" => "HEVC", "av1" => "AV1", "vp9" => "VP9", "vp8" => "VP8",
         "mpeg2video" => "MPEG-2", "mpeg4" => "MPEG-4", "vc1" => "VC-1",
         "aac" => "AAC", "ac3" => "Dolby Digital", "eac3" => "Dolby Digital Plus", "truehd" => "Dolby TrueHD",
-        "dts" => "DTS", "flac" => "FLAC", "opus" => "Opus", "vorbis" => "Vorbis", "mp3" => "MP3",
+        "dts" => "DTS", "flac" => "FLAC", "alac" => "Apple Lossless", "opus" => "Opus", "vorbis" => "Vorbis", "mp3" => "MP3",
         "subrip" | "srt" | "mov_text" | "webvtt" | "text" => "Text", "ass" | "ssa" => "Styled text",
         "hdmv_pgs_subtitle" | "dvd_subtitle" => "Picture",
         _ => std.text.ascii_upper_str(codec),

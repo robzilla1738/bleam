@@ -1,0 +1,126 @@
+/// Invented artists and their albums, each track played by ffmpeg from a few numbers.
+///
+/// The files differ on purpose here too: four formats, a cover beside the files, one inside them and one
+/// missing, an album by several artists, and words with and without times.
+namespace bleam.server.demo
+
+priv struct Record {
+    artist: str, title: str, year: i64, genres: str, ext: str, cover: Cover, scene: bleam.server.paint.Scene
+    /// The length of a beat in milliseconds, and whether a drum keeps it.
+    beat: i64, drum: bool
+    songs: Vec<Song>
+}
+
+@derive(Eq, Copy)
+priv enum Cover { Beside, Inside, Missing }
+
+/// `by` names the artist on an album of several.
+priv struct Song { title: str, root: i64, seconds: i64, by: str = "", words: str = "", explicit: bool = false }
+
+priv fn records() -> Vec<Record> {
+    [
+        Record { artist: "Maren Holt", title: "Slow Rooms", year: 2022, genres: "Folk;Ambient", ext: "flac", cover: .Beside, beat: 520, drum: false,
+            scene: scene(401, .Sea, 0x27303f, 0xd9a58a, 0xffe0b8, 0x10161d, 0.20, 0.42, 0.10, 0.60),
+            songs: [
+                Song { title: "Low Water", root: 196, seconds: 96, words: LOW_WATER }, Song { title: "Ember", root: 174, seconds: 84 },
+                Song { title: "A Door Left Open", root: 220, seconds: 78 }, Song { title: "Rooms Facing North", root: 165, seconds: 102 }, Song { title: "Slow Rooms", root: 146, seconds: 110 },
+            ] },
+        Record { artist: "Maren Holt", title: "The Tide Table", year: 2018, genres: "Folk", ext: "m4a", cover: .Inside, beat: 610, drum: false,
+            scene: scene(417, .Forest, 0x20362f, 0xb8c98a, 0xf1f5c4, 0x0a1512, -0.22, 0.30, 0.07, 0.62),
+            songs: [Song { title: "First Light", root: 208, seconds: 72 }, Song { title: "Salt", root: 185, seconds: 88 }, Song { title: "What the Heron Said", root: 233, seconds: 80 }, Song { title: "Ebb", root: 156, seconds: 94 }] },
+        Record { artist: "The Night Ferries", title: "Harbour Lights", year: 2021, genres: "Synth-pop;Electronic", ext: "mp3", cover: .Beside, beat: 260, drum: true,
+            scene: scene(433, .City, 0x2a1b4d, 0xf0598a, 0xffb0d0, 0x120a22, 0.05, 0.38, 0.14, 0.66, 0.4),
+            songs: [
+                Song { title: "Harbour Lights", root: 220, seconds: 88 }, Song { title: "All Aboard", root: 246, seconds: 76 }, Song { title: "Neon on the Water", root: 196, seconds: 92 },
+                Song { title: "Last Orders", root: 233, seconds: 70, explicit: true }, Song { title: "Quarter to Four", root: 174, seconds: 98 },
+            ] },
+        Record { artist: "The Night Ferries", title: "Signals", year: 2024, genres: "Electronic", ext: "opus", cover: .Missing, beat: 240, drum: true,
+            scene: scene(449, .City, 0x10314a, 0x4fc3c9, 0xc9fff4, 0x07141c, 0.0, 0.4, 0.1, 0.6),
+            songs: [Song { title: "Dot Dash", root: 261, seconds: 66 }, Song { title: "Carrier Wave", root: 207, seconds: 84 }, Song { title: "Come In, Kestrel", root: 233, seconds: 80 }] },
+        Record { artist: "", title: "Songs for the Last Train", year: 2020, genres: "Indie", ext: "mp3", cover: .Beside, beat: 380, drum: false,
+            scene: scene(467, .Ridges, 0x3b2a22, 0xe0813c, 0xffd49a, 0x1a100b, 0.28, 0.44, 0.09, 0.58),
+            songs: [
+                Song { title: "Platform Nine", root: 196, seconds: 74, by: "Paper Cartographers" }, Song { title: "Window Seat", root: 220, seconds: 82, by: "Maren Holt" },
+                Song { title: "Sleeper", root: 165, seconds: 90, by: "Kestrel Row" }, Song { title: "Terminus", root: 185, seconds: 78, by: "The Night Ferries" },
+            ] },
+    ]
+}
+
+priv const LOW_WATER: str = """
+    [ar:Maren Holt]
+    [ti:Low Water]
+    [00:06.00]The tide went out at half past nine
+    [00:14.30]And left the harbour to the birds
+    [00:22.60]I counted boats along the line
+    [00:31.00]And lost my count, and lost the words
+    [00:39.30]
+    [00:43.50]Low water, low water
+    [00:51.80]Hold the lantern while I go
+    [01:00.10]Low water, low water
+    [01:08.40]There's a road beneath the flow
+    [01:16.70]
+    """
+
+/// Writes every album under `root`, several tracks at a time.
+fn music(root: str, tell: (str) -> ()) needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks } fails { std.sys.IoError } {
+    for r in records() {
+        let dir = if r.artist == "" { "$root/${r.title}" } else { "$root/${r.artist}/${r.title} (${r.year})" }
+        std.sys.Fs.make_dir_all(dir)?
+        let cover = if r.cover is .Missing { "" } else { "$dir/cover.jpg" }
+        if cover != "" && !(std.sys.Fs.exists(cover) ?? false) { paint_cover(r, cover)? }
+        let made = std.tasks.for_n_bounded(r.songs.len(), 4) { i => play(r, i, dir) }
+        for i in 0..made.len() { if !made[i] { tell("${r.songs[i].title} couldn't be made") } }
+        if r.cover is .Inside { std.sys.Fs.remove(cover)? }
+        for i in 0..r.songs.len() { if r.songs[i].words != "" { std.sys.Fs.write("${named(r, i, dir)}.lrc", std.bytes.of_str(r.songs[i].words))? } }
+        tell(r.title)
+    }
+}
+
+priv fn named(r: Record, i: u64, dir: str) -> str { "$dir/${two(i.to_i64() + 1)} - ${r.songs[i].title}" }
+
+priv fn paint_cover(r: Record, cover: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let ppm = std.bytes.of_str("P6\n900 900\n255\n")
+    ppm.append_move(bleam.server.paint.render(r.scene, 900, 900))
+    std.sys.Fs.write("$cover.ppm", ppm)?
+    defer std.sys.Fs.remove("$cover.ppm") ?? ()
+    let _ = run(["-i", "$cover.ppm", "-q:v", "3", cover.clone()])
+}
+
+/// Plays one song: a melody over four chords, a low note under them, and perhaps a drum.
+priv fn play(r: Record, i: u64, dir: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let s = r.songs[i]
+    let out = "${named(r, i, dir)}.${r.ext}"
+    if std.sys.Fs.exists(out) ?? false { return true }
+    let beat = bleam.server.hls.seconds(r.beat)
+    let long = bleam.server.hls.seconds(r.beat * 8)
+    // Which steps the melody takes, and where the chords go, differ from song to song.
+    let steps: [[str; 8]; 3] = [["1", "1.5", "2", "2.5", "3", "2.5", "2", "1.5"], ["2", "1.5", "1.25", "1", "1.5", "2", "2.5", "3"], ["1", "2", "1.5", "3", "2", "2.5", "1.5", "2"]]
+    let chords: [[str; 4]; 3] = [["1", "0.8409", "0.6674", "0.7492"], ["1", "0.7492", "0.8409", "0.6674"], ["1", "1.1225", "0.8409", "0.7492"]]
+    let tune = "st(0,mod(floor(t/$beat),8));st(1,mod(floor(t/$long),4));st(2,${s.root}*(${pick(1, chords[(i + r.year.to_u64()) % 3])}));st(3,ld(2)*(${pick(0, steps[i % 3])}))"
+    let pluck = "0.17*sin(2*PI*ld(3)*t)*exp(-4.5*mod(t,$beat))+0.06*sin(4*PI*ld(3)*t)*exp(-9*mod(t,$beat))"
+    let under = "0.10*sin(PI*ld(2)*t)*(0.8+0.2*sin(0.5*t))+0.05*sin(3*PI*ld(2)*t)*(0.5+0.5*sin(0.31*t))"
+    let drum = if r.drum { "+0.34*sin(2*PI*46*mod(t,2*$beat)+7*(1-exp(-32*mod(t,2*$beat))))*exp(-9*mod(t,2*$beat))" } else { "" }
+    let args: Vec<str> = ["-f", "lavfi", "-i", "aevalsrc='$tune;$pluck+$under$drum':s=44100:d=${s.seconds}"]
+    if r.cover is .Inside { args.append_move(["-i", "file:$dir/cover.jpg", "-map", "0:a", "-map", "1:v", "-c:v", "copy", "-disposition:v", "attached_pic"]) }
+    args.append_move(["-af", "aecho=0.8:0.7:310|530:0.26|0.18,afade=t=in:d=1.5,afade=t=out:st=${s.seconds - 4}:d=4,aformat=channel_layouts=stereo"])
+    args.append_move(match r.ext {
+        "flac" => words("-c:a flac -sample_fmt s16"), "m4a" => words("-c:a aac -b:a 192k"), "opus" => words("-c:a libopus -b:a 128k -ar 48000"), _ => words("-c:a libmp3lame -b:a 192k -id3v2_version 3"),
+    })
+    let artist = if s.by != "" { s.by.clone() } else { r.artist.clone() }
+    for tag in [("title", s.title.clone()), ("artist", artist), ("album", r.title.clone()), ("album_artist", r.artist.clone()), ("track", "${i + 1}/${r.songs.len()}"),
+        ("date", "${r.year}"), ("genre", r.genres.clone()), ("ITUNESADVISORY", if s.explicit { "1" } else { "" })] {
+        if tag.1 != "" { args.append_move(["-metadata", "${tag.0}=${tag.1}"]) }
+    }
+    args.push("file:$out")
+    run(args)
+}
+
+/// An expression for the entry of `of` that register `at` counts to.
+priv fn pick(at: i64, of: [str]) -> str {
+    let out = of[of.len() - 1].clone()
+    for k in 0..of.len() - 1 {
+        let i = of.len() - 2 - k
+        out = "if(lt(ld($at),${i + 1}),${of[i]},$out)"
+    }
+    out
+}

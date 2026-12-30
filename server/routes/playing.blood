@@ -2,7 +2,7 @@
 namespace bleam.server.routes
 
 priv fn play(r: bleam.api.PlayRequest, lens: bleam.server.catalog.Lens, who: bleam.server.auth.Person, device: str, share: str, site: Site, hub: std.sync.Mutex<bleam.server.hub.State>) -> bleam.api.PlayInfo
-    needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Random } fails { bleam.server.auth.Refused, sql.Error }
+    needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random } fails { bleam.server.auth.Refused, sql.Error }
 {
     let row = bleam.server.catalog.item(lens, r.item)?
     let card = bleam.server.catalog.card(lens.key, row)
@@ -11,6 +11,7 @@ priv fn play(r: bleam.api.PlayRequest, lens: bleam.server.catalog.Lens, who: ble
         let .Some(n) = d.next else { fail bleam.server.auth.no(404, "There's nothing to play here yet.") }
         card = n.clone()
     }
+    if row.kind == "album" || row.kind == "artist" { fail bleam.server.auth.no(400, "Choose a track to play.") }
     let files = bleam.server.catalog.files(card.id)?
     if files.len() == 0 { fail bleam.server.auth.no(404, "The file for this title is missing.") }
     let most = std.num.parse_i64(bleam.server.schema.setting("transcode_height")?) ?? 0
@@ -44,7 +45,7 @@ priv fn playback(ask: bleam.server.wire.Ask, site: Site, hub: std.sync.Mutex<ble
         .None => Option<Brief>.None,
     } })
     let .Some(p) = found else { fail bleam.server.auth.no(404, "This playback has ended.") }
-    if name == "file" && p.direct { return bleam.server.wire.file(p.path, mime_of(p.path), "private, no-store") }
+    if name == "file" && p.direct { return bleam.server.wire.file(p.path, bleam.server.wire.mime_of(p.path), "private, no-store") }
     if name == "index.m3u8" { return text(bleam.server.hls.master(p.codecs, p.width, p.height, p.kbps, p.subtitles), M3U8) }
     if name == "video.m3u8" { return text(bleam.server.hls.media(p.bounds), M3U8) }
     if name == "init.mp4" { return bytes(bleam.server.stream.header(site.data, hub, orders, id)?, "video/mp4") }
@@ -81,7 +82,7 @@ priv fn brief(p: bleam.server.hub.Play) -> Brief {
     let v = p.probe.video() ?? bleam.server.media.Stream { index: 0, kind: "video", codec: "" }
     let wide = if v.height > 0 { (v.width * p.plan.height / v.height) / 2 * 2 } else { 0 }
     Brief {
-        path: p.path.clone(), direct: p.plan.mode == bleam.server.decide.DIRECT, codecs: bleam.server.convert.codecs(p.plan, p.probe),
+        path: p.path.clone(), direct: p.plan.mode == bleam.server.decide.DIRECT || p.probe.is_music(), codecs: bleam.server.convert.codecs(p.plan, p.probe),
         width: wide, height: p.plan.height,
         kbps: if p.plan.copy_video && p.probe.bitrate > 0 { p.probe.bitrate / 1_000 } else { bleam.server.decide.bitrate(p.plan.height) },
         subtitles: p.subtitles.clone(), bounds: p.bounds.clone(), duration: p.probe.duration, strip: p.strip.clone(),
@@ -91,7 +92,8 @@ priv fn brief(p: bleam.server.hub.Play) -> Brief {
 priv fn text(t: str, mime: str) -> bleam.server.wire.Answer { bleam.server.wire.Answer { mime: mime.clone(), content: .Text(t.clone()) } }
 priv fn bytes(move b: Vec<u8>, mime: str) -> bleam.server.wire.Answer { bleam.server.wire.Answer { mime: mime.clone(), content: .Bytes(b) } }
 
-priv struct Watching { user: i64, item: i64, credits: i64, watched: i64, strip: str }
+/// What a report needs to know of its playback. `begun` is set when this is the first report of one that waited its turn.
+priv struct Watching { user: i64, item: i64, music: bool, credits: i64, watched: i64, strip: str, begun: Option<bleam.server.hub.Play> }
 
 /// A player's report of where it is. The session's name is the permission, so guests can report too.
 priv fn progress(ask: bleam.server.wire.Ask, hub: std.sync.Mutex<bleam.server.hub.State>) -> bleam.server.wire.Answer
@@ -101,6 +103,8 @@ priv fn progress(ask: bleam.server.wire.Ask, hub: std.sync.Mutex<bleam.server.hu
     let now = bleam.server.schema.now()
     let who = hub.with({ mut s => match s.play(r.session) {
         .Some(i) => {
+            let waited = s.plays[i].state == "ready"
+            if waited { s.plays[i].started_at = now }
             let since = now - s.plays[i].reported
             if s.plays[i].state == "playing" && since > 0 { s.plays[i].watched += if since > 30_000 { 30_000 } else { since } }
             s.plays[i].reported = now
@@ -108,7 +112,7 @@ priv fn progress(ask: bleam.server.wire.Ask, hub: std.sync.Mutex<bleam.server.hu
             s.plays[i].position = r.position
             s.plays[i].state = r.state.clone()
             let p = s.plays[i]
-            Option<Watching>.Some(Watching { user: p.user, item: p.item, credits: credits(p.probe), watched: p.watched, strip: p.strip.clone() })
+            Option<Watching>.Some(Watching { user: p.user, item: p.item, music: p.probe.is_music(), credits: credits(p.probe), watched: p.watched, strip: p.strip.clone(), begun: if waited { .Some(p.clone()) } else { .None } })
         },
         .None => Option<Watching>.None,
     } })
@@ -117,8 +121,10 @@ priv fn progress(ask: bleam.server.wire.Ask, hub: std.sync.Mutex<bleam.server.hu
         if hub.with({ mut s => s.halted.contains(r.session) }) { fail bleam.server.auth.no(410, "The server's owner stopped this.") }
         fail bleam.server.auth.no(404, "This playback has ended.")
     }
+    if w.begun is .Some(p) { bleam.server.stream.write_down(p)? }
     let _ = sql"UPDATE viewings SET watched_ms = ${w.watched} WHERE session = ${r.session}".exec()?
-    if w.user > 0 { remember(w.user, w.item, r.position, w.credits, now)? }
+    // A song isn't something to resume or to have finished with.
+    if w.user > 0 && !w.music { remember(w.user, w.item, r.position, w.credits, now)? }
     bleam.server.wire.json(bleam.api.Noted { strips: if w.strip == "" { 0 } else { bleam.server.strip.ready(w.strip) } })
 }
 

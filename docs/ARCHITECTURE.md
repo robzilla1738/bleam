@@ -20,6 +20,8 @@
 
 It has three layouts, chosen from the kind of device and the room it has: a phone with a bar of tabs at its foot, a wide window with a bar along the top, and a TV where everything is reached by moving focus.
 
+**Music** (`music`) is a queue in the app and one song in the host. Twenty seconds before a song ends the app opens the next one and hands its address over, so the host has it ready: the browser in a second audio element, an Apple device in the system's own queue. The host says when it has gone on to it, and only then does the app move to the next song. So the network has twenty seconds to be slow in before anyone hears it.
+
 ## Stage works out where things go
 
 `stage` lays the tree out itself, the same everywhere, and compares it with the last one. A host only gets a list of small changes: add, move, repaint, remove. Because positions are worked out here and not by CSS or Auto Layout, the hosts stay small and the three apps agree to the pixel. The host's one part in layout is measuring text, with the fonts it draws with.
@@ -30,7 +32,7 @@ On a TV, `stage` also decides which item is nearest in the direction pressed, fo
 
 **Web.** The app is compiled to WebAssembly. `page` turns styles into CSS and icons into SVG. `web/static/shim.js` applies changes to the page, passes events in, and feeds video to the browser in pieces.
 
-**Apple.** `apple` talks to UIKit through the Objective-C runtime from Blood; there is no Swift or Objective-C in it. `sys.blood` lists every class and method it uses. `main.blood` makes the classes UIKit calls. `draw.blood` turns nodes into views, `host.blood` passes events and carries out effects, and `film.blood` plays films. An iPhone or iPad shows Bleam's own controls over the film. An Apple TV uses the system's player, with Bleam's captions laid over it and its choices added to the player's bar.
+**Apple.** `apple` talks to UIKit through the Objective-C runtime from Blood; there is no Swift or Objective-C in it. `sys.blood` lists every class and method it uses. `main.blood` makes the classes UIKit calls. `draw.blood` turns nodes into views, `host.blood` passes events and carries out effects, and `film.blood` plays films and music. An iPhone or iPad shows Bleam's own controls over the film. An Apple TV uses the system's player for films, with Bleam's captions laid over it and its choices added to the player's bar.
 
 ## The server
 
@@ -47,7 +49,9 @@ On a TV, `stage` also decides which item is nearest in the direction pressed, fo
 3. For the last two, `keyframes` reads the file's index to know where it can be cut, so the playlist lists every piece before any exist and seeking is exact.
 4. ffmpeg makes pieces from wherever the viewer is, a little ahead of them, and starts again elsewhere when they jump.
 
-The first time a title plays, `strip` also makes small pictures of it for seeking, one title at a time and at low priority.
+**Music** (`songs`, `lyrics`, `scan/music`, `stream/music`) uses the same tables and rules as films: an artist holds albums, an album holds tracks. A song is always one whole file, either the original or a converted copy.
+
+The first time a film or an episode plays, `strip` also makes small pictures of it for seeking, one title at a time and at low priority.
 
 **Accounts** (`auth`). Passwords are kept as Argon2id hashes and sessions as hashes of their tokens. Each playback has its own secret address, which is what lets a player that can't send a token fetch it, and that ends with the playback.
 

@@ -88,18 +88,17 @@ fn App.take(mut a: App, msg: Msg) -> Vec<Effect> {
             if a.grid(id) is .Some(i) { a.grids[i].unwatched = on; a.grids[i].items = [] }
             a.fill_grid(mut fx, id, true)
         },
+        .SetKind(id, kind) => {
+            if a.grid(id) is .Some(i) { a.grids[i] = Grid { library: id, kind: kind.clone() } }
+            a.fill_grid(mut fx, id, true)
+        },
         .More(id) => a.fill_grid(mut fx, id, false),
         .Earlier => if a.history is .Ready(h) {
             let last = if h.entries.len() > 0 { h.entries[h.entries.len() - 1].id } else { 0 }
             if h.more && !a.waiting_for(.History(last)) { a.ask(mut fx, .History(last), "GET", "/api/history?before=$last", "") }
         },
         // A season replaces the show in place: they are one page to the viewer.
-        .Season(id) => {
-            if a.page() is .Title(_) { a.drop_page() }
-            a.pages.push(.Title(id))
-            fx.push(.Path { path: "/title/$id", push: false })
-            a.visit(mut fx, .Title(id))
-        },
+        .Season(id) => a.swap_title(mut fx, id),
         .Retry => {
             a.home = if a.home is .Failed(_) { .Waiting } else { a.home.clone() }
             let p = a.page()
@@ -107,25 +106,11 @@ fn App.take(mut a: App, msg: Msg) -> Vec<Effect> {
         },
         .Forget => a.leave_server(mut fx),
 
-        .Play(id) => {
-            a.queue = []
-            a.request_play(mut fx, id, -1, "")
-        },
-        .PlayFrom(id) => {
-            a.queue = []
-            a.resume = 0
-            a.request_play(mut fx, id, -1, "")
-        },
-        .PlayShared(token, id) => {
-            a.queue = []
-            a.request_play(mut fx, id, -1, token)
-        },
-        .PlayAll(id, mixed) => if a.collection(id) is .Some(c) {
-            if mixed { a.resume = 0 }
-            let items = if mixed { shuffled(c.items, a.env.now) } else { c.items.clone() }
-            a.play_queue(mut fx, items, if mixed { 0 } else { first_of(c.items) })
-        },
-        .PlayIn(id, item) => if a.collection(id) is .Some(c) { a.play_queue(mut fx, c.items, c.items.find_index({ x => x.id == item }) ?? 0) },
+        .Play(id) => a.request_play(mut fx, id, -1, "", Opening {}),
+        .PlayFrom(id) => a.request_play(mut fx, id, -1, "", Opening { start: 0 }),
+        .PlayShared(token, id) => a.request_play(mut fx, id, -1, token, Opening {}),
+        .PlayAll(id, mixed) => if a.collection(id) is .Some(c) { a.play_through(mut fx, c, if mixed { 0 } else { first_of(c.items) }, mixed, if mixed { 0 } else { -1 }) },
+        .PlayIn(id, item) => if a.collection(id) is .Some(c) { a.play_through(mut fx, c, c.items.find_index({ x => x.id == item }) ?? 0, false, -1) },
         .Put(id, item, on) => a.put_in(mut fx, id, item, on),
         .Shift(id, item, by) => a.shift(mut fx, id, item, by),
         .Arrange(on) => a.arranging = on,
@@ -168,6 +153,22 @@ fn App.take(mut a: App, msg: Msg) -> Vec<Effect> {
             }
         },
 
+        .PlayFromList(from, id) => a.play_from(mut fx, from, id),
+        .PlayMusic(id, how) => a.play_music(mut fx, id, how),
+        .MixLibrary(id) => a.ask(mut fx, .Tracks(.Play), "GET", "/api/libraries/$id/items?kind=track&sort=random&limit=200", ""),
+        .Jump(turn) => if a.tuned() && turn < a.queue.len() { if turn == a.turn { a.toggle(mut fx) } else { a.turn_to(mut fx, turn) } },
+        .Unqueue(turn) => a.unqueue(mut fx, turn),
+        .Previous => a.previous(mut fx),
+        .Mix => a.mix(mut fx),
+        .Loop => {
+            a.loops = match a.loops { .Off => .All, .All => .One, .One => .Off }
+            a.recue(mut fx)
+        },
+        .Beside(s) => {
+            a.side = if a.side == s && a.env.width < 720.0 { .Cover } else { s }
+            a.follow_words(mut fx)
+        },
+
         .Toggle => a.toggle(mut fx),
         .Skip(by) => a.skip(mut fx, by),
         .Seek(to) => a.seek(mut fx, to),
@@ -189,12 +190,7 @@ fn App.take(mut a: App, msg: Msg) -> Vec<Effect> {
             if how is .Released { fx.push(.Save { key: "volume", value: "${a.saved.volume}" }) }
             a.wake()
         },
-        .Mute => {
-            let to = a.saved.volume
-            if a.on() { a.playing[0].muted = !a.playing[0].muted; if a.playing[0].muted { to = 0 } }
-            fx.push(.Volume(to))
-            a.wake()
-        },
+        .Mute => a.mute(mut fx),
         .Pull(m) => {
             // A tap on the picture puts an open menu away, then the controls.
             let away = a.on() && m is .None && a.playing[0].menu is .None
@@ -209,7 +205,7 @@ fn App.take(mut a: App, msg: Msg) -> Vec<Effect> {
         },
         .Audio(i) => if a.on() { a.reopen(mut fx, i) },
         .Speed(n) => a.set_speed(mut fx, n),
-        .Next => a.play_next(mut fx),
+        .Next => { let _ = a.media_key(mut fx, "Next") },
         .Stay => if a.on() { a.playing[0].stay = true },
         .Full => if a.on() { fx.push(.FullScreen(!a.playing[0].full)) },
         .Leave => a.leave(mut fx),
@@ -299,7 +295,11 @@ fn App.answered(mut a: App, mut fx: Vec<Effect>, want: Want, body: str) -> bool 
         },
         .Title(_) | .Marked(_) | .Edited(_) => {
             let .Some(d) = read<bleam.api.Detail>(body) else { return false }
+            let track = d.card.kind == "track"
+            let album = d.card.show
             a.store_title(d)
+            // A track has no page of its own: it is on its album's.
+            if want is .Title(id) { if track && a.page() == .Title(id) { a.swap_title(mut fx, album) } }
             if want is .Edited(_) {
                 a.done("Saved")
             } else if want is .Marked(_) { a.ask(mut fx, .Home, "GET", "/api/home", "") }
@@ -324,7 +324,21 @@ fn App.answered(mut a: App, mut fx: Vec<Effect>, want: Want, body: str) -> bool 
         .Play | .PlayShared(_) => {
             let .Some(p) = read<bleam.api.PlayInfo>(body) else { return false }
             // The viewer may have gone back while the server was thinking.
-            if a.opening { a.begin(mut fx, p, match want { .PlayShared(t) => t.clone(), _ => "" }) }
+            if a.opening is .Some(_) { a.begin(mut fx, p, match want { .PlayShared(t) => t.clone(), _ => "" }) }
+        },
+        .Tracks(how) => {
+            let .Some(p) = read<bleam.api.Page>(body) else { return false }
+            a.gathered(mut fx, how, p.items)
+        },
+        .Ahead(id) => {
+            let .Some(p) = read<bleam.api.PlayInfo>(body) else { return false }
+            a.dirty = false
+            a.ready(mut fx, id, p)
+        },
+        .Words(id) => {
+            let .Some(w) = read<bleam.api.Lyrics>(body) else { return false }
+            if a.tuned() { if a.playing[0].info.item.id == id { a.words = .Ready(w) } }
+            a.follow_words(mut fx)
         },
         .Cues(i) => if a.on() { if a.playing[0].captions == i { a.playing[0].cues = cues(body) } },
         .Refreshed => {
@@ -443,7 +457,7 @@ fn App.collected(mut a: App, mut fx: Vec<Effect>, want: Want, c: bleam.api.Colle
             let from = a.sheet.clone()
             a.done("Made ${c.title}")
             // Made while keeping a title: stay on that title's page. Made empty: show it.
-            if from is .Gather(item) { a.ask(mut fx, .Title(item), "GET", "/api/items/$item", "") } else { a.go(mut fx, .Collection(id)) }
+            if from is .Gather(x) { a.ask(mut fx, .Title(x.id), "GET", "/api/items/${x.id}", "") } else { a.go(mut fx, .Collection(id)) }
         },
         .CollectionSaved => a.done("Saved"),
         _ => {},
@@ -507,10 +521,16 @@ fn App.failed(mut a: App, mut fx: Vec<Effect>, want: Want, status: i64, body: st
         .Shared(_) => a.shared = .Failed(why),
         .Welcome(_) => a.welcome = .Failed(why),
         .Play | .PlayShared(_) => {
-            a.opening = false
-            if a.on() && (status == 0 || status >= 500) && a.hopes() { return }
-            a.resume = -1
-            if a.on() { a.playing[0].phase = .Broken; a.playing[0].error = why } else { a.say(why, true) }
+            let .Some(o) = a.opening else { return }
+            let turn = o.turn
+            let onward = o.onward && a.on()
+            a.opening = .None
+            // Whatever was on stays on when something else doesn't start.
+            if !onward { a.say(why, true) }
+            // A server that says why it can't is there; one that doesn't may be back in a moment.
+            else if !(read<bleam.api.Fault>(body) is .None && a.hopes()) {
+                if a.tuned() { a.pass_over(mut fx, turn, why) } else { a.playing[0].phase = .Broken; a.playing[0].error = why }
+            }
         },
         .Report(session) => if a.on() && a.playing[0].info.session == session {
             if status == 410 {
@@ -527,6 +547,9 @@ fn App.failed(mut a: App, mut fx: Vec<Effect>, want: Want, status: i64, body: st
         .PairCheck => if status == 404 { a.pair = .None; a.visit(mut fx, .Pair) },
         .Me => a.home = .Failed(why),
         .Cues(_) | .Activity => {},
+        // The next track is asked for again when its turn comes.
+        .Ahead(_) => a.ahead = .Some(.Failed(why)),
+        .Words(_) => a.words = .Failed(why),
         _ => if a.forms.busy {
             a.forms.busy = false
             a.forms.error = why
@@ -599,6 +622,14 @@ fn App.went(mut a: App, mut fx: Vec<Effect>, path: str) {
     a.visit(mut fx, to)
 }
 
+/// Shows another title in place of this one: to the viewer they are one page.
+fn App.swap_title(mut a: App, mut fx: Vec<Effect>, id: i64) {
+    if a.page() is .Title(_) { a.drop_page() }
+    a.pages.push(.Title(id))
+    fx.push(.Path { path: "/title/$id", push: false })
+    a.visit(mut fx, .Title(id))
+}
+
 /// Asks for another server's address.
 fn App.leave_server(mut a: App, mut fx: Vec<Effect>) {
     a.forget(mut fx)
@@ -645,7 +676,23 @@ fn App.sure(mut a: App, mut fx: Vec<Effect>, s: Sure) {
     }
 }
 
+/// From a lock screen, headphones or a remote: these work whatever page shows. Answers whether the key was one of them.
+fn App.media_key(mut a: App, mut fx: Vec<Effect>, k: str) -> bool {
+    if !a.on() { return false }
+    let going = a.playing[0].phase is .Playing | .Waiting
+    match k {
+        "Next" => if a.tuned() { a.next_track(mut fx, true) } else { a.play_next(mut fx) },
+        "Previous" => a.previous(mut fx),
+        "Toggle" => a.toggle(mut fx),
+        "Play" => if !going { a.toggle(mut fx) },
+        "Pause" => if going { a.toggle(mut fx) },
+        _ => return false,
+    }
+    true
+}
+
 fn App.key(mut a: App, mut fx: Vec<Effect>, k: str) {
+    if a.media_key(mut fx, k) { return }
     if a.page() is .Player && a.on() {
         match k {
             " " | "k" | "Enter" => a.toggle(mut fx),
@@ -653,7 +700,7 @@ fn App.key(mut a: App, mut fx: Vec<Effect>, k: str) {
             "ArrowRight" | "l" => a.skip(mut fx, 10_000),
             "ArrowUp" => a.louder(mut fx, 5),
             "ArrowDown" => a.louder(mut fx, -5),
-            "m" => { let to = a.saved.volume; if a.on() { a.playing[0].muted = !a.playing[0].muted; if a.playing[0].muted { to = 0 } }; fx.push(.Volume(to)); a.wake() },
+            "m" => a.mute(mut fx),
             "f" => if a.on() { fx.push(.FullScreen(!a.playing[0].full)) },
             "c" => {
                 let on = if a.on() { a.playing[0].captions >= 0 } else { false }
@@ -668,11 +715,29 @@ fn App.key(mut a: App, mut fx: Vec<Effect>, k: str) {
         }
         return
     }
+    if a.tuned() && a.music_key(mut fx, k) { return }
     match k {
         "Escape" => if a.sheet != .None { a.sheet = .None } else if a.env.device is .Tv { let _ = a.back(mut fx) },
         "/" => if a.me is .Some(_) { a.go(mut fx, .Search) },
         _ => a.dirty = false,
     }
+}
+
+/// Keys for music, which plays on under any page. Answers whether the key was one of them.
+fn App.music_key(mut a: App, mut fx: Vec<Effect>, k: str) -> bool {
+    match k {
+        " " => a.toggle(mut fx),
+        _ => {
+            if !(a.page() is .Now) || a.env.device is .Tv { return false }
+            match k {
+                "k" => a.toggle(mut fx), "n" => a.next_track(mut fx, true), "p" => a.previous(mut fx), "m" => a.mute(mut fx),
+                "ArrowLeft" | "j" => a.skip(mut fx, -10_000), "ArrowRight" | "l" => a.skip(mut fx, 10_000),
+                "ArrowUp" => a.louder(mut fx, 5), "ArrowDown" => a.louder(mut fx, -5),
+                _ => return false,
+            }
+        },
+    }
+    true
 }
 
 // The player --------------------------------------------------------------------------------------
@@ -690,6 +755,11 @@ pub fn showing(p: Playing, now: i64) -> bool { p.shown_until > now || p.phase !=
 
 fn App.toggle(mut a: App, mut fx: Vec<Effect>) {
     if !a.on() { return }
+    if a.playing[0].phase is .Broken {
+        let audio = a.playing[0].info.audio
+        a.reopen(mut fx, audio)
+        return
+    }
     // The answer is assumed, so two quick presses mean pause and then play.
     let going = a.playing[0].phase is .Playing | .Waiting
     // Paused so long that the server let go of it.
@@ -717,9 +787,17 @@ fn App.seek(mut a: App, mut fx: Vec<Effect>, to: i64) {
         a.playing[0].position = at
         a.playing[0].stay = false
         fx.push(.SeekTo(at))
+        a.follow_words(mut fx)
     }
     a.wake()
     a.dirty = true
+}
+
+fn App.mute(mut a: App, mut fx: Vec<Effect>) {
+    if !a.on() { return }
+    a.playing[0].muted = !a.playing[0].muted
+    fx.push(.Volume(if a.playing[0].muted { 0 } else { a.saved.volume }))
+    a.wake()
 }
 
 fn App.louder(mut a: App, mut fx: Vec<Effect>, by: i64) {
@@ -773,8 +851,11 @@ pub fn caption(p: Playing) -> str {
 fn App.video(mut a: App, mut fx: Vec<Effect>, v: Video) {
     let now = a.env.now
     let ended = false
+    let rolled = false
     let closed = false
     let tell = ""
+    let failed = ""
+    let line = a.line()
     if a.on() {
         match v {
             .At { position, buffered } => {
@@ -784,7 +865,7 @@ fn App.video(mut a: App, mut fx: Vec<Effect>, v: Video) {
                 let second = a.playing[0].position / 1_000
                 a.playing[0].position = position
                 a.playing[0].buffered = buffered
-                a.dirty = (second != position / 1_000 && showing(a.playing[0], now)) || words != caption(a.playing[0]) || offers != (skippable(a.playing[0]) is .Some(_), next_due(a.playing[0]))
+                a.dirty = (second != position / 1_000 && (showing(a.playing[0], now) || a.tuned())) || words != caption(a.playing[0]) || offers != (skippable(a.playing[0]) is .Some(_), next_due(a.playing[0]))
             },
             .Playing => {
                 if a.playing[0].phase != .Playing { tell = "playing" }
@@ -797,16 +878,23 @@ fn App.video(mut a: App, mut fx: Vec<Effect>, v: Video) {
             },
             .Waiting => if a.playing[0].phase == .Playing { a.playing[0].phase = .Waiting },
             .Ended => { a.playing[0].phase = .Ended; a.playing[0].position = a.playing[0].info.duration; ended = true },
-            .Failed(why) => { a.playing[0].phase = .Broken; a.playing[0].error = why.clone() },
+            .Failed(why) => if a.tuned() { failed = why.clone() } else { a.playing[0].phase = .Broken; a.playing[0].error = why.clone() },
             .Lost(why) => if !(a.playing[0].phase is .Broken) && !a.hopes() { a.playing[0].phase = .Broken; a.playing[0].error = why.clone() },
             .Full(on) => a.playing[0].full = on,
             .Closed => closed = true,
+            .Rolled => rolled = true,
         }
     }
     if tell != "" { a.report(mut fx, tell) }
-    if ended {
-        let stay = if a.on() { a.playing[0].stay } else { true }
-        if stay { a.leave(mut fx) } else { a.play_next(mut fx) }
-    }
+    if a.tuned() {
+        if a.line() != line {
+            a.dirty = true
+            a.follow_words(mut fx)
+        }
+        if failed != "" { let turn = a.turn; a.pass_over(mut fx, turn, failed) }
+        else if rolled { a.rolled(mut fx) }
+        else if ended { a.next_track(mut fx, false) }
+        else if v is .At { .. } { a.look_ahead(mut fx) }
+    } else if ended { if a.playing[0].stay { a.leave(mut fx) } else { a.play_next(mut fx) } }
     if closed { a.leave(mut fx) }
 }

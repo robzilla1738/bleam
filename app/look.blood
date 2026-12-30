@@ -22,6 +22,9 @@ pub struct Look {
     pub k: f32
     pub poster: f32
     pub wide: f32
+    pub square: f32
+    /// What the bar with the music takes at the foot.
+    pub strip: f32
     pub paper: stage.Color
     pub ink: stage.Color
     pub soft: stage.Color
@@ -53,6 +56,7 @@ pub fn lit(a: App, tint: u32, glow: u32) -> Look {
         k: match form { .Tv => 1.62, _ => 1.0 },
         poster: match form { .Phone => (w - 20.0 - 36.0) / 3.3, .Tv => 232.0, .Wide => tile(w, gutter, gap, 176.0) },
         wide: match form { .Phone => w * 0.66, .Tv => 416.0, .Wide => tile(w, gutter, gap, 300.0) },
+        square: match form { .Phone => (w - 20.0 - 24.0) / 2.35, .Tv => 280.0, .Wide => tile(w, gutter, gap, 190.0) }, strip: a.strip(form),
         paper, ink, soft: ink.fade(0.68), faint: ink.fade(0.42), hair: ink.fade(0.12), panel: stage.mix(paper, ink, 0.07),
         tint: stage.hex(bright), glow: stage.hex(deep),
     }

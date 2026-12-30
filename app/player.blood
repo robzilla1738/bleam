@@ -63,30 +63,31 @@ priv fn controls(mut v: stage.Ui<Msg>, a: App, l: Look, p: Playing) {
         v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), bottom: .Some(0.0) }), h: .Px(230.0 * l.k), fill: .Fade { angle: 180.0, from: DARK.fade(0.0), to: DARK.fade(0.90) }, ghost: true }) { _ => }
 
         v.row(stage.Style { pin: .Some(stage.Pin { left: .Some(l.gutter - 12.0), right: .Some(l.gutter), top: .Some(l.top + 16.0) }), gap: 10.0, align: .Center }) { mut v =>
-            tool(mut v, l, "back", "Close the player", .Leave, false)
+            tool(mut v, l, "back", "Close the player", .Leave, SMALL_TOOL)
             v.col(stage.Style { grow: 1.0, gap: 1.0 }) { mut v =>
-                v.text(if c.show_title != "" { c.show_title } else { c.title }, one_line(stage.Type { size: 18.0 * l.k, weight: 750, stretch: 118, leading: 1.25, track: -6.0, color: l.ink }))
-                if c.show_title != "" { v.text("${place(c)} · ${c.title}", one_line(l.small())) }
+                let names = named(c)
+                v.text(names.0, one_line(stage.Type { size: 18.0 * l.k, weight: 750, stretch: 118, leading: 1.25, track: -6.0, color: l.ink }))
+                if c.show_title != "" { v.text(names.1, one_line(l.small())) }
             }
         }
 
         if a.env.touch {
             v.row(stage.Style { pin: .Some(stage.Pin {}), gap: 34.0, align: .Center }) { mut v =>
-                tool(mut v, l, "skip-back", "Back ten seconds", .Skip(-10_000), true)
-                big_play(mut v, l, p, 72.0)
-                tool(mut v, l, "skip-on", "Ahead ten seconds", .Skip(10_000), true)
+                tool(mut v, l, "skip-back", "Back ten seconds", .Skip(-10_000), LARGE_TOOL)
+                big_play(mut v, l, p, 72.0, false)
+                tool(mut v, l, "skip-on", "Ahead ten seconds", .Skip(10_000), LARGE_TOOL)
             }
         }
 
         v.col(stage.Style { pin: .Some(stage.Pin { left: .Some(l.gutter), right: .Some(l.gutter), bottom: .Some(l.bottom + (if phone { 14.0f32 } else { 24.0f32 })) }), gap: if phone { 4.0 } else { 10.0 } }) { mut v =>
-            scrubber(mut v, a, l, p)
+            scrubber(mut v, a, l, p, l.w - l.gutter * 2.0)
             v.row(stage.Style { gap: 4.0, align: .Center }) { mut v =>
                 if !a.env.touch {
-                    big_play(mut v, l, p, 48.0)
+                    big_play(mut v, l, p, 48.0, false)
                     v.gap(4.0)
-                    tool(mut v, l, "skip-back", "Back ten seconds", .Skip(-10_000), false)
-                    tool(mut v, l, "skip-on", "Ahead ten seconds", .Skip(10_000), false)
-                    tool(mut v, l, if p.muted || a.saved.volume == 0 { "muted" } else { "volume" }, if p.muted { "Unmute" } else { "Mute" }, .Mute, false)
+                    tool(mut v, l, "skip-back", "Back ten seconds", .Skip(-10_000), SMALL_TOOL)
+                    tool(mut v, l, "skip-on", "Ahead ten seconds", .Skip(10_000), SMALL_TOOL)
+                    tool(mut v, l, if p.muted || a.saved.volume == 0 { "muted" } else { "volume" }, if p.muted { "Unmute" } else { "Mute" }, .Mute, SMALL_TOOL)
                     volume(mut v, a, l, p)
                     v.gap(10.0)
                 }
@@ -95,53 +96,73 @@ priv fn controls(mut v: stage.Ui<Msg>, a: App, l: Look, p: Playing) {
                 v.space()
                 // The system draws this one, and knows which screens are near.
                 if a.env.device is .Phone { v.row(stage.Style { w: .Px(44.0), h: .Px(44.0), align: .Center, justify: .Center }) { mut v => v.icon("airplay", 30.0, l.ink) } }
-                if p.info.next is .Some(_) { tool(mut v, l, "next", "Play what comes next", .Next, false) }
-                if p.info.subtitles.len() > 0 { tool(mut v, l, "captions", "Captions", .Pull(.Captions), false, p.captions >= 0 || p.menu is .Captions) }
-                if p.info.audio_tracks.len() > 1 { tool(mut v, l, "audio", "Sound", .Pull(.Audio), false, p.menu is .Audio) }
-                tool(mut v, l, "tune", "Speed and quality", .Pull(.Quality), false, p.menu is .Quality || p.speed != 100)
-                tool(mut v, l, if p.full { "shrink" } else { "expand" }, if p.full { "Leave full screen" } else { "Full screen" }, .Full, false)
+                if p.info.next is .Some(_) { tool(mut v, l, "next", "Play what comes next", .Next, SMALL_TOOL) }
+                if p.info.subtitles.len() > 0 { tool(mut v, l, "captions", "Captions", .Pull(.Captions), SMALL_TOOL, p.captions >= 0 || p.menu is .Captions) }
+                if p.info.audio_tracks.len() > 1 { tool(mut v, l, "audio", "Sound", .Pull(.Audio), SMALL_TOOL, p.menu is .Audio) }
+                tool(mut v, l, "tune", "Speed and quality", .Pull(.Quality), SMALL_TOOL, p.menu is .Quality || p.speed != 100)
+                tool(mut v, l, if p.full { "shrink" } else { "expand" }, if p.full { "Leave full screen" } else { "Full screen" }, .Full, SMALL_TOOL)
             }
         }
         if p.menu != .None { menu(mut v, a, l, p) }
     }
 }
 
-priv fn big_play(mut v: stage.Ui<Msg>, l: Look, p: Playing, size: f32) {
+/// The button that plays and pauses. `busy` shows that something else is about to play.
+pub fn big_play(mut v: stage.Ui<Msg>, l: Look, p: Playing, size: f32, busy: bool) {
     let going = p.phase is .Playing | .Waiting
-    v.tap(stage.Tap { send: .Toggle, label: if going { "Pause" } else { "Play" } }, stage.Style { w: .Px(size), h: .Px(size), radius: size / 2.0, fill: .Flat(l.tint), align: .Center, justify: .Center, hover: .Glow }) { mut v =>
-        v.icon(if going { "pause" } else { "play" }, size * 0.44, l.on_tint())
+    v.tap(stage.Tap { send: .Toggle, label: if going { "Pause" } else { "Play" }, focus: l.form is .Tv }, stage.Style { w: .Px(size), h: .Px(size), radius: size / 2.0, fill: .Flat(l.tint), align: .Center, justify: .Center, hover: .Glow }) { mut v =>
+        v.icon(if busy { "spinner" } else if going { "pause" } else { "play" }, size * 0.44, l.on_tint())
     }
 }
 
-priv fn tool(mut v: stage.Ui<Msg>, l: Look, icon: str, label: str, send: Msg, large: bool, on: bool = false) {
-    let size: f32 = if large { 60.0 } else { 44.0 }
+pub const SMALL_TOOL: f32 = 44.0
+priv const LARGE_TOOL: f32 = 60.0
+
+/// A round button without a ground, for the controls of whatever is on.
+pub fn tool(mut v: stage.Ui<Msg>, l: Look, icon: str, label: str, send: Msg, width: f32, on: bool = false) {
+    let size = width * l.k
     v.tap(stage.Tap { send: send.clone(), label: label.clone(), on }, stage.Style { w: .Px(size), h: .Px(size), radius: size / 2.0, align: .Center, justify: .Center, hover: .Fill(l.ink.fade(0.14)), ease: 120 }) { mut v =>
         v.icon(icon, size * 0.5, if on { l.tint } else { l.ink })
     }
 }
 
-/// The line showing the whole film, with a gap where each chapter starts.
-priv fn scrubber(mut v: stage.Ui<Msg>, a: App, l: Look, p: Playing) {
+/// The line showing all of what is on, `wide` points long, to drag along. A remote can't drag: on a TV it only shows.
+pub fn scrubber(mut v: stage.Ui<Msg>, a: App, l: Look, p: Playing, wide: f32) {
     if p.info.duration <= 0 { return }
-    let whole = p.info.duration.to_f32()
-    let at = if p.drag >= 0 { p.drag } else { p.position }
-    let wide = l.w - l.gutter * 2.0
-    let done = (at.to_f32() / whole).clamp(0.0, 1.0)
-    let ready = (p.buffered.to_f32() / whole).clamp(0.0, 1.0)
-    let thick: f32 = if p.drag >= 0 { 7.0 } else { 5.0 }
+    let style = stage.Style { h: .Px(30.0), justify: .Center, hover: .Glow }
     v.keyed("scrubber")
-    v.slider("Place in the film", Msg.Slide(0.0, .Held), stage.Style { h: .Px(30.0), justify: .Center, hover: .Glow }) { mut v =>
-        v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0) }), h: .Px(thick), radius: thick / 2.0, clip: true, fill: .Flat(l.ink.fade(0.24)), ease: 120, ghost: true }) { mut v =>
-            v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), top: .Some(0.0), bottom: .Some(0.0) }), w: .Px(wide * ready), fill: .Flat(l.ink.fade(0.26)) }) { _ => }
-            v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), top: .Some(0.0), bottom: .Some(0.0) }), w: .Px(wide * done), fill: .Flat(l.tint) }) { _ => }
-            for c in p.info.chapters { if c.start > 1_000 {
-                v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(wide * c.start.to_f32() / whole - 1.0), top: .Some(0.0), bottom: .Some(0.0) }), w: .Px(2.5), fill: .Flat(DARK.fade(0.9)) }) { _ => }
-            } }
-        }
-        let knob: f32 = if p.drag >= 0 { 20.0 } else { 14.0 }
-        v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some((wide * done - knob / 2.0).clamp(0.0, wide - knob)) }), w: .Px(knob), h: .Px(knob), radius: knob / 2.0, fill: .Flat(l.tint), shadow: .Soft, ghost: true }) { _ => }
-        let there = if p.drag >= 0 { p.drag } else { p.peek }
+    if l.form is .Tv {
+        v.stack(style) { mut v => rail(mut v, l, p, wide, 7.0) }
+        return
+    }
+    let held = p.drag >= 0
+    let name = if p.info.item.kind == "track" { "Place in the song" } else { "Place in the film" }
+    v.slider(name, Msg.Slide(0.0, .Held), style) { mut v =>
+        rail(mut v, l, p, wide, if held { 7.0 } else { 5.0 })
+        let knob: f32 = if held { 20.0 } else { 14.0 }
+        let left = (wide * share(p, if held { p.drag } else { p.position }) - knob / 2.0).clamp(0.0, wide - knob)
+        v.stack(stage.Style {
+            pin: .Some(stage.Pin { left: .Some(left) }), w: .Px(knob), h: .Px(knob), radius: knob / 2.0, fill: .Flat(l.tint), shadow: .Soft, ghost: true,
+        }) { _ => }
+        let there = if held { p.drag } else { p.peek }
         if there >= 0 { glimpse(mut v, a, l, p, there, wide) }
+    }
+}
+
+/// How much of what is on comes before `at`, from 0 to 1.
+priv fn share(p: Playing, at: i64) -> f32 { (at.to_f32() / p.info.duration.to_f32()).clamp(0.0, 1.0) }
+
+/// What has played and what is ready to, on one line with a gap where each chapter starts.
+priv fn rail(mut v: stage.Ui<Msg>, l: Look, p: Playing, wide: f32, thick: f32) {
+    let ends = stage.Pin { left: .Some(0.0), right: .Some(0.0) }
+    let part = stage.Pin { left: .Some(0.0), top: .Some(0.0), bottom: .Some(0.0) }
+    v.stack(stage.Style { pin: .Some(ends), h: .Px(thick), radius: thick / 2.0, clip: true, fill: .Flat(l.ink.fade(0.24)), ease: 120, ghost: true }) { mut v =>
+        v.stack(stage.Style { pin: .Some(part), w: .Px(wide * share(p, p.buffered)), fill: .Flat(l.ink.fade(0.26)) }) { _ => }
+        v.stack(stage.Style { pin: .Some(part), w: .Px(wide * share(p, if p.drag >= 0 { p.drag } else { p.position })), fill: .Flat(l.tint) }) { _ => }
+        for c in p.info.chapters { if c.start > 1_000 {
+            let gap = stage.Pin { left: .Some(wide * share(p, c.start) - 1.0), top: .Some(0.0), bottom: .Some(0.0) }
+            v.stack(stage.Style { pin: .Some(gap), w: .Px(2.5), fill: .Flat(DARK.fade(0.9)) }) { _ => }
+        } }
     }
 }
 
@@ -184,7 +205,7 @@ pub fn strip_at(p: Playing, there: i64) -> Option<Glimpse> {
     .Some(Glimpse { strip: s.clone(), sheet, column: left % s.columns, row: left / s.columns })
 }
 
-priv fn volume(mut v: stage.Ui<Msg>, a: App, l: Look, p: Playing) {
+pub fn volume(mut v: stage.Ui<Msg>, a: App, l: Look, p: Playing) {
     let level: f32 = if p.muted { 0.0 } else { a.saved.volume.to_f32() / 100.0 }
     v.slider("Volume", Msg.SetVolume(0.0, .Held), stage.Style { w: .Px(88.0), h: .Px(44.0), justify: .Center, hover: .Glow }) { mut v =>
         v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0) }), h: .Px(4.0), radius: 2.0, clip: true, fill: .Flat(l.ink.fade(0.26)), ghost: true }) { mut v =>

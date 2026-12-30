@@ -1,4 +1,5 @@
-/// Playing films with AVPlayer.
+/// Playing films with AVPlayer, and music with the player that takes a queue: it goes from one song into
+/// the next by itself.
 ///
 /// On an iPhone or iPad the picture is one view among Bleam's own, under the controls the shared app
 /// draws. On an Apple TV it is the system's player, which knows the remote, with Bleam's choices added
@@ -8,34 +9,49 @@ namespace bleam.apple
 fn ms(t: CmTime) -> i64 { if (t.flags & 1) == 0 || t.timescale == 0 { 0 } else { t.value * 1_000 / t.timescale.to_i64() } }
 fn moment(at: i64) -> CmTime { CmTime { value: at, timescale: 1_000, flags: 1, epoch: 0 } }
 
-fn State.load(mut s: State, address: str, start: i64, title: str, detail: str, volume: i64, speed: i64) needs { Ui, objc.Runtime, objc.ClassRuntime, std.Unsafe } {
+fn State.load(mut s: State, address: str, start: i64, music: bool, volume: i64, speed: i64) needs { Ui, objc.Runtime, objc.ClassRuntime, std.Unsafe } {
     // The captions are Bleam's own, so this asks for the picture without the player's list of them.
     let .Some(u) = url(address.replace("/index.m3u8", "/video.m3u8")) else { return }
+    if s.player is .Some(old) { if s.tuned != music {
+        s.unload()
+        Ui.release(old)
+        s.player = .None
+    } }
     let p = match s.player {
         .Some(p) => p,
         .None => {
             let session = Ui.shared(Ui.audio_cls())
-            // A film plays even with the ring switch off.
+            // It plays even with the ring switch off, and music with the screen off.
             let _ = Ui.set_category(session, ns("AVAudioSessionCategoryPlayback"), .None)
             let _ = Ui.set_active(session, true, .None)
-            let made = Ui.retain(make(Ui.player_cls()))
+            let made = Ui.retain(make(if music { Ui.deck_cls() } else { Ui.player_cls() }))
             Ui.set_choosy(made, false)
             made
         },
     }
     s.player = .Some(p)
+    s.tuned = music
     s.start = start
     s.said = ""
     s.quiet = s.ticks + 2
-    s.film = title.clone()
-    s.about = detail.clone()
-    let item = Ui.item(Ui.item_cls(), u)
-    let tv = s.app.env.device is .Tv
-    if tv { Ui.set_metadata(item, array([note("comn/title", ns(title)), note("itsk/%A9st3", ns(detail))])) }
-    Ui.set_item(p, .Some(item))
     Ui.set_volume(p, volume.to_f32() / 100.0)
     Ui.set_pace(p, speed.to_f32() / 100.0)
-    if tv && s.theatre is .None {
+    let here = s.cued == address && start == 0
+    s.cued = ""
+    if here {
+        s.start = -1
+        Ui.advance(p)
+        Ui.play(p)
+        return
+    }
+    let item = Ui.item(Ui.item_cls(), u)
+    if music {
+        Ui.clear(p)
+        Ui.line_up(p, item, .None)
+        return
+    }
+    Ui.set_item(p, .Some(item))
+    if s.app.env.device is .Tv && s.theatre is .None {
         let c = Ui.retain(make(Ui.theatre_cls()))
         Ui.set_player(c, .Some(p))
         Ui.set_languages(c, array([]))
@@ -47,6 +63,65 @@ fn State.load(mut s: State, address: str, start: i64, title: str, detail: str, v
         s.words = ""
         Ui.present(s.root, c, true, .None)
     }
+}
+
+/// The next song, to follow as soon as this one ends. Without an address: never mind.
+fn State.cue(mut s: State, address: str) needs { Ui } {
+    let .Some(p) = s.player else { return }
+    if !s.tuned { return }
+    let all = Ui.items(p)
+    for i in 1..Ui.count(all) { Ui.drop(p, Ui.item_at(all, i)) }
+    s.cued = ""
+    if address == "" { return }
+    let .Some(u) = url(address) else { return }
+    Ui.line_up(p, Ui.item(Ui.item_cls(), u), .None)
+    s.cued = address.clone()
+}
+
+/// What has been playing reached its end.
+fn State.ended(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
+    let more = s.cued != ""
+    s.cued = ""
+    if more { s.quiet = s.ticks + 1 } else { s.said = "" }
+    s.step(.Video(if more { .Rolled } else { .Ended }))
+}
+
+/// Says what is on, to the player of a TV or to the lock screen.
+fn State.label(mut s: State, l: Label) needs { Ui, objc.Runtime, objc.BlockRuntime } {
+    s.about = l.clone()
+    if s.app.env.device is .Tv && !s.tuned {
+        if s.player is .Some(p) { if Ui.current_item(p) is .Some(i) { Ui.set_metadata(i, array([note("comn/title", ns(l.title)), note("itsk/%A9st3", ns(l.detail))])) } }
+        return
+    }
+    // A lock screen has room for one pair of buttons: songs for music, ten seconds for films.
+    let c = Ui.commands(Ui.commands_cls())
+    for b in [Ui.next_command(c), Ui.previous_command(c)] { Ui.set_enabled(b, s.tuned) }
+    for b in [Ui.forward_command(c), Ui.backward_command(c)] { Ui.set_enabled(b, !s.tuned) }
+    if l.art != "" && Ui.get(s.pictures, ns(l.art)) is .None { s.request_picture(COVER, l.art) }
+    s.announce(true)
+}
+
+/// Stands for the lock screen among the nodes that ask for pictures.
+priv const COVER: u32 = 0xffff_ffff
+
+/// Plays or pauses from a button outside the app. One press can come in two ways, as a key and as a command.
+fn State.toggle(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
+    if s.ticks < s.pressed { return }
+    s.pressed = s.ticks + 2
+    s.step(.Key("Toggle"))
+}
+
+/// A call or another app took the sound, or gives it back.
+fn State.interrupted(mut s: State, note: Obj) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
+    let .Some(about) = Ui.info(note) else { return }
+    let began = match Ui.get(about, ns("AVAudioSessionInterruptionTypeKey")) { .Some(n) => Ui.as_double(n) == 1.0, .None => return }
+    if began {
+        s.cut = s.said == "playing"
+        return
+    }
+    let again = match Ui.get(about, ns("AVAudioSessionInterruptionOptionKey")) { .Some(n) => Ui.as_double(n) == 1.0, .None => false }
+    if s.cut && again { s.step(.Key("Play")) }
+    s.cut = false
 }
 
 /// One line about a film, for the system's player to show.
@@ -83,7 +158,7 @@ fn State.seek(mut s: State, at: i64) needs { Ui } {
 }
 
 /// Plays faster or slower. A film that is paused keeps the speed for when it goes on.
-fn State.pace(mut s: State, n: i64) needs { Ui } {
+fn State.pace(mut s: State, n: i64) needs { Ui, objc.Runtime } {
     let .Some(p) = s.player else { return }
     Ui.set_pace(p, n.to_f32() / 100.0)
     if Ui.going(p) != 0 { Ui.set_rate(p, n.to_f32() / 100.0) }
@@ -93,13 +168,14 @@ fn State.pace(mut s: State, n: i64) needs { Ui } {
 fn State.unload(mut s: State) needs { Ui } {
     if s.player is .Some(p) {
         Ui.pause(p)
-        Ui.set_item(p, .None)
+        if s.tuned { Ui.clear(p) } else { Ui.set_item(p, .None) }
     }
+    s.cued = ""
     if s.pip is .Some(o) { Ui.release(o) }
     s.pip = .None
     s.said = ""
     s.close_theatre()
-    if !(s.app.env.device is .Tv) { Ui.set_now_playing(Ui.center(Ui.now_playing_cls()), .None) }
+    if s.tuned || !(s.app.env.device is .Tv) { Ui.set_now_playing(Ui.center(Ui.now_playing_cls()), .None) }
 }
 
 fn State.close_theatre(mut s: State) needs { Ui } {
@@ -121,7 +197,14 @@ fn State.closed(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.
 /// Looks at how the film is doing, four times a second, and tells the app.
 fn State.watch(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
     let .Some(p) = s.player else { return }
-    let .Some(item) = Ui.current_item(p) else { return }
+    let .Some(item) = Ui.current_item(p) else {
+        // The queue throws out a song it can't play.
+        if s.tuned && s.said != "" {
+            s.said = ""
+            s.step(.Video(.Failed("This song can't be played here.")))
+        }
+        return
+    }
     match Ui.item_status(item) {
         2 => {
             if s.said == "failed" { return }
@@ -167,13 +250,18 @@ fn trouble(e: Obj) -> (bool, str) needs { Ui } {
 }
 
 /// Tells the lock screen and headphones what is on.
-fn State.announce(s: State, going: bool) needs { Ui } {
-    if s.app.env.device is .Tv || !s.app.on() { return }
+fn State.announce(s: State, going: bool) needs { Ui, objc.Runtime } {
+    // The system's player on a TV says it itself.
+    if (s.app.env.device is .Tv && !s.tuned) || !s.app.on() { return }
     let p = s.app.playing[0]
-    Ui.set_now_playing(Ui.center(Ui.now_playing_cls()), .Some(dict([
-        ("title", ns(s.film)), ("artist", ns(s.about)), ("playbackDuration", number(p.info.duration.to_f64() / 1_000.0)),
+    let all = dict([
+        ("title", ns(s.about.title)), ("artist", ns(s.about.detail)), ("albumTitle", ns(s.about.album)), ("playbackDuration", number(p.info.duration.to_f64() / 1_000.0)),
         ("MPNowPlayingInfoPropertyElapsedPlaybackTime", number(p.position.to_f64() / 1_000.0)), ("MPNowPlayingInfoPropertyPlaybackRate", number(if going { p.speed.to_f64() / 100.0 } else { 0.0 })),
-    ])))
+    ])
+    // The newer way to give a picture takes a block that owns it, which a block from here can't.
+    let made = Ui.alloc(Ui.artwork_cls())
+    if Ui.get(s.pictures, ns(s.about.art)) is .Some(i) { if Ui.responds(made, sel(c"initWithImage:")) { Ui.put(all, Ui.autorelease(Ui.init_artwork(made, i)), ns("artwork")) } }
+    Ui.set_now_playing(Ui.center(Ui.now_playing_cls()), .Some(all))
 }
 
 // The TV's player ---------------------------------------------------------------------------------

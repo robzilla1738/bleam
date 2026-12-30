@@ -4,6 +4,9 @@ namespace bleam.server.ages
 /// No mark, or one that says nothing about age.
 pub const UNRATED: i64 = -1
 
+/// The mark of a track with words not everyone should hear.
+pub const EXPLICIT: str = "Explicit"
+
 /// The age a mark such as `PG-13`, `TV-14`, `FSK 16` or `Rated R for language` stands for.
 ///
 /// Marks that only advise, such as PG, get the age their makers name as a guide.
@@ -20,6 +23,7 @@ pub fn age(mark: str) -> i64 {
         "PG-13" => return 13,
         "TV-14" => return 14,
         "M" | "MA" | "MA15+" | "MA-15+" => return 15,
+        "EXPLICIT" => return 16,
         "R" => return 17,
         "TV-MA" | "NC-17" | "X" | "A" | "R18+" | "R18" | "X18+" => return 18,
         _ => {},
@@ -37,11 +41,13 @@ pub fn age(mark: str) -> i64 {
 priv struct Mark { rating: str }
 
 /// Works out the age of every title whose mark is new or changed. Seasons and episodes go by their show.
+/// Music is only ever marked as explicit, so the rest of it is for everyone.
 pub fn grade() needs { sql.Db } fails { sql.Error } {
-    for r in sql"SELECT DISTINCT rating FROM items WHERE show = 0".query_as<Mark>()? {
+    for r in sql"SELECT DISTINCT rating FROM items WHERE kind NOT IN ('season', 'episode')".query_as<Mark>()? {
         let n = age(r.rating)
-        let _ = sql"UPDATE items SET age = $n WHERE show = 0 AND rating = ${r.rating} AND age <> $n".exec()?
+        let _ = sql"UPDATE items SET age = $n WHERE kind NOT IN ('season', 'episode') AND rating = ${r.rating} AND age <> $n AND NOT (rating = '' AND kind IN ('artist', 'album', 'track'))".exec()?
     }
+    let _ = sql"UPDATE items SET age = 0 WHERE kind IN ('artist', 'album', 'track') AND rating = '' AND age <> 0".exec()?
     let _ = sql"UPDATE items SET age = COALESCE((SELECT s.age FROM items s WHERE s.id = items.show), $UNRATED)
-        WHERE show > 0 AND age <> COALESCE((SELECT s.age FROM items s WHERE s.id = items.show), $UNRATED)".exec()?
+        WHERE kind IN ('season', 'episode') AND age <> COALESCE((SELECT s.age FROM items s WHERE s.id = items.show), $UNRATED)".exec()?
 }

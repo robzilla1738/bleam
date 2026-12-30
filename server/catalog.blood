@@ -41,6 +41,7 @@ pub struct Row {
     pub show_title: str
     pub show_poster: str
     pub show_wide: str
+    pub artist: str
 }
 
 /// How a signed-in person sees the catalogue.
@@ -66,7 +67,7 @@ priv fn columns(user: i64) -> sql.Query {
              WHERE e.kind = 'episode' AND ((i.kind = 'show' AND e.show = i.id) OR (i.kind = 'season' AND e.parent = i.id))
              AND COALESCE(q.watched, 0) = 0)
         ELSE 0 END AS unwatched,
-        COALESCE(s.title, '') AS show_title, COALESCE(s.poster, '') AS show_poster, COALESCE(s.wide, '') AS show_wide"
+        COALESCE(s.title, '') AS show_title, COALESCE(s.poster, '') AS show_poster, COALESCE(s.wide, '') AS show_wide, i.artist"
 }
 
 priv fn tables(user: i64) -> sql.Query {
@@ -91,9 +92,10 @@ pub fn card(key: str, r: Row) -> bleam.api.Card {
     let whole = r.kind == "show" || r.kind == "season"
     bleam.api.Card {
         id: r.id, kind: r.kind.clone(), title: r.title.clone(), library: r.library,
-        show: r.show, show_title: r.show_title.clone(), season: r.season, episode: r.episode, last_episode: r.last_episode,
+        show: r.show, show_title: r.show_title.clone(), artist: r.artist.clone(), season: r.season, episode: r.episode, last_episode: r.last_episode,
         overview: r.overview.clone(), year: r.year,
-        poster: if own == "" && r.show > 0 { art(key, r.show, "poster", r.show_poster) } else { own },
+        // An album without a cover isn't shown with its artist's, which comes from another album.
+        poster: if own == "" && r.show > 0 && r.kind != "album" { art(key, r.show, "poster", r.show_poster) } else { own },
         wide: if wide == "" && r.show > 0 { art(key, r.show, "wide", r.show_wide) } else { wide },
         tint: r.tint.to_u32(), glow: r.glow.to_u32(), duration: r.duration, position: r.position,
         watched: if whole { r.unwatched == 0 } else { r.watched }, unwatched: r.unwatched,
@@ -126,9 +128,10 @@ pub fn home(lens: Lens) -> bleam.api.Home needs { sql.Db, std.sys.Clock } fails 
     let saved = sql"SELECT ${columns(lens.user)} FROM ${tables(lens.user)} JOIN watchlist w ON w.item = i.id AND w.user = ${lens.user}
         WHERE ${visible(lens)} ORDER BY w.added_at DESC LIMIT 24".query_as<Row>()?
     add(mut shelves, "list", "Your list", "poster", cards(lens.key, saved))
+    add(mut shelves, "again", "Listen again", "square", lately(lens)?)
     for lib in sql"SELECT id, name, kind FROM libraries WHERE id IN ${sql.list(lens.libraries)} ORDER BY id".query_as<Shelfable>()? {
         let kind = top_kind(lib.kind)
-        let style = if kind == "video" { "wide" } else { "poster" }
+        let style = match kind { "video" => "wide", "album" => "square", _ => "poster" }
         let rows = sql"SELECT ${columns(lens.user)} FROM ${tables(lens.user)} WHERE i.library = ${lib.id} AND i.kind = $kind AND ${visible(lens)}
             ORDER BY i.added_at DESC, i.id DESC LIMIT 20".query_as<Row>()?
         add(mut shelves, "library-${lib.id}", "New in ${lib.name}", style, cards(lens.key, rows))
@@ -149,8 +152,11 @@ priv fn add(mut shelves: Vec<bleam.api.Shelf>, id: str, title: str, style: str, 
 
 /// The kind of item a library's grid shows.
 pub fn top_kind(library_kind: str) -> str {
-    match library_kind { "movies" => "movie", "shows" => "show", _ => "video" }
+    match library_kind { "movies" => "movie", "shows" => "show", "music" => "album", _ => "video" }
 }
+
+/// Whether a kind of item is for listening.
+pub fn is_music(kind: str) -> bool { kind == "track" || kind == "album" || kind == "artist" }
 
 /// Recent films and shows with a picture, unwatched ones first.
 priv fn featured(lens: Lens) -> Vec<bleam.api.Card> needs { sql.Db } fails { sql.Error } {
@@ -233,6 +239,8 @@ priv fn busy_genres(lens: Lens) -> Vec<str> needs { sql.Db, std.sys.Clock } fail
 /// What a grid shows and in which order.
 @derive(Eq, Show)
 pub struct Filter {
+    /// What to show of a music library: `album`, `artist` or `track`.
+    pub kind: str = ""
     pub sort: str = "title"
     pub genre: str = ""
     pub unwatched: bool = false
@@ -245,7 +253,7 @@ priv struct Count { n: i64 }
 
 pub fn library(lens: Lens, id: i64, kind: str, f: Filter) -> bleam.api.Page needs { sql.Db } fails { bleam.server.auth.Refused, sql.Error } {
     if !lens.libraries.contains(id) { fail bleam.server.auth.no(404, "That library isn't here any more.") }
-    let top = top_kind(kind)
+    let top = if kind == "music" && is_music(f.kind) { f.kind.clone() } else { top_kind(kind) }
     let genre = if f.genre == "" { sql.frag("") } else { sql" AND EXISTS (SELECT 1 FROM genres g WHERE g.item = i.id AND g.name = ${f.genre})" }
     let fresh = if !f.unwatched { sql.frag("") } else if top == "show" {
         sql" AND EXISTS (SELECT 1 FROM items e LEFT JOIN plays q ON q.item = e.id AND q.user = ${lens.user} WHERE e.show = i.id AND e.kind = 'episode' AND COALESCE(q.watched, 0) = 0)"
@@ -255,6 +263,9 @@ pub fn library(lens: Lens, id: i64, kind: str, f: Filter) -> bleam.api.Page need
         "year" => sql.frag("i.year DESC, i.sort_title"),
         "score" => sql.frag("i.score DESC, i.sort_title"),
         "length" => sql.frag("i.duration DESC, i.sort_title"),
+        // An album's `s` is its artist.
+        "artist" => sql.frag("s.sort_title, i.year, i.sort_title"),
+        "random" => sql.frag("random()"),
         _ => sql.frag("i.sort_title, i.year"),
     }
     let limit = if f.limit < 1 { 1 } else if f.limit > 200 { 200 } else { f.limit }
@@ -293,6 +304,7 @@ pub fn FileRow.read(f: FileRow) -> bleam.server.media.Probe { std.json.decode<bl
 
 pub fn detail(lens: Lens, id: i64) -> bleam.api.Detail needs { sql.Db } fails { bleam.server.auth.Refused, sql.Error } {
     let r = item(lens, id)?
+    if is_music(r.kind) { return record(lens, r)? }
     // Episodes and seasons borrow what only their show knows.
     let about = if r.show > 0 { r.show } else { id }
     let more = sql"SELECT tagline, rating, score, studio, released FROM items WHERE id = $id".query_one<More>()?
@@ -378,7 +390,7 @@ priv fn media_file(f: FileRow, p: bleam.server.media.Probe) -> bleam.api.MediaFi
 // Search ------------------------------------------------------------------------------------------
 
 @derive(sql.Row)
-priv struct Findable { id: i64, kind: str, title: str, year: i64 }
+priv struct Findable { id: i64, kind: str, title: str, year: i64, artist: str }
 
 @derive(Copy)
 priv struct Hit { id: i64, score: i64 }
@@ -387,12 +399,17 @@ pub fn search(lens: Lens, query: str) -> bleam.api.Results needs { sql.Db } fail
     let shelves: Vec<bleam.api.Shelf> = []
     let wanted = words(query)
     if wanted.len() == 0 || lens.libraries.len() == 0 { return bleam.api.Results { shelves } }
-    let all = sql"SELECT id, kind, title, year FROM items i WHERE ${visible(lens)} AND i.kind <> 'season'".query_as<Findable>()?
-    for group in [("movie", "Films", "poster"), ("show", "Shows", "poster"), ("episode", "Episodes", "wide"), ("video", "Videos", "wide")] {
+    let all = sql"SELECT id, kind, title, year, artist FROM items i WHERE ${visible(lens)} AND i.kind <> 'season'".query_as<Findable>()?
+    for group in [
+        ("movie", "Films", "poster"), ("show", "Shows", "poster"), ("artist", "Artists", "round"), ("album", "Albums", "square"),
+        ("track", "Songs", "track"), ("episode", "Episodes", "wide"), ("video", "Videos", "wide"),
+    ] {
         let hits: Vec<Hit> = []
         for r in all {
             if r.kind != group.0 { continue }
             let s = score(wanted, r.title, r.year)
+            // “low water maren” finds a track by its title and its artist together, and “maren” the albums too.
+            if s == 0 && r.artist != "" && (wanted.len() > 1 || r.kind == "album") { s = score(wanted, "${r.title} ${r.artist}", r.year) / 2 }
             if s > 0 { hits.push(Hit { id: r.id, score: s }) }
         }
         hits.sort_by { a, b => if a.score == b.score { a.id.cmp(b.id) } else { b.score.cmp(a.score) } }

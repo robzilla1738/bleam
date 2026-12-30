@@ -2,12 +2,12 @@
 namespace bleam.server
 
 priv const HELP: str = """
-    Bleam, your own films and shows on every screen.
+    Bleam, your own films, shows and music on every screen.
 
     bleam serve [--data DIR] [--web DIR] [--host IP] [--port N]
         Run the server. The first person to open it becomes its owner.
     bleam demo DIR
-        Make a small library of generated films and shows to try things with.
+        Make a small library of generated films, shows and music to try things with.
     bleam password NAME [--data DIR]
         Give someone a new password.
     bleam inspect FILE
@@ -181,14 +181,14 @@ priv fn demo(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.
     }
     root = std.sys.Fs.resolve(root) ?? root
     let minutes = std.num.parse_i64(option(args, "--minutes", "0")) ?? 0
-    say("Making films and shows in $root. This takes a few minutes.")
+    say("Making films, shows and music in $root. This takes a few minutes.")
     bleam.server.demo.make(root, minutes, { t => say("  $t") }) catch {
         _ => {
             std.sys.Stdio.eprintln("The demo library couldn't be written.")
             return 1
         },
     }
-    say("Done. Add $root/Films, $root/Shows and $root/Home videos as libraries.")
+    say("Done. Add $root/Films, $root/Shows, $root/Music and $root/Home videos as libraries.")
     0
 }
 

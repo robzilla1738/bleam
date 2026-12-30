@@ -59,3 +59,20 @@ test "the owner's limit holds conversions and nothing else" {
     let untouched = plan(file("mkv", "h264", "aac", 2160), browser(), 0, -1, true)
     assert untouched.held_to(720).height == 2160
 }
+
+priv fn song(container: str, codec: str) -> bleam.server.media.Probe {
+    bleam.server.media.Probe {
+        container: container.clone(), duration: 200_000, streams: [bleam.server.media.Stream { index: 0, kind: "audio", codec: codec.clone() }],
+    }
+}
+
+test "music plays as it is when the device knows the file, and is converted when it doesn't" {
+    let chrome = bleam.api.Caps { music: ["mp3/mp3", "flac/flac", "ogg/opus", "wav/pcm", "mp4/aac", "webm/opus"], ..browser() }
+    assert listen(song("flac", "flac"), chrome).mode == DIRECT && listen(song("wav", "pcm_s24le"), chrome).mode == DIRECT
+    let apple = bleam.api.Caps { music: ["mp3/mp3", "flac/flac", "mp4/alac", "mp4/aac"], ..browser() }
+    let made = listen(song("ogg", "opus"), apple)
+    assert made.mode == TRANSCODE && made.audio == "aac"
+    assert listen(song("mp4", "alac"), chrome).audio == "aac" && listen(song("mp4", "alac"), apple).mode == DIRECT
+    // A browser without AAC gets Opus.
+    assert listen(song("mp3", "mp3"), bleam.api.Caps { music: ["webm/opus"], ..browser() }).audio == "opus"
+}

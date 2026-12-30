@@ -69,6 +69,8 @@ pub enum Page {
     History
     Server(Tab)
     Player
+    /// The music that is on, large, with its words and what comes next.
+    Now
     Shared(str)
 }
 
@@ -122,7 +124,9 @@ pub enum Sheet {
     Reset(i64)
     More(i64)
     /// Which playlists and collections a title goes in.
-    Gather(i64)
+    Gather(bleam.api.Card)
+    /// What can be done with a track, and its place in the queue if it was chosen there.
+    Track { card: bleam.api.Card, turn: Option<u64> }
     /// A new playlist, or a collection's name.
     Collection(i64)
     Browse
@@ -136,6 +140,8 @@ pub enum Sure { DropLibrary(i64), DropCollection(i64), DropPerson(i64), SignOut,
 @derive(Eq, Show)
 pub struct Grid {
     pub library: i64
+    /// What of a music library shows: `album`, `artist` or `track`. Empty for other libraries.
+    pub kind: str = ""
     pub sort: str = "title"
     pub genre: str = ""
     pub unwatched: bool = false
@@ -187,6 +193,36 @@ pub struct Playing {
     pub again: i64 = 0
 }
 
+/// What was asked to play and isn't on yet.
+@derive(Eq, Show)
+pub struct Opening {
+    /// The queue it is part of, and its place there.
+    pub queue: Vec<bleam.api.Card> = []
+    pub turn: u64 = 0
+    /// That queue before it was mixed.
+    pub straight: Vec<bleam.api.Card> = []
+    /// Where to start, or -1 for the place the server remembers.
+    pub start: i64 = -1
+    /// It goes on from what is playing now: the same title again, or the next one.
+    pub onward: bool = false
+}
+
+/// What music does when its queue ends.
+@derive(Eq, Show, Copy)
+pub enum Loop { Off, All, One }
+
+/// What shows beside the music that is on. A phone has room for one thing at a time.
+@derive(Eq, Show, Copy)
+pub enum Side { Cover, Queue, Words }
+
+/// A list of tracks on some page.
+@derive(Eq, Show, Copy)
+pub enum From { Title(i64), Library(i64), Collection(i64), Found, Shared }
+
+/// What to do with tracks once they are here.
+@derive(Eq, Show, Copy)
+pub enum Put { Play, Mix, Next, Last }
+
 /// What a form turns on and off.
 @derive(Eq, Show, Copy)
 pub enum Switch { Download, Unrated, Strips, Nearby }
@@ -204,6 +240,11 @@ pub enum Want {
     Info, Me, SignedIn, Welcome(str), PairStart, PairCheck
     Home, Libraries, Grid(i64), Title(i64), Search(str), List, Collections, Collection(i64), CollectionMade, CollectionSaved, Collected(i64, i64)
     Play, PlayShared(str), Report(str), Cues(i64)
+    /// Everything in an artist, an album or a library.
+    Tracks(Put)
+    /// The next track, asked for before this one ends.
+    Ahead(i64)
+    Words(i64)
     Marked(i64), Listed(i64), Edited(i64), Refreshed
     Shares, Shared(str), ShareMade, Invites, InviteMade, People, PersonSaved, Activity, Settings, SettingsSaved, Folders, LibrarySaved
     History(i64), Forgotten, Devices, PasswordChanged, PasswordReset, Approved, Download, Gone
@@ -226,15 +267,21 @@ pub struct App {
     pub toast: Option<Toast>
     /// What is playing: one or none.
     pub playing: Vec<Playing>
-    /// What plays one after the other, and which of it is on. Empty when only one title was chosen.
+    /// What plays one after the other, and which of it is on. Empty when only one film was chosen.
     pub queue: Vec<bleam.api.Card>
     pub turn: u64
+    /// The queue as it was before it was mixed, or empty.
+    pub straight: Vec<bleam.api.Card>
+    pub loops: Loop
+    /// The next track, once it was asked for.
+    pub ahead: Option<Load<bleam.api.PlayInfo>>
+    /// The words of the track that is on, and what shows next to it.
+    pub words: Load<bleam.api.Lyrics>
+    pub side: Side
     /// Set between pressing Play and hearing what to play.
-    pub opening: bool
+    pub opening: Option<Opening>
     /// The page has moved from its top. The host keeps this true to its scroll view.
     pub scrolled: bool
-    /// Where the next playback starts instead of the place the server remembers, or -1.
-    pub resume: i64
 
     pub home: Load<bleam.api.Home>
     /// Which title the home page's banner shows.
@@ -313,6 +360,8 @@ pub enum Msg {
     SetSort(i64, str)
     SetGenre(i64, str)
     SetUnwatched(i64, bool)
+    /// Shows a music library's albums, artists or tracks.
+    SetKind(i64, str)
     More(i64)
     /// Older entries of the history.
     Earlier
@@ -344,6 +393,20 @@ pub enum Msg {
     CopyText(str)
     SendLink(str)
     Quality(i64)
+
+    // Music.
+    /// Plays a list from one of its tracks on.
+    PlayFromList(From, i64)
+    /// Plays an album or an artist, or puts it in the queue.
+    PlayMusic(i64, Put)
+    /// Plays a library in no order.
+    MixLibrary(i64)
+    Jump(u64)
+    Unqueue(u64)
+    Previous
+    Mix
+    Loop
+    Beside(Side)
 
     // The player.
     Toggle
@@ -385,6 +448,8 @@ pub enum Video {
     Full(bool)
     /// The system's own player was closed.
     Closed
+    /// The track ended and the one that was cued is playing.
+    Rolled
 }
 
 /// What the host should do.
@@ -395,7 +460,12 @@ pub enum Effect {
     Save { key: str, value: str }
     /// Put a path in the address bar; `push` adds a step to the browser's history.
     Path { path: str, push: bool }
-    Load { url: str, mime: str, start: i64, hls: bool, title: str, detail: str, art: str, volume: i64, speed: i64 }
+    /// Play this. `music` has no picture, and plays on while someone looks around.
+    Load { url: str, mime: str, start: i64, hls: bool, music: bool, volume: i64, speed: i64 }
+    /// What the system says is on: on a lock screen, or in a TV player's bar. `art` is a picture's address.
+    Label { title: str, detail: str, album: str, art: str }
+    /// Get this ready, and play it the moment the current track ends. Empty: never mind.
+    Cue(str)
     Run
     Hold
     SeekTo(i64)
@@ -410,6 +480,8 @@ pub enum Effect {
     Download(str)
     /// Scroll a page back to its top.
     Top(str)
+    /// Scroll a list so that the node of this name is in its middle.
+    Center(str)
     Nudge { key: str, by: i64 }
     /// Listen for servers on this network, or stop.
     Browse(bool)

@@ -37,6 +37,8 @@ struct State {
     waiting: i64
     title: str
     cursor: bool
+    /// The key of a node to bring to the middle of its list with the next drawing.
+    center: str
 }
 
 // Commands ----------------------------------------------------------------------------------------
@@ -68,16 +70,19 @@ fn State.act(mut s: State, fx: Vec<bleam.app.Effect>) {
             .Send { id, method, url, token, body } => s.tell("fetch", ["$id", method.clone(), url.clone(), token.clone(), body.clone()]),
             .Save { key, value } => s.tell("save", [key.clone(), value.clone()]),
             .Path { path, push } => s.tell("path", [path.clone(), if push { "1" } else { "0" }]),
-            .Load { url, mime, start, hls, title, detail, art, volume, speed } => {
+            .Load { url, mime, start, hls, music, volume, speed } => {
                 s.generation += 1
                 s.reel = .None
                 s.url = url.clone()
                 s.mime = mime.clone()
                 s.start = start
                 s.waiting = -1
-                s.tell("load", [if hls && !s.app.env.caps.hls { "" } else { url.clone() }, "$start", "$volume", "$speed", title.clone(), detail.clone(), art.clone()])
+                s.tell("load", [if hls && !s.app.env.caps.hls { "" } else { url.clone() }, "$start", "$volume", "$speed", if music { "1" } else { "0" }])
                 if hls && !s.app.env.caps.hls { s.tell("fetch", ["${REEL + s.generation * 2}", "GET", url.clone(), "", ""]) }
             },
+            .Label { title, detail, album, art } => s.tell("label", [title.clone(), detail.clone(), album.clone(), art.clone()]),
+            .Cue(url) => s.tell("cue", [url.clone()]),
+            .Center(key) => s.center = key.clone(),
             .Run => s.tell("play", []), .Hold => s.tell("pause", []),
             .SeekTo(at) => s.tell("seek", ["$at"]),
             .Volume(n) => s.tell("volume", ["$n"]),
@@ -222,6 +227,10 @@ fn State.draw(mut s: State) needs { Page } {
     } }
     if s.app.env.device is .Tv { focus = s.screen.landing(s.spot(), s.app.pages.len(), focus) }
     if focus != 0 { s.focus(focus) }
+    if s.center != "" {
+        if s.screen.center(s.center) is .Some(to) { s.tell("scroll", ["${to.0}", "0", bleam.page.num(to.1), "1"]) }
+        s.center = ""
+    }
     let title = s.app.name_of_page()
     if title != s.title {
         s.title = title.clone()
@@ -277,14 +286,14 @@ pub fn boot(settings: [u8]) -> u64 needs { Page } {
         device: if tv { .Tv } else { .Web }, name: setting(all, "name"), width: real(setting(all, "width")), height: real(setting(all, "height")),
         top: real(setting(all, "top")), bottom: real(setting(all, "bottom")), scale: real(setting(all, "scale")), touch: setting(all, "touch") == "1",
         origin: setting(all, "origin"), path: setting(all, "path"), now: whole(setting(all, "now"), 0),
-        caps: bleam.api.Caps { containers: words(setting(all, "containers")), video: words(setting(all, "video")), audio: words(setting(all, "audio")), hls: setting(all, "hls") == "1", max_height: 0 },
+        caps: bleam.api.Caps { containers: words(setting(all, "containers")), video: words(setting(all, "video")), audio: words(setting(all, "audio")), music: words(setting(all, "music")), hls: setting(all, "hls") == "1", max_height: 0 },
     }
     let saved = bleam.app.Saved {
         token: setting(all, "token"), quality: whole(setting(all, "quality"), 0), volume: whole(setting(all, "volume"), 100),
         captions: setting(all, "captions"), caption_size: whole(setting(all, "caption_size"), 100),
     }
     let begun = bleam.app.start(env, saved)
-    let s = State { app: begun.0.clone(), screen: stage.Screen.new<bleam.app.Msg>(), out: "", reel: .None, url: "", mime: "", start: 0, generation: 0, waiting: -1, title: "", cursor: true }
+    let s = State { app: begun.0.clone(), screen: stage.Screen.new<bleam.app.Msg>(), out: "", reel: .None, url: "", mime: "", start: 0, generation: 0, waiting: -1, title: "", cursor: true, center: "" }
     s.act(begun.1)
     s.draw()
     match std.hot.try_box_new<State>(move s) { .Ok(h) => h, .Err(_) => 0u64 }
@@ -342,7 +351,7 @@ fn State.happened(mut s: State, kind: u32, id: u32, x: f64, y: f64, text: str) -
             return s.step(.Video(.At { position: x.to_i64(), buffered: y.to_i64() }))
         },
         STATE => {
-            return s.step(.Video(match text { "playing" => .Playing, "paused" => .Paused, "waiting" => .Waiting, "ended" => .Ended, "lost" => .Lost("The connection to the server was lost."), _ => .Failed(text.clone()) }))
+            return s.step(.Video(match text { "playing" => .Playing, "paused" => .Paused, "waiting" => .Waiting, "ended" => .Ended, "rolled" => .Rolled, "lost" => .Lost("The connection to the server was lost."), _ => .Failed(text.clone()) }))
         },
         FULL => return s.step(.Video(.Full(x > 0.0))),
         PULLED => return s.pulled(id, x.to_i64(), y > 0.0),

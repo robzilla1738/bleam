@@ -488,6 +488,10 @@ fn State.draw(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.Bl
         if at.0 != 0.0 || at.1 != 0.0 { if s.views.lookup(id) is .Some(v) { Ui.scroll_to(v, objc.CgPoint.new(at.0.to_f64(), at.1.to_f64()), false) } }
     } }
     if gone || s.ways.len() != s.screen.nodes.len() { s.settle() }
+    if s.center != "" {
+        if s.screen.center(s.center) is .Some(to) { if s.views.lookup(to.0) is .Some(v) { Ui.scroll_to(v, objc.CgPoint.new(0.0, to.1.to_f64()), true) } }
+        s.center = ""
+    }
     s.look_after(focus)
 }
 

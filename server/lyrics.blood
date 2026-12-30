@@ -1,0 +1,54 @@
+/// The words of a track, from the file beside it or from its own tags.
+namespace bleam.server.lyrics
+
+/// Reads the words for the track at `path`: `Low Water.lrc` or `Low Water.txt` beside it, or what the file carries.
+pub fn read(path: str) -> bleam.api.Lyrics needs { std.sys.Fs, std.sys.Process } {
+    let beside = "${bleam.server.names.folder(path)}/${bleam.server.names.stem(path)}"
+    for ext in ["lrc", "txt"] {
+        let text = std.sys.Fs.read_text("$beside.$ext") ?? ""
+        if text != "" { return parse(text) }
+    }
+    parse(bleam.server.probe.lyrics(path))
+}
+
+/// Reads plain words, or the `[01:23.45]` times of an LRC file.
+pub fn parse(text: str) -> bleam.api.Lyrics {
+    let timed: Vec<bleam.api.Line> = []
+    let plain: Vec<bleam.api.Line> = []
+    let shift: i64 = 0
+    for raw in text.lines() {
+        let rest = raw.trim()
+        let at: Vec<i64> = []
+        while rest.starts_with("[") {
+            let close = rest.find("]") ?? 0
+            if close == 0 { break }
+            let inside = rest[1..close].clone()
+            // `[offset:250]` moves every line earlier.
+            if inside.starts_with("offset:") { shift = std.num.parse_i64(inside[7..].trim()) ?? 0 }
+            else if stamp(inside) is .Some(ms) { at.push(ms) }
+            // `[ar:Ada Vane]` is about the song, `[Chorus]` is part of the words.
+            else if !inside.contains(":") { break }
+            rest = rest[close + 1..].trim()
+        }
+        for ms in at { timed.push(bleam.api.Line { at: if ms > shift { ms - shift } else { 0 }, text: rest.clone() }) }
+        let about = raw.trim().starts_with("[") && rest == ""
+        if at.len() == 0 && !about { plain.push(bleam.api.Line { text: rest }) }
+    }
+    if timed.len() == 0 {
+        let n = plain.len()
+        while n > 0 && plain[n - 1].text == "" { n -= 1 }
+        return bleam.api.Lyrics { timed: false, lines: plain[0..n].to_vec() }
+    }
+    timed.sort_by { a, b => a.at.cmp(b.at) }
+    bleam.api.Lyrics { timed: true, lines: timed }
+}
+
+/// `01:23.45` in milliseconds.
+priv fn stamp(s: str) -> Option<i64> {
+    let parts = s.split(":")
+    if parts.len() != 2 { return .None }
+    let minutes = std.num.parse_i64(parts[0]) catch { std.Malformed { .. } | std.Overflow { .. } => return .None }
+    let seconds = std.num.parse_f64(parts[1]) catch { std.Malformed { .. } => return .None }
+    if minutes < 0 || seconds < 0.0 { return .None }
+    .Some(minutes * 60_000 + (seconds * 1_000.0 + 0.5).to_i64())
+}

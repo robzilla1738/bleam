@@ -188,6 +188,20 @@ pub fn Screen.place<M>(s: Screen<M>, i: u64) -> (f32, f32) {
     (x, y)
 }
 
+/// The list that node `key` is in, and how far down it is scrolled when that node is in its middle.
+pub fn Screen.center<M>(s: Screen<M>, key: str) -> Option<(u32, f32)> {
+    let .Some(i) = s.nodes.find_index({ n => n.key == key }) else { return .None }
+    let y = s.nodes[i].y + s.nodes[i].height / 2.0
+    let p = s.nodes[i].parent
+    while p != NONE {
+        let n = p.to_u64()
+        if s.nodes[n].flow is .ScrollY { return .Some((s.nodes[n].id, (y - s.nodes[n].height / 2.0).min(s.nodes[n].content_h - s.nodes[n].height).max(0.0))) }
+        y += s.nodes[n].y
+        p = s.nodes[n].parent
+    }
+    .None
+}
+
 @derive(Eq, Show, Copy)
 pub enum Way { Left, Right, Up, Down }
 

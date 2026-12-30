@@ -16,11 +16,11 @@ fn define() needs { Ui, objc.Runtime, objc.ClassRuntime, std.Unsafe } {
         for name in ["_state", "_letters", "_panel", "_focus", "_dark", "_turns"] { let _ = objc.add_ivar(mut b, name, 8, 8, objc.ENC_U64) }
         method(mut b, c"application:didFinishLaunchingWithOptions:", objc.Imp.from_c_fn(Ui.launched_cb()), "B@:@@")
         let heard = objc.Imp.from_c_fn(Ui.heard_cb())
-        for name in [c"tick:", c"tapped:", c"chosen:", c"pressed:", c"lifted:", c"slid:", c"typed:", c"back:", c"keys:", c"aside:", c"arrived:", c"nowhere:", c"ended:", c"awake:", c"refit:",
+        for name in [c"tick:", c"tapped:", c"chosen:", c"pressed:", c"lifted:", c"slid:", c"typed:", c"back:", c"keys:", c"aside:", c"arrived:", c"nowhere:", c"ended:", c"interrupted:", c"awake:", c"refit:",
             c"met:", c"parted:", c"netServiceDidResolveAddress:", c"textViewDidChange:", c"scrollViewDidScroll:", c"playerViewControllerDidEndDismissalTransition:"] { method(mut b, name, heard, "v@:@") }
         for name in [c"netServiceBrowser:didFindService:moreComing:", c"netServiceBrowser:didRemoveService:moreComing:"] { method(mut b, name, objc.Imp.from_c_fn(Ui.met_cb()), "v@:@@B") }
         method(mut b, c"textFieldShouldReturn:", objc.Imp.from_c_fn(Ui.asked_cb()), "B@:@")
-        method(mut b, c"command:", objc.Imp.from_c_fn(Ui.command_cb()), "q@:@")
+        for name in [c"toggle:", c"play:", c"pause:", c"next:", c"previous:", c"forward:", c"backward:", c"move:"] { method(mut b, name, objc.Imp.from_c_fn(Ui.command_cb()), "q@:@") }
         promise(mut b, "UIApplicationDelegate")
         let _ = objc.register_class(move b)
     }
@@ -97,7 +97,7 @@ fn open(scene: Obj) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRunti
     let env = bleam.app.Env {
         device: if tv { .Tv } else { .Phone }, name: read(.Some(Ui.name(Ui.device(Ui.device_cls())))), width: size.size.width.to_f32(), height: size.size.height.to_f32(),
         scale: Ui.scale(Ui.main_screen(Ui.screen_cls())).to_f32(), touch: !tv, native_player: tv, path: saved("path"), now: now(),
-        caps: bleam.api.Caps { containers: ["mp4", "mov"], video: ["h264", "hevc"], audio: ["aac", "ac3", "eac3", "mp3", "alac"], hls: true, max_height: 0 },
+        caps: bleam.api.Caps { containers: ["mp4", "mov"], video: ["h264", "hevc"], audio: ["aac", "ac3", "eac3", "mp3", "alac"], music: ["mp3/mp3", "flac/flac", "mp4/aac", "mp4/alac", "wav/pcm", "aiff/pcm", "aac/aac"], hls: true, max_height: 0 },
     }
     let token = saved("token")
     let before = bleam.app.Saved {
@@ -117,14 +117,20 @@ fn open(scene: Obj) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRunti
         shelf: Shelf { fonts: std.Map.new<str, Obj>(), sizes: std.Map.new<str, (f32, f32)>() }, window, root, stage: floor,
         session: Ui.retain(Ui.session(Ui.session_cls(), quick, .None, .Some(Ui.main_queue(Ui.queue_cls())))),
         gallery: Ui.retain(Ui.session(Ui.session_cls(), slow, .None, .None)), pictures, ring, lit: 0, before: 0, menu: .None, ticks: 0,
-        seeker: .None, neighbours: .None, player: .None, theatre: .None, pip: .None, start: -1, said: "", quiet: 0, menus: "", words: "", letters: 100, film: "", about: "",
+        seeker: .None, neighbours: .None, player: .None, theatre: .None, pip: .None, start: -1, said: "", quiet: 0, menus: "", words: "", letters: 100, about: Label { title: "", detail: "", album: "", art: "" }, tuned: false, cued: "", pressed: 0, cut: false, center: "",
     }
 
     // The way back: the remote's button, or a finger from the left edge.
     let back = Ui.init_gesture(Ui.alloc(if tv { Ui.tap_cls() } else { class_named(c"UIScreenEdgePanGestureRecognizer") ?? Ui.tap_cls() }), host, sel(c"back:"))
     if tv { Ui.set_presses(back, array([whole(5)])) } else { Ui.set_edges(back, 2) }
     Ui.add_gesture(ground, back)
-    if tv { s.menu = .Some(back) } else {
+    if tv {
+        s.menu = .Some(back)
+        // The remote's own button for playing and pausing, while the system's player isn't there to take it.
+        let toggle = Ui.init_gesture(Ui.alloc(Ui.tap_cls()), host, sel(c"toggle:"))
+        Ui.set_presses(toggle, array([whole(4)]))
+        Ui.add_gesture(ground, toggle)
+    } else {
         // Touching anything but a field puts the keyboard away.
         let aside = Ui.init_gesture(Ui.alloc(Ui.tap_cls()), host, sel(c"aside:"))
         Ui.set_greedy(aside, false)
@@ -134,11 +140,16 @@ fn open(scene: Obj) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRunti
     let news = Ui.center(Ui.news_cls())
     Ui.observe(news, host, sel(c"ended:"), ns("AVPlayerItemDidPlayToEndTimeNotification"), .None)
     Ui.observe(news, host, sel(c"awake:"), ns("UIApplicationDidBecomeActiveNotification"), .None)
+    Ui.observe(news, host, sel(c"interrupted:"), ns("AVAudioSessionInterruptionNotification"), .None)
+    let commands = Ui.commands(Ui.commands_cls())
+    for c in [Ui.forward_command(commands), Ui.backward_command(commands)] { Ui.set_intervals(c, array([number(10.0)])) }
+    for c in [
+        (Ui.toggle_command(commands), c"toggle:"), (Ui.play_command(commands), c"play:"), (Ui.pause_command(commands), c"pause:"), (Ui.next_command(commands), c"next:"),
+        (Ui.previous_command(commands), c"previous:"), (Ui.forward_command(commands), c"forward:"), (Ui.backward_command(commands), c"backward:"), (Ui.move_command(commands), c"move:"),
+    ] { Ui.command_target(c.0, host, sel(c.1)) }
     if !tv {
         Ui.observe(news, host, sel(c"keys:"), ns("UIKeyboardWillChangeFrameNotification"), .None)
         Ui.observe(news, host, sel(c"keys:"), ns("UIKeyboardWillHideNotification"), .None)
-        let commands = Ui.commands(Ui.commands_cls())
-        for c in [Ui.play_command(commands), Ui.pause_command(commands), Ui.toggle_command(commands)] { Ui.command_target(c, host, sel(c"command:")) }
     }
     match std.hot.try_box_new<Shelf>(Shelf { fonts: std.Map.new<str, Obj>(), sizes: std.Map.new<str, (f32, f32)>() }) { .Ok(h) => keep(host, "_letters", h), .Err(_) => {} }
     match std.hot.try_box_new<State>(move s) { .Ok(h) => keep(host, "_state", h), .Err(_) => {} }
@@ -182,10 +193,10 @@ pub fn asked(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, field: Option<Obj>) -> bo
     true
 }
 
-/// Play or pause, from the lock screen or headphones.
+/// A button of a lock screen, headphones or a remote. The answer, 0, says it worked.
 @c_fn("bleam_command")
 pub fn commanded(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, event: Option<Obj>) -> i64 {
-    provide { std.Unsafe } { provide { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockSys, objc.DarwinBlockRuntime } { with(.Toggle) } }
+    heard(this, cmd, event)
     0
 }
 

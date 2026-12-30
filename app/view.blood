@@ -11,7 +11,7 @@ fn lighting(a: App) -> Look {
         .Title(id) => if a.title(id) is .Some(d) { return lit(a, d.card.tint, d.card.glow) },
         .Collection(id) => if a.collection(id) is .Some(c) { if cover_card(c) is .Some(x) { return lit(a, x.tint, x.glow) } },
         .Shared(_) => if a.shared is .Ready(s) { return lit(a, s.detail.card.tint, s.detail.card.glow) },
-        .Player => if a.on() { return lit(a, a.playing[0].info.item.tint, a.playing[0].info.item.glow) },
+        .Player | .Now => if a.on() { return lit(a, a.playing[0].info.item.tint, a.playing[0].info.item.glow) },
         _ => {},
     }
     look(a)
@@ -30,10 +30,11 @@ fn screen(mut v: stage.Ui<Msg>, a: App) {
                 .Home => home(mut v, a, l), .Library(id) => library(mut v, a, l, id), .Title(id) => title(mut v, a, l, id), .Search => search(mut v, a, l), .List => list(mut v, a, l),
                 .Collections => collections(mut v, a, l), .Collection(id) => collection(mut v, a, l, id),
                 .You => you(mut v, a, l), .History => history(mut v, a, l), .Server(t) => server(mut v, a, l, t), .Shared(token) => guest(mut v, a, l, token),
-                .Player => player(mut v, a, l),
+                .Player => player(mut v, a, l), .Now => now(mut v, a, l),
             }
         }
-        if a.me is .Some(_) && inside(page) { match l.form { .Phone => tabs(mut v, a, l, page), .Wide => masthead(mut v, a, l, page), .Tv => {} } }
+        if a.me is .Some(_) && inside(page) { match l.form { .Phone => if !(page is .Now) { tabs(mut v, a, l, page) }, .Wide => masthead(mut v, a, l, page), .Tv => {} } }
+        strip(mut v, a, l)
         if page is .Shared(_) {
             v.keyed("head")
             v.row(stage.Style { pin: .Some(stage.Pin { left: .Some(l.gutter), top: .Some(l.top + 22.0) }), ghost: true }) { mut v => wordmark(mut v, l, 19.0) }
@@ -50,8 +51,8 @@ fn inside(p: Page) -> bool { !(p is .Start | .Connect | .Setup | .SignIn | .Join
 fn place_of(a: App, p: Page) -> Page {
     match p {
         // A title or a collection belongs to wherever it was opened from.
-        .Title(_) | .Collection(_) => {
-            for i in 0..a.pages.len() { let q = a.pages[a.pages.len() - 1 - i]; if !(q is .Title(_) | .Collection(_)) { return q.clone() } }
+        .Title(_) | .Collection(_) | .Now => {
+            for i in 0..a.pages.len() { let q = a.pages[a.pages.len() - 1 - i]; if !(q is .Title(_) | .Collection(_) | .Now) { return q.clone() } }
             .Home
         },
         .Server(_) => .Server(.Activity),
@@ -93,6 +94,7 @@ priv fn masthead(mut v: stage.Ui<Msg>, a: App, l: Look, page: Page) {
             if a.libraries.len() > room || (gathered && l.w < 1_100.0) { nav(mut v, l, "More", at == .Collections, .Open(.Browse)) }
             nav(mut v, l, "My list", at == .List, .Tab(.List))
             v.space()
+            if tv { chip(mut v, a, l) }
             bare(mut v, l, "search", "Search", at == .Search, .Tab(.Search))
             if a.owner() { bare(mut v, l, "server", "Manage the server", at is .Server(_), .Tab(.Server(.Activity))) }
             v.gap(4.0)
@@ -147,7 +149,7 @@ priv fn foot(mut v: stage.Ui<Msg>, l: Look, icon: str, label: str, on: bool, sen
 priv fn toast(mut v: stage.Ui<Msg>, a: App, l: Look) {
     let .Some(t) = a.toast else { return }
     v.keyed("toast")
-    v.row(stage.Style { pin: .Some(stage.Pin { left: .Some(l.gutter), right: .Some(l.gutter), bottom: .Some(l.bottom + (if l.form is .Phone { 74.0f32 } else { 28.0f32 })) }), justify: .Center, ghost: true, enter: .Rise }) { mut v =>
+    v.row(stage.Style { pin: .Some(stage.Pin { left: .Some(l.gutter), right: .Some(l.gutter), bottom: .Some(l.bottom + l.strip + (if l.form is .Phone { 74.0f32 } else { 28.0f32 })) }), justify: .Center, ghost: true, enter: .Rise }) { mut v =>
         v.row(stage.Style { pad: stage.sides(18.0 * l.k, 12.0 * l.k), gap: 11.0 * l.k, radius: 24.0 * l.k, align: .Center, max_w: 560.0 * l.k, fill: .Flat(l.ink), shadow: .Deep }) { mut v =>
             v.icon(if t.bad { "warning" } else { "check" }, 17.0 * l.k, l.paper)
             v.text(t.text, stage.Type { size: 14.5 * l.k, weight: 600, leading: 1.35, color: l.paper })
@@ -162,10 +164,11 @@ pub fn App.scroller(a: App) -> str { path_of(a.page()) }
 pub fn App.name_of_page(a: App) -> str {
     let here = match a.page() {
         .Library(id) => { let name = ""; for x in a.libraries { if x.id == id { name = x.name.clone() } }; name },
-        .Title(id) => match a.title(id) { .Some(d) => if d.card.show_title != "" { "${d.card.show_title}, ${d.card.title}" } else { d.card.title.clone() }, .None => "" },
+        .Title(id) => match a.title(id) { .Some(d) => full_name(d.card), .None => "" },
         .Search => "Search", .List => "My list", .Collections => "Collections",
         .Collection(id) => match a.collection(id) { .Some(c) => c.title.clone(), .None => "" }, .You => "You", .History => "History", .Server(t) => tab_name(t),
-        .Player => if a.on() { a.playing[0].info.item.title.clone() } else { "" },
+        .Player => if a.on() { full_name(a.playing[0].info.item) } else { "" },
+        .Now => if a.tuned() { full_name(a.playing[0].info.item) } else { "Playing" },
         .Shared(_) => match a.shared { .Ready(s) => s.detail.card.title.clone(), _ => "" },
         _ => "",
     }

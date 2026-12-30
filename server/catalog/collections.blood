@@ -34,6 +34,7 @@ priv fn gather(lens: Lens, g: Group, most: u64) -> bleam.api.Collection needs { 
     }
     bleam.api.Collection {
         id: g.id, kind: g.kind.clone(), title: g.title.clone(), overview: g.overview.clone(), count: rows.len().to_i64(), duration, items, mine: g.mine(lens),
+        music: rows.len() > 0 && is_music(rows[0].kind),
     }
 }
 
@@ -122,18 +123,27 @@ pub fn drop_collection(lens: Lens, id: i64) needs { sql.Db } fails { bleam.serve
     let _ = sql"DELETE FROM collections WHERE id = $id".exec()?
 }
 
-/// Adds a title or takes it out. A playlist takes a show as its episodes; a collection takes an episode as its show.
+/// The condition that an item is one that plays, in show, season, album or artist `whole`.
+priv fn part_of(whole: i64) -> sql.Query {
+    sql"(kind IN ('episode', 'track') AND (show = $whole OR parent = $whole OR parent IN (SELECT id FROM items WHERE parent = $whole AND kind = 'album')))"
+}
+
+/// Adds a title or takes it out. A playlist takes a show as its episodes and an album as its tracks; a collection
+/// takes an episode as its show and a track as its album.
 pub fn put(lens: Lens, id: i64, title: i64, on: bool) needs { sql.Db } fails { bleam.server.auth.Refused, sql.Error } {
     let g = own(lens, id)?
     let r = item(lens, title)?
-    let what = if g.kind == "collection" && r.show > 0 { r.show } else { title }
-    let whole = g.kind == "playlist" && (r.kind == "show" || r.kind == "season")
+    let what = if g.kind == "collection" && r.show > 0 && r.kind != "album" { r.show } else { title }
+    let whole = g.kind == "playlist" && !(r.kind == "movie" || r.kind == "episode" || r.kind == "video" || r.kind == "track")
     if !on {
-        let _ = sql"DELETE FROM members WHERE collection = $id AND item IN (SELECT id FROM items WHERE id = $what OR (kind = 'episode' AND (show = $what OR parent = $what)))".exec()?
+        let _ = sql"DELETE FROM members WHERE collection = $id AND item IN (SELECT id FROM items WHERE id = $what OR ${part_of(what)})".exec()?
         return
     }
+    if sql"SELECT 1 FROM members m JOIN items i ON i.id = m.item WHERE m.collection = $id AND (i.kind IN ('artist', 'album', 'track')) <> ${is_music(r.kind)} LIMIT 1".scalar_opt<i64>()? is .Some(_) {
+        fail bleam.server.auth.no(400, if is_music(r.kind) { "${g.title} holds films and shows. Make another one for music." } else { "${g.title} holds music. Make another one for things to watch." })
+    }
     let ids: Vec<bleam.server.auth.Id> = if whole {
-        sql"SELECT id FROM items WHERE kind = 'episode' AND (show = $what OR parent = $what) ORDER BY season = 0, season, episode, id".query_as<bleam.server.auth.Id>()?
+        sql"SELECT id FROM items WHERE ${part_of(what)} ORDER BY season = 0, (SELECT a.year FROM items a WHERE a.id = items.parent AND a.kind = 'album'), parent, season, episode, id".query_as<bleam.server.auth.Id>()?
     } else { [bleam.server.auth.Id { id: what }] }
     // Until someone arranges a collection its titles all have place 0, which leaves them in order of their years.
     let place = sql"SELECT max(ord) FROM members WHERE collection = $id".scalar_opt<i64>()? ?? 0

@@ -34,7 +34,7 @@ pub fn run(o: Options) needs {
         bleam.server.schema.set_setting("label", label)?
     }
     bleam.server.ages.grade()?
-    for dir in ["art", "cache/art", "cache/subtitles", "cache/play", "cache/strips"] { std.sys.Fs.make_dir_all("${o.data}/$dir")? }
+    for dir in ["art", "cache/art", "cache/subtitles", "cache/play", "cache/strips", "cache/music"] { std.sys.Fs.make_dir_all("${o.data}/$dir")? }
     // Pieces of playbacks from before a restart are of no use to anyone.
     for e in std.sys.Fs.list("${o.data}/cache/play")? { std.sys.Fs.remove_tree("${o.data}/cache/play/${e.name}") ?? () }
 
@@ -114,6 +114,7 @@ priv fn sweep(now: i64, data: str) needs { sql.Db, std.sys.Fs } fails { sql.Erro
     let _ = sql"DELETE FROM invites WHERE expires_at < ${now - 30 * day}".exec()?
     let _ = sql"DELETE FROM shares WHERE expires_at < ${now - 30 * day}".exec()?
     bleam.server.strip.tidy(data)?
+    bleam.server.stream.tidy(data, now)
 }
 
 priv fn scanner(data: str, hub: std.sync.Mutex<bleam.server.hub.State>) needs { http.Client, sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {

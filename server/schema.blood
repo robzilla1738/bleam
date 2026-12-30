@@ -129,6 +129,8 @@ pub fn migrations() -> Vec<sql.Migration> {
             CREATE INDEX viewings_by_item ON viewings(item);
             CREATE INDEX viewings_by_time ON viewings(started_at);
             """ },
+        // An album's `parent` and `show` are its artist, a track's are its album. A track's `season` is its disc.
+        sql.Migration { version: 8, name: "music", up: "ALTER TABLE items ADD COLUMN artist TEXT NOT NULL DEFAULT '';" },
     ]
 }
 

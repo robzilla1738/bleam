@@ -3,7 +3,7 @@ namespace bleam.app
 
 /// Space the navigation takes at the top and bottom of a page.
 pub fn Look.head(l: Look) -> f32 { match l.form { .Phone => l.top + 56.0, .Wide => l.top + 76.0, .Tv => 128.0 } }
-pub fn Look.foot(l: Look) -> f32 { match l.form { .Phone => l.bottom + 96.0, .Wide => 72.0, .Tv => 88.0 } }
+pub fn Look.foot(l: Look) -> f32 { l.strip + (match l.form { .Phone => l.bottom + 96.0, .Wide => 72.0, .Tv => 88.0 }) }
 
 /// The title in the home page's banner, if it has one.
 pub fn App.featured(a: App) -> Option<bleam.api.Card> {
@@ -144,17 +144,25 @@ pub fn facts(mut v: stage.Ui<Msg>, l: Look, c: bleam.api.Card, d: Option<bleam.a
 
 // Libraries ---------------------------------------------------------------------------------------
 
+/// The shape of the tiles in a grid.
+@derive(Eq, Show, Copy)
+pub enum Shape { Poster, Square, Wide }
+
 /// How many tiles fit across, and how wide each is.
-priv fn columns(l: Look, wide: bool) -> (u64, f32) {
-    let want: f32 = match l.form { .Phone => if wide { 160.0 } else { 104.0 }, .Tv => if wide { 390.0 } else { 220.0 }, .Wide => if wide { 280.0 } else { 164.0 } }
+priv fn columns(l: Look, shape: Shape) -> (u64, f32) {
+    let want: f32 = match l.form {
+        .Phone => match shape { .Poster => 104.0, .Square => 150.0, .Wide => 160.0 },
+        .Tv => match shape { .Poster => 220.0, .Square => 270.0, .Wide => 390.0 },
+        .Wide => match shape { .Poster => 164.0, .Square => 180.0, .Wide => 280.0 },
+    }
     let room = l.w - l.gutter * 2.0
-    let n = ((room + l.gap) / (want + l.gap)).floor().max(if wide { 2.0 } else { 3.0 })
+    let n = ((room + l.gap) / (want + l.gap)).floor().max(if shape == .Poster { 3.0 } else { 2.0 })
     (n.to_u64(), ((room - l.gap * (n - 1.0)) / n).floor())
 }
 
 /// `n` things in rows across the page. `tile` draws one, given which it is and how wide.
-pub fn grid_of(mut v: stage.Ui<Msg>, l: Look, n: u64, wide: bool, tile: (mut stage.Ui<Msg>, u64, f32) -> ()) {
-    let c = columns(l, wide)
+pub fn grid_of(mut v: stage.Ui<Msg>, l: Look, n: u64, shape: Shape, tile: (mut stage.Ui<Msg>, u64, f32) -> ()) {
+    let c = columns(l, shape)
     v.col(stage.Style { pad: stage.sides(l.gutter, 0.0), gap: (if l.form is .Phone { 18.0f32 } else { 26.0f32 }) * l.k }) { mut v =>
         let at: u64 = 0
         while at < n {
@@ -167,12 +175,12 @@ pub fn grid_of(mut v: stage.Ui<Msg>, l: Look, n: u64, wide: bool, tile: (mut sta
 
 /// Titles in rows.
 priv fn tiles(mut v: stage.Ui<Msg>, a: App, l: Look, items: Vec<bleam.api.Card>, wide: bool, focus: bool = false) {
-    grid_of(mut v, l, items.len(), wide) { mut v, i, width =>
+    grid_of(mut v, l, items.len(), if wide { .Wide } else { .Poster }) { mut v, i, width =>
         if wide { wide_tile(mut v, a, l, items[i], width, false, focus && i == 0) } else { poster_tile(mut v, a, l, items[i], width, focus && i == 0) }
     }
 }
 
-pub fn sort_name(sort: str) -> str { match sort { "added" => "Newest here", "year" => "Year", "score" => "Best rated", "length" => "Shortest", _ => "A to Z" } }
+pub fn sort_name(sort: str) -> str { match sort { "added" => "Newest here", "year" => "Year", "artist" => "By artist", "score" => "Best rated", "length" => "Shortest", _ => "A to Z" } }
 
 /// The heading of a page without a banner.
 pub fn page_title(mut v: stage.Ui<Msg>, l: Look, title: str, under: str) {
@@ -187,13 +195,24 @@ pub fn library(mut v: stage.Ui<Msg>, a: App, l: Look, id: i64) {
     let kind = "movies"
     for x in a.libraries { if x.id == id { name = x.name.clone(); kind = x.kind.clone() } }
     let g = match a.grid(id) { .Some(i) => a.grids[i].clone(), .None => Grid { library: id } }
+    let music = kind == "music"
+    let what = if g.kind == "" { "album" } else { g.kind.clone() }
     leaf(mut v, a, l, "/library/$id", .Some(Msg.More(id))) { mut v =>
-        let many = if g.total < 0 { "" } else { match kind { "movies" => count(g.total, "film", "films"), "shows" => count(g.total, "show", "shows"), _ => count(g.total, "video", "videos") } }
+        let many = if g.total < 0 { "" } else { match kind {
+            "movies" => count(g.total, "film", "films"), "shows" => count(g.total, "show", "shows"), "videos" => count(g.total, "video", "videos"),
+            _ => match what { "artist" => count(g.total, "artist", "artists"), "track" => count(g.total, "song", "songs"), _ => count(g.total, "album", "albums") },
+        } }
         page_title(mut v, l, name, many)
+        if music && g.total > 0 { v.row(stage.Style { pad: stage.edges(0.0, l.gutter, 18.0 * l.k, l.gutter) }) { mut v => button(mut v, l, .Bright, "shuffle", "Shuffle everything", .MixLibrary(id)) } }
         v.shelf("filters-$id", stage.Style { pad: stage.sides(l.gutter, l.halo()), gap: 8.0 * l.k, align: .Center }) { mut v =>
-            for s in ["title", "added", "year", "score"] { choice(mut v, l, sort_name(s), g.sort == s, .SetSort(id, s.clone())) }
-            v.stack(stage.Style { w: .Px(1.0), h: .Px(22.0 * l.k), fill: .Flat(l.hair) }) { _ => }
-            choice(mut v, l, "Not watched", g.unwatched, .SetUnwatched(id, !g.unwatched))
+            if music {
+                for x in [("album", "Albums"), ("artist", "Artists"), ("track", "Songs")] { choice(mut v, l, x.1, what == x.0, .SetKind(id, x.0.clone())) }
+                divide(mut v, l)
+            }
+            let sorts: Vec<str> = if !music { ["title", "added", "year", "score"] } else { match what { "album" => ["title", "artist", "added", "year"], "track" => ["title", "artist", "added"], _ => ["title", "added"] } }
+            for s in sorts { choice(mut v, l, sort_name(s), g.sort == s, .SetSort(id, s.clone())) }
+            if !music || g.genres.len() > 0 { divide(mut v, l) }
+            if !music { choice(mut v, l, "Not watched", g.unwatched, .SetUnwatched(id, !g.unwatched)) }
             for x in g.genres { choice(mut v, l, x, g.genre == x, .SetGenre(id, if g.genre == x { "" } else { x.clone() })) }
         }
         v.gap(22.0 * l.k)
@@ -202,7 +221,11 @@ pub fn library(mut v: stage.Ui<Msg>, a: App, l: Look, id: i64) {
         else if g.items.len() == 0 {
             if g.genre != "" || g.unwatched { blank(mut v, l, "check", "Nothing matches", "No title here fits those choices.", .Some(("Show everything", if g.genre != "" { Msg.SetGenre(id, "") } else { Msg.SetUnwatched(id, false) }))) }
             else { blank(mut v, l, "library", "No titles yet", "Bleam looks through this library's folders every fifteen minutes.", if a.owner() { Option<(str, Msg)>.Some(("Look now", Msg.Scan(id))) } else { Option<(str, Msg)>.None }) }
-        } else { tiles(mut v, a, l, g.items, kind == "videos", true) }
+        } else if !music { tiles(mut v, a, l, g.items, kind == "videos", true) }
+        else if what == "track" { track_list(mut v, a, l, g.items, Rows { from: .Library(id), album: true }, true) }
+        else { grid_of(mut v, l, g.items.len(), .Square) { mut v, i, width =>
+            if what == "artist" { artist_tile(mut v, a, l, g.items[i], width, i == 0) } else { album_tile(mut v, a, l, g.items[i], width, g.items[i].artist, i == 0) }
+        } }
         v.gap(l.foot())
     }
 }
@@ -217,11 +240,14 @@ pub fn browse(mut v: stage.Ui<Msg>, a: App, l: Look) {
         }
         for x in a.libraries {
             let art = ""
-            if a.home is .Ready(h) { for s in h.shelves { if s.id == "library-${x.id}" && s.items.len() > 0 { art = s.items[0].wide.clone() } } }
-            band(mut v, a, l, x.name, count(x.count, "title", "titles"), art, .Go(.Library(x.id)))
+            if a.home is .Ready(h) { for s in h.shelves { if s.id == "library-${x.id}" && s.items.len() > 0 { art = if s.items[0].wide != "" { s.items[0].wide.clone() } else { s.items[0].poster.clone() } } } }
+            band(mut v, a, l, x.name, holds_of(x), art, .Go(.Library(x.id)))
         }
     }
 }
+
+/// How much is in a library.
+pub fn holds_of(x: bleam.api.Library) -> str { if x.kind == "music" { count(x.count, "album", "albums") } else { count(x.count, "title", "titles") } }
 
 /// A wide button with a picture behind it.
 priv fn band(mut v: stage.Ui<Msg>, a: App, l: Look, name: str, under: str, art: str, send: Msg) {
@@ -244,7 +270,7 @@ pub fn search(mut v: stage.Ui<Msg>, a: App, l: Look) {
         v.col(stage.Style { pad: stage.edges(l.head() + (if l.form is .Phone { 2.0f32 } else { 26.0f32 }), l.gutter, 26.0 * l.k, l.gutter) }) { mut v =>
             v.row(stage.Style { h: .Px((if l.form is .Phone { 50.0f32 } else { 64.0f32 }) * l.k), max_w: 760.0 * l.k, pad: stage.sides(18.0 * l.k, 0.0), gap: 12.0 * l.k, align: .Center, radius: 16.0 * l.k, fill: .Flat(l.ink.fade(0.08)), border: 1.0, line: l.ink.fade(0.14) }) { mut v =>
                 v.icon("search", 20.0 * l.k, l.soft)
-                v.field(stage.Input { value: a.forms.query.clone(), hint: "Titles, people, episodes", entry: .Search, change: Msg.Type(.Query, ""), label: "Search", submit: .None, focus: true },
+                v.field(stage.Input { value: a.forms.query.clone(), hint: if a.has_music() { "Titles, people, songs" } else { "Titles, people, episodes" }, entry: .Search, change: Msg.Type(.Query, ""), label: "Search", submit: .None, focus: true },
                     stage.Type { size: (if l.form is .Phone { 17.0f32 } else { 21.0f32 }) * l.k, weight: 500, leading: 1.3, color: l.ink }, stage.Style { grow: 1.0, h: .Full })
             }
         }
@@ -265,6 +291,11 @@ pub fn search(mut v: stage.Ui<Msg>, a: App, l: Look) {
         v.gap(l.foot())
     }
 }
+
+/// A short upright line between groups of choices.
+priv fn divide(mut v: stage.Ui<Msg>, l: Look) { v.stack(stage.Style { w: .Px(1.0), h: .Px(22.0 * l.k), fill: .Flat(l.hair) }) { _ => } }
+
+fn App.has_music(a: App) -> bool { a.libraries.find_index({ x => x.kind == "music" }) is .Some(_) }
 
 /// What someone keeps: their playlists, and what they want to watch later.
 pub fn list(mut v: stage.Ui<Msg>, a: App, l: Look) {

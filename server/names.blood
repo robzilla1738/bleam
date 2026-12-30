@@ -27,6 +27,8 @@ pub struct Episode {
 
 priv const VIDEO_EXTENSIONS: [str; 16] = ["mkv", "mp4", "m4v", "mov", "webm", "avi", "ts", "m2ts", "mts", "mpg", "mpeg", "wmv", "flv", "ogv", "3gp", "divx"]
 
+priv const MUSIC_EXTENSIONS: [str; 16] = ["mp3", "m4a", "m4b", "flac", "ogg", "oga", "opus", "wav", "aif", "aiff", "aac", "wma", "ape", "wv", "alac", "mka"]
+
 /// Release tags. The title ends at the first of these.
 priv const TAGS: [str; 58] = [
     "2160p", "1440p", "1080p", "1080i", "720p", "576p", "576i", "480p", "480i", "4k", "8k", "uhd",
@@ -70,10 +72,15 @@ pub fn stem(path: str) -> str {
 }
 
 /// Whether Bleam treats `path` as a video.
-pub fn is_video(path: str) -> bool {
+pub fn is_video(path: str) -> bool { ends_in(path, VIDEO_EXTENSIONS) }
+
+/// Whether Bleam treats `path` as music.
+pub fn is_music(path: str) -> bool { ends_in(path, MUSIC_EXTENSIONS) }
+
+priv fn ends_in(path: str, extensions: [str; 16]) -> bool {
     let ext = extension(path)
     if ext == "" || base(path).starts_with(".") { return false }
-    for e in VIDEO_EXTENSIONS { if ext == e { return true } }
+    for e in extensions { if ext == e { return true } }
     false
 }
 

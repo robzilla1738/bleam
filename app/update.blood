@@ -10,7 +10,7 @@ priv const LINGER: i64 = 3_200
 pub fn start(env: Env, saved: Saved) -> (App, Vec<Effect>) {
     let a = App {
         env: env.clone(), saved: saved.clone(), info: .None, nearby: [], browsing: false, me: .None, pages: [.Start], forms: Forms {}, sheet: .None, toast: .None,
-        playing: [], queue: [], turn: 0, opening: false, scrolled: false, resume: -1, home: .Waiting, hero: 0, hero_since: env.now, libraries: [], grids: [], titles: [],
+        playing: [], queue: [], turn: 0, straight: [], loops: .Off, ahead: .None, words: .Waiting, side: .Cover, opening: .None, scrolled: false, home: .Waiting, hero: 0, hero_since: env.now, libraries: [], grids: [], titles: [],
         title_error: "", results: .Waiting, list: .Waiting, collections: [], opened: [], history: .Waiting, arranging: false, shared: .Waiting, welcome: .Waiting, pair: .None, activity: .None, people: [],
         invites: [], shares: [], settings: .None, devices: [], folder: .None, requests: [], next_request: 1, dirty: true,
     }
@@ -57,7 +57,7 @@ pub fn App.picture(a: App, path: str, points: f32) -> str {
 pub fn path_of(p: Page) -> str {
     match p {
         .Library(id) => "/library/$id", .Title(id) => "/title/$id", .Search => "/search", .List => "/list", .You => "/you", .History => "/history",
-        .Collections => "/collections", .Collection(id) => "/collection/$id",
+        .Collections => "/collections", .Collection(id) => "/collection/$id", .Now => "/playing",
         .Join(code) => "/join/$code", .Shared(token) => "/s/$token",
         .Server(t) => match t { .Activity => "/server", .Libraries => "/server/libraries", .People => "/server/people", .Sharing => "/server/sharing", .Settings => "/server/settings" },
         _ => "/",
@@ -72,7 +72,7 @@ pub fn page_of(path: str) -> Page {
     let word = if parts.len() > 1 { parts[1].clone() } else { "" }
     match parts[0] {
         "library" => .Library(id), "title" => .Title(id), "search" => .Search, "list" => .List, "you" | "link" => .You, "history" => .History,
-        "collections" => .Collections, "collection" => .Collection(id),
+        "collections" => .Collections, "collection" => .Collection(id), "playing" => .Now,
         "join" => .Join(word), "s" => .Shared(word),
         "server" => .Server(match word { "libraries" => .Libraries, "people" => .People, "sharing" => .Sharing, "settings" => .Settings, _ => .Activity }),
         _ => .Home,
@@ -117,6 +117,7 @@ fn App.visit(mut a: App, mut fx: Vec<Effect>, p: Page) {
             a.ask(mut fx, .List, "GET", "/api/list", "")
             a.ask(mut fx, .Collections, "GET", "/api/collections", "")
         },
+        .Now => a.follow_words(mut fx),
         .Search => {},
         .History => a.ask(mut fx, .History(0), "GET", "/api/history", ""),
         .You => a.ask(mut fx, .Devices, "GET", "/api/devices", ""),
@@ -186,6 +187,7 @@ fn App.forget(mut a: App, mut fx: Vec<Effect>) {
     a.saved.token = ""
     fx.push(.Save { key: "token", value: "" })
     a.me = .None
+    if a.on() { a.stop(mut fx) }
     a.home = .Waiting
     a.list = .Waiting
     a.history = .Waiting
@@ -201,7 +203,7 @@ fn App.forget(mut a: App, mut fx: Vec<Effect>) {
 /// Someone just signed in: go where they were headed.
 fn App.enter(mut a: App, mut fx: Vec<Effect>) {
     let to = page_of(a.env.path)
-    if to is .Join(_) | .Shared(_) { to = .Home }
+    if to is .Join(_) | .Shared(_) | .Now { to = .Home }
     if !a.owner() && to is .Server(_) { to = .Home }
     // A link can also start a title: `/play/12`.
     let film = if a.env.path.starts_with("/play/") { std.num.parse_i64(a.env.path[6..]) ?? 0 } else { 0i64 }
@@ -211,7 +213,7 @@ fn App.enter(mut a: App, mut fx: Vec<Effect>) {
     fx.push(.Path { path: path_of(to), push: false })
     a.visit(mut fx, to)
     if to != .Home { a.visit(mut fx, .Home) }
-    if film > 0 { a.request_play(mut fx, film, -1, "") }
+    if film > 0 { a.request_play(mut fx, film, -1, "", Opening {}) }
 }
 
 // Libraries ---------------------------------------------------------------------------------------
@@ -237,7 +239,7 @@ fn App.fill_grid(mut a: App, mut fx: Vec<Effect>, id: i64, again: bool) {
     std.url.encode_component(mut genre, a.grids[i].genre)
     // Coming back to a long grid asks for all of it, so the place in it isn't lost.
     let limit = if again && a.grids[i].items.len() > 60 { if a.grids[i].items.len() > 200 { 200u64 } else { a.grids[i].items.len() } } else { 60u64 }
-    let q = "sort=${a.grids[i].sort}&genre=$genre&unwatched=${if a.grids[i].unwatched { "1" } else { "0" }}&offset=$have&limit=$limit"
+    let q = "${if a.grids[i].kind == "" { "" } else { "kind=${a.grids[i].kind}&" }}sort=${a.grids[i].sort}&genre=$genre&unwatched=${if a.grids[i].unwatched { "1" } else { "0" }}&offset=$have&limit=$limit"
     a.ask(mut fx, .Grid(id), "GET", "/api/libraries/$id/items?$q", "")
 }
 
@@ -254,23 +256,28 @@ fn App.store_title(mut a: App, move d: bleam.api.Detail) {
 
 // Playback ----------------------------------------------------------------------------------------
 
-fn App.request_play(mut a: App, mut fx: Vec<Effect>, item: i64, audio: i64, shared: str) {
-    a.opening = true
-    let instead_of = if a.on() { a.playing[0].info.session.clone() } else { "" }
-    let r = bleam.api.PlayRequest { item, caps: a.env.caps.clone(), quality: a.saved.quality, audio, file: 0, instead_of }
-    if shared == "" { a.ask(mut fx, .Play, "POST", "/api/play", std.json.encode(r)) } else { a.ask(mut fx, .PlayShared(shared.clone()), "POST", "/api/shared/$shared/play", std.json.encode(r)) }
+/// Asks the server how to play a title. `o` says what it is part of.
+fn App.request_play(mut a: App, mut fx: Vec<Effect>, item: i64, audio: i64, shared: str, move o: Opening) {
+    a.opening = .Some(o)
+    a.send_play(mut fx, if shared == "" { .Play } else { .PlayShared(shared.clone()) }, item, audio, shared, false)
 }
 
-/// Opens what is playing again from where the picture is, with the sound track `audio`.
+fn App.send_play(mut a: App, mut fx: Vec<Effect>, want: Want, item: i64, audio: i64, shared: str, ahead: bool) {
+    let instead_of = if a.on() { a.playing[0].info.session.clone() } else { "" }
+    let r = bleam.api.PlayRequest { item, caps: a.env.caps.clone(), quality: a.saved.quality, audio, file: 0, instead_of, ahead }
+    a.ask(mut fx, want, "POST", if shared == "" { "/api/play" } else { "/api/shared/$shared/play" }, std.json.encode(r))
+}
+
+/// Opens what is playing again from where it is, with the sound track `audio`.
 fn App.reopen(mut a: App, mut fx: Vec<Effect>, audio: i64) {
     let item = a.playing[0].info.item.id
     let shared = a.playing[0].shared.clone()
-    a.resume = a.playing[0].position
+    let start = a.playing[0].position
     a.playing[0].menu = .None
     a.playing[0].phase = .Loading
     a.playing[0].again = 0
     a.dirty = true
-    a.request_play(mut fx, item, audio, shared)
+    a.request_play(mut fx, item, audio, shared, Opening { queue: a.queue.clone(), turn: a.turn, straight: a.straight.clone(), start, onward: true })
 }
 
 /// After losing the server: whether to wait and ask again. A restart takes seconds, so this gives up after half a minute.
@@ -283,27 +290,51 @@ fn App.hopes(mut a: App) -> bool {
     true
 }
 
-/// The server said how: open the player.
-fn App.begin(mut a: App, mut fx: Vec<Effect>, given: bleam.api.PlayInfo, shared: str) {
-    let info = bleam.api.PlayInfo { next: a.follow(given), ..given.clone() }
-    a.opening = false
-    let start = if a.resume >= 0 { a.resume } else { info.start }
-    a.resume = -1
-    let lost = if a.on() { a.playing[0].lost } else { 0 }
-    let muted = if a.on() { a.playing[0].muted } else { false }
-    let full = if a.on() { a.playing[0].full } else { false }
-    let speed = if a.on() { a.playing[0].speed } else { 100 }
-    let captions: i64 = -1
-    for s in info.subtitles { if captions < 0 && (s.default || (a.saved.captions != "" && s.language == a.saved.captions)) { captions = s.index } }
-    let c = info.item
-    let art = if c.wide != "" { a.picture(c.wide, 1_280.0) } else { "" }
+/// The server said how: start it. A film opens the player.
+fn App.begin(mut a: App, mut fx: Vec<Effect>, info: bleam.api.PlayInfo, shared: str) {
+    let .Some(o) = a.opening else { return }
+    a.queue = o.queue.clone()
+    a.turn = o.turn
+    a.straight = o.straight.clone()
+    let start = if o.start >= 0 { o.start } else { info.start }
+    a.opening = .None
+    a.adopt(info, shared, start)
+    let p = a.playing[0]
     fx.push(.Load {
-        url: "${a.saved.server}${info.url}", mime: info.mime.clone(), start, hls: info.mode != "direct", title: if c.show_title != "" { c.show_title.clone() } else { c.title.clone() },
-        detail: if c.show_title != "" { "${place(c)} · ${c.title}" } else if c.year > 0 { "${c.year}" } else { "" }, art, volume: if muted { 0 } else { a.saved.volume }, speed,
+        url: "${a.saved.server}${info.url}", mime: info.mime.clone(), start, hls: info.mode != "direct" && !a.tuned(), music: a.tuned(),
+        volume: if p.muted { 0 } else { a.saved.volume }, speed: p.speed,
     })
-    a.playing = [Playing { info: info.clone(), position: start, buffered: start, captions, muted, speed, full, shared: shared.clone(), shown_until: a.env.now + LINGER, reported: a.env.now, lost }]
+    a.introduce(mut fx)
+    if !a.tuned() && !(a.page() is .Player) { a.pages.push(.Player) }
+}
+
+/// Makes `given` what is on, from `start`.
+fn App.adopt(mut a: App, given: bleam.api.PlayInfo, shared: str, start: i64) {
+    let info = bleam.api.PlayInfo { next: a.after(given), ..given.clone() }
+    let next = Playing { info: info.clone(), position: start, buffered: start, shared: shared.clone(), shown_until: a.env.now + LINGER, reported: a.env.now }
+    if a.on() {
+        let p = a.playing[0]
+        next.lost = p.lost
+        next.muted = p.muted
+        next.full = p.full
+        // Whoever watches at one and a half doesn't want to hear music that way.
+        if info.item.kind != "track" && !a.tuned() { next.speed = p.speed }
+    }
+    for s in info.subtitles { if next.captions < 0 && (s.default || (a.saved.captions != "" && s.language == a.saved.captions)) { next.captions = s.index } }
+    a.playing = [next]
+    a.ahead = .None
+    a.words = .Waiting
+}
+
+/// Says what has just begun, and fetches what goes with it: captions, or the words of a song.
+fn App.introduce(mut a: App, mut fx: Vec<Effect>) {
+    let c = a.playing[0].info.item.clone()
+    let music = is_music(c.kind)
+    let captions = a.playing[0].captions
+    let names = named(c)
+    fx.push(.Label { title: names.0, detail: names.1, album: if music { c.show_title.clone() } else { "" }, art: if music { a.picture(c.poster, 600.0) } else { a.picture(c.wide, 1_280.0) } })
     if captions >= 0 { a.fetch_cues(mut fx, captions) }
-    if !(a.page() is .Player) { a.pages.push(.Player) }
+    a.follow_words(mut fx)
 }
 
 fn App.fetch_cues(mut a: App, mut fx: Vec<Effect>, index: i64) {
@@ -318,34 +349,46 @@ fn App.report(mut a: App, mut fx: Vec<Effect>, state: str) {
     if a.on() { a.playing[0].reported = a.env.now }
 }
 
-/// Closes the player and returns to the page it was opened from.
-fn App.leave(mut a: App, mut fx: Vec<Effect>) {
-    let full = if a.on() { a.playing[0].full } else { false }
-    a.report(mut fx, "stopped")
-    if full { fx.push(.FullScreen(false)) }
+/// Ends whatever is on.
+fn App.stop(mut a: App, mut fx: Vec<Effect>) {
+    if a.playing[0].full { fx.push(.FullScreen(false)) }
     fx.push(.Unload)
     a.playing = []
     a.queue = []
-    a.opening = false
-    if a.page() is .Player { a.drop_page() }
-    if a.pages.len() == 0 { a.pages = [.Home] }
-    // The place in this title changed, and so did what to continue.
-    let p = a.page()
-    a.visit(mut fx, p)
-    if p != .Home && a.me is .Some(_) { a.ask(mut fx, .Home, "GET", "/api/home", "") }
+    a.straight = []
+    a.ahead = .None
+    a.opening = .None
 }
 
+/// Closes the player and returns to the page it was opened from. Music just ends.
+fn App.leave(mut a: App, mut fx: Vec<Effect>) {
+    if !a.on() { return }
+    let music = a.tuned()
+    let from = a.page()
+    a.report(mut fx, "stopped")
+    a.stop(mut fx)
+    if from is .Player | .Now { a.drop_page() }
+    if a.pages.len() == 0 { a.pages = [.Home] }
+    let p = a.page()
+    if from is .Now { fx.push(.Path { path: path_of(p), push: false }) }
+    if music && !(from is .Now) { return }
+    // The place in this title changed, and so did what to continue.
+    a.visit(mut fx, p)
+    if p != .Home && a.me is .Some(_) && !music { a.ask(mut fx, .Home, "GET", "/api/home", "") }
+}
+
+/// Goes on to the next film or episode.
 fn App.play_next(mut a: App, mut fx: Vec<Effect>) {
-    let next = if a.on() { match a.playing[0].info.next { .Some(n) => n.id, .None => 0 } } else { 0 }
-    if next == 0 {
+    if !a.on() { return }
+    let .Some(next) = a.playing[0].info.next.clone() else {
         a.leave(mut fx)
         return
     }
-    let shared = if a.on() { a.playing[0].shared.clone() } else { "" }
+    let shared = a.playing[0].shared.clone()
     // The next request ends this playback; the report is only for where the viewer got to.
     if shared == "" { a.report(mut fx, "ended") }
-    a.resume = 0
-    a.request_play(mut fx, next, -1, shared)
+    let turn = if a.turn + 1 < a.queue.len() && !stands_for(a.queue[a.turn], next) && stands_for(a.queue[a.turn + 1], next) { a.turn + 1 } else { a.turn }
+    a.request_play(mut fx, next.id, -1, shared, Opening { queue: a.queue.clone(), turn, start: 0, onward: true })
 }
 
 /// The part of a title a viewer may want to skip: its intro or recap.
@@ -395,8 +438,9 @@ fn App.open(mut a: App, mut fx: Vec<Effect>, s: Sheet) {
             a.forms.overview = d.overview.clone()
             a.forms.rating = d.rating.clone()
         },
-        .Gather(_) => {
+        .Gather(c) => {
             a.forms.kind = "playlist"
+            if a.title(c.id) is .None { a.ask(mut fx, .Title(c.id), "GET", "/api/items/${c.id}", "") }
             a.ask(mut fx, .Collections, "GET", "/api/collections", "")
         },
         .Collection(id) => {
@@ -457,7 +501,7 @@ fn App.submit(mut a: App, mut fx: Vec<Effect>) {
             let d = std.json.encode(bleam.api.LibraryDraft { name: f.library_name, kind: f.kind, paths })
             if id > 0 { a.send_form(mut fx, .LibrarySaved, "PUT", "/api/libraries/$id", d) } else { a.send_form(mut fx, .LibrarySaved, "POST", "/api/libraries", d) }
         },
-        .Gather(id) => a.send_form(mut fx, .CollectionMade, "POST", "/api/collections", std.json.encode(bleam.api.CollectionDraft { kind: f.kind, title: f.title, items: [id] })),
+        .Gather(c) => a.send_form(mut fx, .CollectionMade, "POST", "/api/collections", std.json.encode(bleam.api.CollectionDraft { kind: f.kind, title: f.title, items: [c.id] })),
         .Collection(id) => {
             let d = std.json.encode(bleam.api.CollectionDraft { kind: f.kind, title: f.title, overview: f.overview })
             if id > 0 { a.send_form(mut fx, .CollectionSaved, "PUT", "/api/collections/$id", d) } else { a.send_form(mut fx, .CollectionMade, "POST", "/api/collections", d) }

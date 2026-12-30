@@ -1,0 +1,147 @@
+/// Reads artists, albums and tracks out of a music file's tags, and out of its path where tags are missing.
+///
+/// Nothing here touches the disk or the database, so every rule can be tested with a name and a few tags.
+namespace bleam.server.songs
+
+/// What an album with several artists is filed under.
+pub const VARIOUS: str = "Various Artists"
+
+priv const NOBODY: str = "Unknown artist"
+
+/// Where a track belongs.
+@derive(Eq, Show)
+pub struct Song {
+    pub title: str
+    pub artist: str
+    pub album: str
+    /// Who the album is by, as far as this one track can tell.
+    pub album_artist: str
+    /// Whether the file itself says who the album is by. Otherwise the album's other tracks have a say in it.
+    pub sure: bool
+    /// The folder the album is in, not counting folders such as `CD 1`.
+    pub folder: str
+    pub disc: i64
+    pub track: i64
+    pub year: i64
+}
+
+/// Reads the track at `path`, which is relative to its library.
+pub fn read(path: str, tags: bleam.server.media.Tags) -> Song {
+    let folder = bleam.server.names.folder(path)
+    let disc = tags.disc
+    if disc_of(bleam.server.names.base(folder)) is .Some(n) {
+        if disc == 0 { disc = n }
+        folder = bleam.server.names.folder(folder)
+    }
+    let named = track_name(bleam.server.names.stem(path))
+    let place = album_name(bleam.server.names.base(folder))
+    let above = bleam.server.names.base(bleam.server.names.folder(folder))
+
+    let whose = first_of([tags.album_artist.clone(), if tags.compilation { VARIOUS } else { "" }])
+    let artist = first_of([tags.artist.clone(), named.artist.clone(), tags.album_artist.clone(), place.artist.clone(), above, NOBODY])
+    Song {
+        title: first_of([tags.title.clone(), named.title.clone(), bleam.server.names.base(path)]), artist: artist.clone(),
+        album: first_of([tags.album.clone(), place.title.clone(), "Unknown album"]),
+        sure: whose != "", album_artist: if whose != "" { whose } else { lead(artist) }, folder,
+        disc: if disc > 0 { disc } else if named.disc > 0 { named.disc } else { 1 }, track: if tags.track > 0 { tags.track } else { named.track },
+        year: if tags.year > 0 { tags.year } else { place.year },
+    }
+}
+
+priv fn first_of(all: Vec<str>) -> str {
+    for s in all { if s != "" { return s.clone() } }
+    ""
+}
+
+/// The artist without their guests: `Ada Vane feat. The Tides` is by Ada Vane.
+pub fn lead(artist: str) -> str {
+    let low = std.text.ascii_lower_str(artist)
+    let end = low.len()
+    for mark in [" feat. ", " feat ", " ft. ", " ft ", " featuring ", " (feat", " (ft", "; "] {
+        let at = low.find(mark) ?? end
+        if at > 0 && at < end { end = at }
+    }
+    artist[0..end].trim()
+}
+
+/// The number of a folder that holds one disc of an album: `CD1`, `Disc 2`.
+priv fn disc_of(name: str) -> Option<i64> {
+    let low = std.text.ascii_lower_str(name)
+    for word in ["disc", "disk", "cd"] {
+        if low.starts_with(word) {
+            let n = std.num.parse_i64(low[word.len()..].trim()) ?? 0
+            if n > 0 && n < 100 { return .Some(n) }
+        }
+    }
+    .None
+}
+
+priv struct TrackName { disc: i64 = 0, track: i64 = 0, artist: str = "", title: str = "" }
+
+/// Reads `03 - Low Water`, `1-03. Low Water` and `03 - Ada Vane - Low Water`.
+priv fn track_name(stem: str) -> TrackName {
+    let t = TrackName {}
+    let rest = stem.replace("_", " ").trim()
+    let first = digits(rest)
+    if first > 0 && first <= 3 && first < rest.len() {
+        let n = std.num.parse_i64(rest[0..first]) ?? 0
+        let after = rest[first..].clone()
+        let second = if after.starts_with("-") || after.starts_with(".") { digits(after[1..].clone()) } else { 0u64 }
+        if second == 2 && first <= 2 {
+            t.disc = n
+            t.track = std.num.parse_i64(after[1..3]) ?? 0
+            rest = trimmed(after[3..].clone())
+        } else if after.starts_with(" ") || after.starts_with(".") || after.starts_with("-") {
+            t.track = n
+            rest = trimmed(after)
+        }
+    }
+    let cut = rest.find(" - ") ?? 0
+    if cut > 0 {
+        t.artist = rest[0..cut].trim()
+        t.title = rest[cut + 3..].trim()
+    } else { t.title = rest }
+    t
+}
+
+priv struct AlbumName { artist: str = "", title: str = "", year: i64 = 0 }
+
+/// Reads `Harbour Lights (2019)`, `2019 - Harbour Lights` and `Ada Vane - Harbour Lights`.
+priv fn album_name(folder: str) -> AlbumName {
+    let a = AlbumName {}
+    let rest = folder.replace("_", " ").trim()
+    let open = rest.rfind("(") ?? (rest.rfind("[") ?? 0)
+    if open > 0 && open + 5 < rest.len() {
+        let y = year_in(rest[open + 1..open + 5])
+        if y > 0 { a.year = y; rest = rest[0..open].trim() }
+    }
+    if a.year == 0 && rest.len() > 5 && digits(rest) == 4 {
+        let y = year_in(rest[0..4])
+        if y > 0 { a.year = y; rest = trimmed(rest[4..].clone()) }
+    }
+    let cut = rest.find(" - ") ?? 0
+    if cut > 0 {
+        a.artist = rest[0..cut].trim()
+        a.title = rest[cut + 3..].trim()
+    } else { a.title = rest }
+    a
+}
+
+priv fn year_in(text: str) -> i64 {
+    let y = std.num.parse_i64(text) ?? 0
+    if y > 1_890 && y < 2_100 { y } else { 0 }
+}
+
+/// How many digits `s` starts with.
+priv fn digits(s: str) -> u64 {
+    let n: u64 = 0
+    for b in std.bytes.of_str(s) { if b >= 48 && b <= 57 { n += 1 } else { break } }
+    n
+}
+
+/// `s` without the spaces, dots and dashes it starts with.
+priv fn trimmed(s: str) -> str {
+    let out = s.trim()
+    while out.starts_with("-") || out.starts_with(".") { out = out[1..].trim() }
+    out
+}

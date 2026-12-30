@@ -6,7 +6,7 @@ priv struct LibraryRow { id: i64, name: str, kind: str, paths: str, scanned_at: 
 
 priv fn libraries(lens: bleam.server.catalog.Lens, hub: std.sync.Mutex<bleam.server.hub.State>) -> bleam.server.wire.Answer needs { sql.Db } fails { sql.Error } {
     let rows = sql"SELECT l.id, l.name, l.kind, l.paths, l.scanned_at,
-        (SELECT count(*) FROM items i WHERE i.library = l.id AND i.kind IN ('movie', 'show', 'video') AND ${bleam.server.catalog.visible(lens)}) AS n FROM libraries l ORDER BY l.id".query_as<LibraryRow>()?
+        (SELECT count(*) FROM items i WHERE i.library = l.id AND i.kind IN ('movie', 'show', 'video', 'album') AND ${bleam.server.catalog.visible(lens)}) AS n FROM libraries l ORDER BY l.id".query_as<LibraryRow>()?
     let busy = hub.with({ mut s =>
         let ids = s.queue.clone()
         for r in s.scans { ids.push(r.library) }
@@ -30,7 +30,7 @@ priv fn grid(ask: bleam.server.wire.Ask, lens: bleam.server.catalog.Lens, id: i6
     if kind == "" { fail bleam.server.auth.no(404, "That library is gone.") }
     let limit = ask.number("limit", 60)
     bleam.server.wire.json(bleam.server.catalog.library(lens, id, kind, bleam.server.catalog.Filter {
-        sort: ask.param("sort"), genre: ask.param("genre"), unwatched: ask.param("unwatched") == "1",
+        kind: ask.param("kind"), sort: ask.param("sort"), genre: ask.param("genre"), unwatched: ask.param("unwatched") == "1",
         offset: ask.number("offset", 0), limit: if limit < 1 || limit > 200 { 60 } else { limit },
     })?)
 }
@@ -41,7 +41,7 @@ priv fn save_library(ask: bleam.server.wire.Ask, id: i64, me: bleam.server.auth.
     let d = body<bleam.api.LibraryDraft>(ask)?
     let name = d.name.trim()
     if name == "" { fail bleam.server.auth.no(400, "Give the library a name.") }
-    if !(d.kind == "movies" || d.kind == "shows" || d.kind == "videos") { fail bleam.server.auth.no(400, "A library holds films, shows or videos.") }
+    if !(d.kind == "movies" || d.kind == "shows" || d.kind == "videos" || d.kind == "music") { fail bleam.server.auth.no(400, "A library holds films, shows, music or videos.") }
     let paths: Vec<str> = []
     for p in d.paths {
         let clean = p.trim()
@@ -92,6 +92,7 @@ priv fn act(ask: bleam.server.wire.Ask, me: bleam.server.auth.Caller, lens: blea
 {
     let r = bleam.server.catalog.item(lens, id)?
     let now = bleam.server.schema.now()
+    if (verb == "watched" || verb == "list") && bleam.server.catalog.is_music(r.kind) { fail bleam.server.auth.no(400, "That's for things to watch.") }
     match verb {
         "watched" => {
             let on = body<bleam.api.Flag>(ask)?.on
@@ -115,6 +116,10 @@ priv fn act(ask: bleam.server.wire.Ask, me: bleam.server.auth.Caller, lens: blea
         "refresh" => {
             owner(me)?
             let _ = sql"UPDATE items SET detailed = 0, locked = 0 WHERE id = $id OR parent = $id OR show = $id".exec()?
+            // What music is comes from its files, so those are read again.
+            if bleam.server.catalog.is_music(r.kind) {
+                let _ = sql"UPDATE files SET modified = 0 WHERE item IN (SELECT id FROM items WHERE kind = 'track' AND (id = $id OR parent = $id OR parent IN (SELECT id FROM items WHERE parent = $id AND kind = 'album')))".exec()?
+            }
             let lib = r.library
             hub.with({ mut s => s.request_scan(lib) })
             bleam.server.wire.done()
@@ -132,6 +137,14 @@ priv fn act(ask: bleam.server.wire.Ask, me: bleam.server.auth.Caller, lens: blea
         },
         _ => fail missing(),
     }
+}
+
+/// The words of a track.
+priv fn words(lens: bleam.server.catalog.Lens, id: i64) -> bleam.api.Lyrics needs { sql.Db, std.sys.Fs, std.sys.Process } fails { bleam.server.auth.Refused, sql.Error } {
+    let r = bleam.server.catalog.item(lens, id)?
+    let files = bleam.server.catalog.files(r.id)?
+    if r.kind != "track" || files.len() == 0 { return bleam.api.Lyrics { timed: false, lines: [] } }
+    bleam.server.lyrics.read(files[0].path)
 }
 
 priv fn correct(ask: bleam.server.wire.Ask, lens: bleam.server.catalog.Lens, id: i64) -> bleam.server.wire.Answer needs { sql.Db } fails { bleam.server.auth.Refused, sql.Error } {

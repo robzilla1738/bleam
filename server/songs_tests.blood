@@ -1,0 +1,32 @@
+namespace bleam.server.songs
+
+priv fn plain(path: str) -> Song { read(path, bleam.server.media.Tags {}) }
+
+test "tags decide" {
+    let s = read("x/y/09 whatever.flac", bleam.server.media.Tags { title: "Low Water", artist: "Ada Vane feat. The Tides", album: "Harbour Lights", track: 3, disc: 2, year: 2_019 })
+    assert s == Song { title: "Low Water", artist: "Ada Vane feat. The Tides", album: "Harbour Lights", album_artist: "Ada Vane", sure: false, folder: "x/y", disc: 2, track: 3, year: 2_019 }
+    let c = read("x/1.mp3", bleam.server.media.Tags { title: "A", artist: "Someone", album: "Hits", compilation: true })
+    assert c.album_artist == VARIOUS && c.sure
+}
+
+test "paths fill in what tags leave out" {
+    let a = plain("Ada Vane/Harbour Lights (2019)/03 - Low Water.mp3")
+    assert a.artist == "Ada Vane" && a.album == "Harbour Lights" && a.title == "Low Water" && a.track == 3 && a.year == 2_019
+    let b = plain("The Tides - Salt/1-07. Undertow.flac")
+    assert b.artist == "The Tides" && b.album == "Salt" && b.title == "Undertow" && b.disc == 1 && b.track == 7
+    let c = plain("Ada Vane/2021 - Slow Rooms/CD 2/04 Ember.m4a")
+    assert c.artist == "Ada Vane" && c.album == "Slow Rooms" && c.disc == 2 && c.track == 4 && c.year == 2_021 && c.folder == "Ada Vane/2021 - Slow Rooms"
+    let d = plain("Mixes/The Tides - Undertow.mp3")
+    assert d.artist == "The Tides" && d.album == "Mixes" && d.title == "Undertow"
+}
+
+test "numbers in titles stay" {
+    assert plain("A/B/1999.mp3").title == "1999"
+    assert plain("A/B/07 99 Luftballons.mp3") == Song { title: "99 Luftballons", artist: "A", album: "B", album_artist: "A", sure: false, folder: "A/B", disc: 1, track: 7, year: 0 }
+    assert plain("A/1984/02 Big.mp3").album == "1984"
+}
+
+test "guests don't make a new artist" {
+    assert lead("Ada Vane ft. Bo") == "Ada Vane" && lead("Ada Vane (feat. Bo)") == "Ada Vane"
+    assert lead("Simon & Garfunkel") == "Simon & Garfunkel" && lead("Earth, Wind & Fire") == "Earth, Wind & Fire"
+}
