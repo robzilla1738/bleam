@@ -1,0 +1,133 @@
+/// The running server: connections, converters, scans and housekeeping, each on tasks of its own.
+namespace bleam.server.serve
+
+pub struct Options {
+    pub data: str
+    pub web: str
+    pub host: str = "0.0.0.0"
+    pub port: u16 = 8_420
+}
+
+/// Connections served at once. A browser holds up to six, a TV two or three.
+priv const CONNECTIONS: u64 = 160
+
+/// Titles converted at once.
+priv const CONVERTERS: u64 = 6
+
+priv const SECOND: i64 = 1_000
+
+/// How often libraries are checked for new files.
+priv const RESCAN: i64 = 15 * 60 * SECOND
+
+/// Runs until standard input closes, which is how the parent process says to stop.
+pub fn run(o: Options) needs {
+    sql.Db, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks
+} fails { bleam.server.auth.Refused, sql.Error, std.sys.IoError } {
+    let key = bleam.server.schema.setting("key")?
+    if key == "" {
+        key = bleam.server.auth.token()?
+        bleam.server.schema.set_setting("key", key)?
+    }
+    for dir in ["art", "cache/art", "cache/subtitles", "cache/play"] { std.sys.Fs.make_dir_all("${o.data}/$dir")? }
+    // Pieces of playbacks from before a restart are of no use to anyone.
+    for e in std.sys.Fs.list("${o.data}/cache/play")? { std.sys.Fs.remove_tree("${o.data}/cache/play/${e.name}") ?? () }
+
+    let ip = std.sys.Ipv4Addr.parse(o.host) catch { _ => fail bleam.server.auth.no(400, "--host needs an IPv4 address, such as 0.0.0.0 or 127.0.0.1.") }
+    let door = std.sys.Net.listen(.V4 { ip, port: o.port }, std.sys.ListenOptions {})?
+    defer std.sys.Net.close_quiet(move door)
+    let site = bleam.server.routes.Site { data: o.data.clone(), web: o.web.clone(), key, tools: bleam.server.convert.detect(), home: std.sys.Env.var("HOME") ?? "/" }
+    greet(o, site)
+    let hub = std.sync.Mutex.new(bleam.server.hub.State.new())
+    defer { let _ = std.sync.Mutex.into_inner(move hub) }
+    let orders = std.sync.Channel.new<bleam.server.hub.Order>(64)
+    defer std.sync.Channel.release(move orders)
+    let line = std.sync.Channel.new<std.os.Fd>(256)
+    defer std.sync.Channel.close_drain(move line) { move fd => std.sys.Net.close_quiet(move fd) }
+
+    scope {
+        let tasks = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+        defer tasks.drain_with() { move t => t.join_ok() }
+        tasks.push_linear(fork { watch_parent(hub) })
+        tasks.push_linear(fork { housekeeping(o.data, hub) })
+        tasks.push_linear(fork { scanner(o.data, hub) })
+        for _ in 0..CONVERTERS { tasks.push_linear(fork { bleam.server.stream.converter(hub, orders, site.tools) }) }
+        for _ in 0..CONNECTIONS { tasks.push_linear(fork { greeter(line, site, hub, orders) }) }
+        while !hub.with({ mut s => s.stopping }) {
+            let fd = std.sys.Net.accept(door) catch {
+                // Out of file descriptors, most likely: let some close.
+                _ => {
+                    std.time.sleep(std.time.millis(50))
+                    continue
+                },
+            }
+            match move line.send(move fd) { .Ok(_) => {}, .Err(.Closed { item }) | .Err(.Full { item }) => std.sys.Net.close_quiet(move item) }
+        }
+    }
+}
+
+priv fn greeter(line: std.sync.Channel<std.os.Fd>, site: bleam.server.routes.Site, hub: std.sync.Mutex<bleam.server.hub.State>, orders: std.sync.Channel<bleam.server.hub.Order>)
+    needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio }
+{
+    while (try line.recv()) is .Ok(fd) {
+        bleam.server.wire.talk(fd, { ask => bleam.server.routes.respond(ask, site, hub, orders) })
+        std.sys.Net.close_quiet(move fd)
+    }
+}
+
+/// Ends this process when the parent goes away, after telling converters to stop.
+priv fn watch_parent(hub: std.sync.Mutex<bleam.server.hub.State>) needs { std.sys.Clock, std.sys.Process, std.sys.Stdio } {
+    let _ = std.sys.Stdio.read_all_bytes(4_096) ?? std.bytes.Bytes.new()
+    hub.with({ mut s =>
+        s.stopping = true
+        s.plays = []
+    })
+    std.time.sleep(std.time.millis(600))
+    std.sys.Process.exit(0)
+}
+
+priv fn housekeeping(data: str, hub: std.sync.Mutex<bleam.server.hub.State>) needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let last: i64 = 0
+    while !hub.with({ mut s => s.stopping }) {
+        let now = bleam.server.schema.now()
+        for e in hub.with({ mut s => s.reap(now) }) { std.sys.Fs.remove_tree("$data/cache/play/${e.id}") ?? () }
+        if now - last > RESCAN {
+            last = now
+            for r in sql"SELECT id FROM libraries ORDER BY id".query_as<bleam.server.auth.Id>() ?? [] { hub.with({ mut s => s.request_scan(r.id) }) }
+            sweep(now) catch { e => std.sys.Stdio.eprintln("housekeeping: $e") }
+        }
+        std.time.sleep(std.time.seconds(5))
+    }
+}
+
+/// Forgets sessions unused for half a year, and invitations and links long expired.
+priv fn sweep(now: i64) needs { sql.Db } fails { sql.Error } {
+    let day: i64 = 86_400 * SECOND
+    let _ = sql"DELETE FROM sessions WHERE seen_at < ${now - 180 * day}".exec()?
+    let _ = sql"DELETE FROM invites WHERE expires_at < ${now - 30 * day}".exec()?
+    let _ = sql"DELETE FROM shares WHERE expires_at < ${now - 30 * day}".exec()?
+}
+
+priv fn scanner(data: str, hub: std.sync.Mutex<bleam.server.hub.State>) needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+    while !hub.with({ mut s => s.stopping }) {
+        let next = hub.with({ mut s =>
+            if s.queue.len() == 0 { Option<i64>.None } else {
+                let id = s.queue[0]
+                s.queue.retain({ q => q != id })
+                s.scans.push(bleam.api.Scan { library: id, name: "", done: 0, total: 0, current: "" })
+                Option<i64>.Some(id)
+            }
+        })
+        if next is .Some(id) {
+            bleam.server.scan.library(id, bleam.server.scan.Setup { data: data.clone() }, hub) catch { e => std.sys.Stdio.eprintln("scan: $e") }
+            hub.with({ mut s => s.scans.retain({ r => r.library != id }) })
+        } else { std.time.sleep(std.time.millis(400)) }
+    }
+}
+
+priv fn greet(o: Options, site: bleam.server.routes.Site) needs { std.sys.Fs, std.sys.Stdio } {
+    let say = "Bleam ${bleam.api.VERSION}\n  Data   ${o.data}\n"
+    if !(std.sys.Fs.exists("${o.web}/index.html") ?? false) { say.push("  Web    not found in ${o.web}; pass its folder with --web\n") }
+    say.push(if site.tools.ffmpeg { "  ffmpeg found, encoding with ${site.tools.h264}\n" } else { "  ffmpeg not found: titles can't be added or converted until it is installed\n" })
+    say.push("  Open   http://localhost:${o.port}")
+    std.sys.Stdio.eprintln(say)
+}

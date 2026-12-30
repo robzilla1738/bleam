@@ -12,9 +12,8 @@ test "a name closes after too many wrong passwords, and opens again" {
 }
 
 test "a library is queued once" {
-    let h = Hub.new()
-    defer Hub.close(move h)
-    h.with({ mut s => s.request_scan(3) })
-    h.with({ mut s => s.request_scan(3) })
-    assert h.with({ mut s => s.queue.len() }) == 1
+    let s = State.new()
+    s.request_scan(3)
+    s.request_scan(3)
+    assert s.queue == [3]
 }

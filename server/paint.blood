@@ -1,0 +1,231 @@
+/// Paints landscapes for the demo library: a sky, a light, and layers of land, water or city.
+namespace bleam.server.paint
+
+@derive(Copy)
+pub struct Rgb { pub r: f64, pub g: f64, pub b: f64 }
+
+@derive(Eq, Show, Copy)
+pub enum Ground { Ridges, Dunes, Sea, City, Forest }
+
+pub struct Scene {
+    pub seed: u32
+    /// The sky from top to horizon, the light, and the nearest land.
+    pub top: u32
+    pub low: u32
+    pub light: u32
+    pub near: u32
+    pub ground: Ground
+    /// Where the light is, across and down, and how large, as parts of the height.
+    pub x: f64
+    pub y: f64
+    pub size: f64
+    pub horizon: f64
+    pub stars: f64 = 0.0
+    pub curtains: f64 = 0.0
+}
+
+priv fn channel(hex: u32, shift: u32) -> f64 { (((hex >> shift) & 255).to_f64() / 255.0).pow(2.2) }
+
+priv fn colour(hex: u32) -> Rgb {
+    // Blending happens in linear light, or gradients turn muddy in the middle.
+    Rgb { r: channel(hex, 16), g: channel(hex, 8), b: channel(hex, 0) }
+}
+
+@inline priv fn mix(a: Rgb, b: Rgb, t: f64) -> Rgb {
+    let k = t.clamp(0.0, 1.0)
+    Rgb { r: a.r + (b.r - a.r) * k, g: a.g + (b.g - a.g) * k, b: a.b + (b.b - a.b) * k }
+}
+
+@inline priv fn add(a: Rgb, b: Rgb, k: f64) -> Rgb { Rgb { r: a.r + b.r * k, g: a.g + b.g * k, b: a.b + b.b * k } }
+
+@overflow(wrap) priv fn hash(x: i64, y: i64, seed: u32) -> f64 {
+    let h = (x.to_u32() * 374_761_393) + (y.to_u32() * 668_265_263) + (seed * 2_246_822_519)
+    h = (h ^ (h >> 13)) * 1_274_126_177
+    h = (h ^ (h >> 16)) * 2_654_435_761
+    (h ^ (h >> 15)).to_f64() / 4_294_967_295.0
+}
+
+priv fn noise(x: f64, y: f64, seed: u32) -> f64 {
+    let fx = x.floor()
+    let fy = y.floor()
+    let ix = fx.to_i64()
+    let iy = fy.to_i64()
+    let u = x - fx
+    let v = y - fy
+    let su = u * u * (3.0 - 2.0 * u)
+    let sv = v * v * (3.0 - 2.0 * v)
+    let a = hash(ix, iy, seed)
+    let b = hash(ix + 1, iy, seed)
+    let c = hash(ix, iy + 1, seed)
+    let d = hash(ix + 1, iy + 1, seed)
+    a + (b - a) * su + (c - a) * sv + (a - b - c + d) * su * sv
+}
+
+priv fn fbm(x: f64, y: f64, seed: u32, octaves: u32) -> f64 {
+    let sum = 0.0
+    let scale = 1.0
+    let amount = 0.5
+    for i in 0..octaves {
+        sum += noise(x * scale, y * scale, seed + i) * amount
+        scale *= 2.03
+        amount *= 0.5
+    }
+    sum
+}
+
+/// Paints `s` as packed RGB, `w` by `h`.
+pub fn render(s: Scene, w: u64, h: u64) -> Vec<u8> {
+    let aspect = w.to_f64() / h.to_f64()
+    let top = colour(s.top)
+    let low = colour(s.low)
+    let light = colour(s.light)
+    let near = colour(s.near)
+    let layers: u64 = match s.ground { .Sea => 1, .Dunes => 5, .Forest => 5, _ => 6 }
+    // Each layer's outline only depends on x, so it is worked out once per column.
+    let outline = Vec.with_capacity<f64>(w * layers)
+    for l in 0..layers { for i in 0..w { outline.push(height(s, l, layers, (i.to_f64() / w.to_f64() - 0.5) * aspect)) } }
+    let out = Vec.with_capacity<u8>(w * h * 3)
+    for j in 0..h {
+        let v = j.to_f64() / h.to_f64()
+        for i in 0..w {
+            let u = (i.to_f64() / w.to_f64() - 0.5) * aspect
+            let c = sky(s, u, v, top, low, light)
+            if s.ground is .Sea {
+                if v > s.horizon { c = sea(s, u, v, top, low, light, near) }
+            } else {
+                for l in 0..layers {
+                    let edge = outline[l * w + i]
+                    if v > edge { c = land(s, l, layers, u, v, v - edge, low, light, near) }
+                }
+            }
+            // Corners fall off as they do through a lens, and grain hides banding.
+            let dx = u / aspect * 2.0
+            let dy = v * 2.0 - 1.0
+            let fall = 1.0 - 0.32 * (dx * dx + dy * dy) * 0.5
+            let grain = (hash(i.to_i64(), j.to_i64(), s.seed ^ 77) - 0.5) * 0.014
+            put(mut out, c.r * fall, grain)
+            put(mut out, c.g * fall, grain)
+            put(mut out, c.b * fall, grain)
+        }
+    }
+    out
+}
+
+@inline priv fn put(mut out: Vec<u8>, x: f64, grain: f64) {
+    // A soft shoulder keeps the light from clipping.
+    let y = if x > 0.0 { (x / (1.0 + x * 0.18) * 1.12).pow(1.0 / 2.2) + grain } else { grain }
+    out.push((y.clamp(0.0, 1.0) * 255.0).to_u8())
+}
+
+priv fn sky(s: Scene, u: f64, v: f64, top: Rgb, low: Rgb, light: Rgb) -> Rgb {
+    let t = (v / s.horizon).clamp(0.0, 1.0)
+    let c = mix(top, low, t.pow(1.6))
+    let d = (u - s.x).hypot(v - s.y)
+    // Haze around the light, wide and then tight.
+    c = add(c, light, 0.34 * (-(d * d) / 0.18).exp())
+    c = add(c, light, 0.30 * (-(d * d) / (s.size * s.size * 5.0 + 0.0004)).exp())
+    let cloud = fbm(u * 1.6 + 7.0, v * 7.0, s.seed + 40, 5)
+    c = mix(c, add(low, light, 0.35), (cloud - 0.52).max(0.0) * 1.5 * t)
+    if s.stars > 0.0 {
+        let gx = (u * 90.0).floor()
+        let gy = (v * 90.0).floor()
+        let r = hash(gx.to_i64(), gy.to_i64(), s.seed + 5)
+        if r > 0.90 {
+            let px = gx / 90.0 + 0.0055 + 0.003 * hash(gx.to_i64(), gy.to_i64(), s.seed + 6)
+            let py = gy / 90.0 + 0.0055 + 0.003 * hash(gx.to_i64(), gy.to_i64(), s.seed + 7)
+            let q = (u - px).hypot(v - py)
+            c = add(c, Rgb { r: 0.9, g: 0.95, b: 1.0 }, s.stars * (1.0 - t * 0.9) * (r - 0.89) * 9.0 * (-(q * q) / 0.0000016).exp())
+        }
+    }
+    if s.curtains > 0.0 {
+        let sway = fbm(u * 1.3, 3.0, s.seed + 9, 4) * 0.9 - 0.2
+        let depth = v - sway * s.horizon * 0.7
+        let rays = 0.45 + 0.55 * fbm(u * 16.0 + sway * 5.0, v * 0.6, s.seed + 11, 3) * 2.0
+        if depth > 0.0 { c = add(c, light, s.curtains * rays * (-(depth * 5.2)).exp() * (depth * 34.0).min(1.0) * (1.0 - t * 0.55)) }
+    }
+    if s.size > 0.0 {
+        let soft = 0.0022
+        let disc = ((s.size - d) / soft + 0.5).clamp(0.0, 1.0)
+        let face = 1.0 - 0.13 * fbm(u * 22.0, v * 22.0, s.seed + 3, 3)
+        c = mix(c, Rgb { r: (light.r * 1.5 + 0.35) * face, g: (light.g * 1.5 + 0.35) * face, b: (light.b * 1.5 + 0.35) * face }, disc)
+    }
+    c
+}
+
+/// How far down layer `l` begins at `u`. Later layers are nearer.
+priv fn height(s: Scene, l: u64, layers: u64, u: f64) -> f64 {
+    let k = l.to_f64() / (if layers > 1 { layers - 1 } else { 1u64 }).to_f64()
+    let seed = s.seed + 100 + l.to_u32() * 13
+    match s.ground {
+        .Ridges => {
+            let ridge = 1.0 - (fbm(u * (1.5 + k * 1.2) + 20.0, 1.0, seed, 7) * 2.0 - 1.0).abs()
+            s.horizon + 0.10 + k * 0.36 - ridge * (0.34 - k * 0.12)
+        },
+        .Dunes => {
+            let x = u * (1.1 + k * 0.5) + l.to_f64() * 1.7 + s.seed.to_f64()
+            let crest = (x * 2.1).sin() * 0.5 + (x * 0.9 + 1.3).sin() * 0.5
+            s.horizon + 0.02 + k * 0.40 - crest.abs() * (0.05 + 0.10 * k) - fbm(u * 2.0, 2.0, seed, 3) * 0.05
+        },
+        .City => {
+            let width = 0.045 + 0.03 * k
+            let block = (u / width + l.to_f64() * 0.37).floor()
+            let tall = hash(block.to_i64(), l.to_i64(), seed)
+            let step = hash((u / width * 3.0).floor().to_i64(), 5, seed)
+            s.horizon + 0.20 + k * 0.30 - tall * tall * (0.42 - 0.14 * k) - (if step > 0.7 { 0.012 } else { 0.0 })
+        },
+        .Forest => {
+            let width = 0.018 + 0.040 * k
+            let at = u / width + l.to_f64() * 0.37
+            let tree = at.floor()
+            let tall = 0.5 + 0.5 * hash(tree.to_i64(), 3, seed)
+            let across = ((at - tree) * 2.0 - 1.0).abs()
+            let jag = 0.10 * hash((across * 9.0).floor().to_i64(), tree.to_i64(), seed)
+            let hill = fbm(u * 1.4 + 5.0, 1.0, seed + 1, 4) * 0.22
+            s.horizon + 0.10 + k * 0.42 - hill - tall * (0.07 + 0.17 * k) * (1.0 - across - jag).max(0.0)
+        },
+        .Sea => s.horizon,
+    }
+}
+
+priv fn land(s: Scene, l: u64, layers: u64, u: f64, v: f64, deep: f64, low: Rgb, light: Rgb, near: Rgb) -> Rgb {
+    let k = l.to_f64() / (if layers > 1 { layers - 1 } else { 1u64 }).to_f64()
+    // Distance turns land the colour of the air.
+    let air = add(low, light, 0.10)
+    let c = mix(air, near, 0.30 + 0.70 * k.pow(0.7))
+    let seed = s.seed + 300 + l.to_u32()
+    if s.ground is .Dunes {
+        let shade = (fbm(u * 3.0 + v * 2.0, v * 9.0, seed, 4) - 0.42) * 0.9
+        let ripple = (((v * 190.0) + fbm(u * 6.0, v * 6.0, seed, 2) * 26.0).sin() * 0.5 + 0.5) * 0.06 * k
+        c = add(c, light, (shade + ripple).max(0.0) * (0.55 - 0.3 * k))
+        return add(c, light, 0.16 * (-(deep * 26.0)).exp())
+    }
+    if s.ground is .City {
+        let gx = (u * 260.0).floor()
+        let gy = (v * 170.0).floor()
+        let lit = hash(gx.to_i64(), gy.to_i64(), seed)
+        let inside = (u * 260.0 - gx) > 0.35 && (v * 170.0 - gy) > 0.45
+        if inside && deep > 0.012 && lit > 0.78 && l > 0 { c = add(c, light, (lit - 0.76) * (1.2 + 2.6 * k)) }
+        return add(c, low, 0.25 * (deep * 1.4).min(0.5) * (1.0 - k))
+    }
+    // Mist gathers where one layer meets the next.
+    c = mix(c, air, (deep * 2.6).min(0.62) * (1.0 - k))
+    // Edges facing the light catch it.
+    let facing = (-((u - s.x) * (u - s.x)) / 0.35).exp()
+    c = add(c, light, 0.30 * facing * (-(deep * 90.0)).exp() * (1.0 - k * 0.6))
+    let rock = fbm(u * 9.0, v * 14.0, seed, 4) - 0.45
+    add(c, light, rock.max(0.0) * 0.10 * (1.0 - k))
+}
+
+priv fn sea(s: Scene, u: f64, v: f64, top: Rgb, low: Rgb, light: Rgb, near: Rgb) -> Rgb {
+    let d = (v - s.horizon) / (1.0 - s.horizon)
+    let c = mix(add(low, light, 0.05), near, d.pow(0.45))
+    // Ripples are long and thin far away, and open up nearer.
+    let far = 1.0 / (d * 0.9 + 0.035)
+    let wave = fbm(u * far * 1.3, far * 5.0, s.seed + 60, 4)
+    c = mix(c, top, (wave - 0.5) * 0.9 * d)
+    c = mix(c, near, (0.45 - wave).max(0.0) * 1.6)
+    let spread = 0.05 + s.size * 0.9 + d * 0.30
+    let path = (-((u - s.x) * (u - s.x)) / (spread * spread)).exp()
+    let glint = (fbm(u * far * 3.0, far * 11.0, s.seed + 61, 3) - 0.40).max(0.0) * 3.4
+    add(c, light, path * glint * (0.95 - d * 0.55))
+}

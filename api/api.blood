@@ -220,6 +220,8 @@ pub struct PlayRequest {
     pub quality: i64
     /// Stream index; -1 picks the default.
     pub audio: i64
+    /// Which version to play when a title has several; 0 picks the best.
+    pub file: i64 = 0
 }
 
 @derive(std.Json, Eq, Show)
@@ -290,6 +292,15 @@ pub struct Join {
     pub device: str = ""
 }
 
+/// What someone who opens an invitation sees.
+@derive(std.Json, Eq, Show)
+pub struct Welcome {
+    pub server: str
+    pub from: str
+    pub note: str
+    pub libraries: Vec<str>
+}
+
 /// A link that plays one title without an account.
 @derive(std.Json, Eq, Show)
 pub struct Share {
@@ -314,8 +325,7 @@ pub struct Shared {
     pub server: str
     pub from: str
     pub detail: Detail
-    /// A short-lived token that opens only this item.
-    pub token: str
+    pub expires_at: i64
 }
 
 @derive(std.Json, Eq, Show)
@@ -330,6 +340,13 @@ pub struct Link {
     pub code: str
     pub secret: str
 }
+
+@derive(std.Json, Eq, Show)
+pub struct LinkDraft { pub device: str }
+
+/// An address that works without signing in, for a while.
+@derive(std.Json, Eq, Show)
+pub struct Address { pub url: str }
 
 @derive(std.Json, Eq, Show)
 pub struct LinkState {

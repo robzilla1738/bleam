@@ -38,7 +38,8 @@ pub fn migrations() -> Vec<sql.Migration> {
                 rating TEXT NOT NULL DEFAULT '', score REAL NOT NULL DEFAULT 0, studio TEXT NOT NULL DEFAULT '',
                 released TEXT NOT NULL DEFAULT '', duration INTEGER NOT NULL DEFAULT 0, added_at INTEGER NOT NULL,
                 poster TEXT NOT NULL DEFAULT '', wide TEXT NOT NULL DEFAULT '', tint INTEGER NOT NULL DEFAULT 0,
-                glow INTEGER NOT NULL DEFAULT 0, tmdb INTEGER NOT NULL DEFAULT 0, detailed INTEGER NOT NULL DEFAULT 0
+                glow INTEGER NOT NULL DEFAULT 0, tmdb INTEGER NOT NULL DEFAULT 0, detailed INTEGER NOT NULL DEFAULT 0,
+                locked INTEGER NOT NULL DEFAULT 0
             );
             CREATE INDEX items_by_key ON items(library, kind, match_key);
             CREATE INDEX items_by_parent ON items(parent);

@@ -28,6 +28,7 @@ pub struct Ask {
     pub known: str
     pub agent: str
     pub host: str
+    pub gzip: bool
 }
 
 /// A query parameter, or empty.
@@ -144,6 +145,7 @@ priv fn read(req: http.WireRequest, rx: std.bytes.Bytes) -> Ask {
         token: if auth.starts_with("Bearer ") { auth[7..].trim() } else { "" },
         body: rx.view_of()[req.body.off.to_u64()..req.body.off.to_u64() + req.body.len.to_u64()].to_vec(),
         range: field(rx, req, "Range"), known: field(rx, req, "If-None-Match"), agent: field(rx, req, "User-Agent"), host: field(rx, req, "Host"),
+        gzip: field(rx, req, "Accept-Encoding").contains("gzip"),
     }
 }
 

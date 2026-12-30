@@ -1,0 +1,116 @@
+namespace stage
+
+/// Letters are half as wide as they are tall.
+layer Plain: Measure {
+    fn text(text: str, t: Type, limit: f32) -> (f32, f32) {
+        let one = text.char_count().to_f32() * t.size / 2.0
+        let lines = if limit < 1.0 || one <= limit { 1.0f32 } else { (one / limit).ceil() }
+        (if one < limit { one } else { limit }, lines * t.size * t.leading)
+    }
+}
+
+@derive(Eq, Show, Copy)
+enum Msg { Go(i64), Typed(u64), More }
+
+priv const T: Type = Type { size: 10.0, leading: 1.0 }
+
+fn frame(v: Ui<Msg>, i: u64) -> (f32, f32, f32, f32) { (v.nodes[i].x, v.nodes[i].y, v.nodes[i].width, v.nodes[i].height) }
+
+test "a row shares what is left" {
+    provide { Plain } {
+        let v = build<Msg>({ mut v =>
+            v.row(Style { gap: 10.0, pad: all(5.0), h: .Px(40.0), align: .Center }) { mut v =>
+                v.text("abcd", T)
+                v.space()
+                v.text("ab", T)
+            }
+        })
+        arrange(mut v, 200.0, 100.0)
+        assert frame(v, 1) == (0.0, 0.0, 200.0, 40.0)
+        assert frame(v, 2) == (5.0, 15.0, 20.0, 10.0)
+        assert frame(v, 4) == (185.0, 15.0, 10.0, 10.0)
+    }
+}
+
+test "a column stretches its children and wraps their text" {
+    provide { Plain } {
+        let v = build<Msg>({ mut v =>
+            v.col(Style { w: .Px(100.0), h: .Auto, gap: 4.0, pin: .Some(Pin { top: .Some(0.0), right: .Some(10.0) }) }) { mut v =>
+                v.text("0123456789012345678901234", T)
+                v.row(Style { h: .Px(20.0) }) { mut v => v.text("a", T) }
+            }
+        })
+        arrange(mut v, 300.0, 300.0)
+        assert frame(v, 1) == (190.0, 0.0, 100.0, 44.0)
+        assert frame(v, 2) == (0.0, 0.0, 100.0, 20.0)
+        assert frame(v, 3) == (0.0, 24.0, 100.0, 20.0)
+    }
+}
+
+test "a ratio fixes the height, and a shelf knows how long it is" {
+    provide { Plain } {
+        let v = build<Msg>({ mut v =>
+            v.col(Style {}) { mut v =>
+                v.shelf("s", Style { gap: 10.0 }) { mut v =>
+                    for i in 0..5i64 { v.tap_col(Tap { send: Msg.Go(i), label: "x" }, Style { w: .Px(100.0) }) { mut v => v.image("a", Style { ratio: 0.5 }) } }
+                }
+            }
+        })
+        arrange(mut v, 300.0, 600.0)
+        assert v.nodes[2].width == 300.0 && v.nodes[2].content_w == 540.0 && v.nodes[2].height == 200.0
+    }
+}
+
+fn list(names: Vec<str>, extra: bool) -> Ui<Msg> {
+    build<Msg>({ mut v =>
+        v.col(Style {}) { mut v =>
+            if extra { v.image("hero", Style { h: .Px(10.0) }) }
+            for n in names {
+                v.keyed(n)
+                v.tap(Tap { send: Msg.Go(n.len().to_i64()), label: n.clone() }, Style { h: .Px(10.0) }) { mut v => v.text(n, T) }
+            }
+        }
+    })
+}
+
+test "only what changed is patched" {
+    provide { Plain } {
+        let s = Screen.new<Msg>()
+        let first = s.show(list(["a", "b", "c"], false), 100.0, 100.0)
+        assert first.len() == 8
+        assert s.show(list(["a", "b", "c"], false), 100.0, 100.0).len() == 0
+        // Removing one moves the ones after it.
+        let ids: Vec<u32> = [s.nodes[2].id, s.nodes[4].id, s.nodes[6].id]
+        let gone = s.show(list(["a", "c"], false), 100.0, 100.0)
+        assert gone.contains(Patch.Remove { id: ids[1] }) && s.nodes[4].id == ids[2]
+        assert gone.contains(Patch.Frame { id: ids[2], at: 4 })
+        // A new first child means the rest must be put behind it.
+        let new = s.show(list(["a", "c"], true), 100.0, 100.0)
+        assert new.contains(Patch.Order { id: s.nodes[1].id, at: 1 }) && s.nodes[3].id == ids[0]
+        let swapped = s.show(list(["c", "a"], true), 100.0, 100.0)
+        assert swapped.contains(Patch.Order { id: s.nodes[1].id, at: 1 }) && s.nodes[3].id == ids[2]
+        assert s.tapped(ids[2]) == .Some(Msg.Go(1))
+    }
+}
+
+fn at(row: u64, i: u64) -> u64 { 3 + row * 4 + i }
+
+test "arrow keys go to the nearest neighbour" {
+    provide { Plain } {
+        let s = Screen.new<Msg>()
+        let _ = s.show(build<Msg>({ mut v =>
+            v.col(Style { gap: 10.0 }) { mut v =>
+                for row in 0..2i64 {
+                    v.row(Style { gap: 10.0 }) { mut v =>
+                        for i in 0..3i64 { v.tap(Tap { send: Msg.Go(row * 10 + i), label: "x" }, Style { w: .Px(50.0), h: .Px(50.0) }) { mut v => } }
+                    }
+                }
+            }
+        }), 400.0, 400.0)
+        let middle = s.nodes[at(0, 1)].id
+        assert s.toward(middle, .Right) == .Some(s.nodes[at(0, 2)].id)
+        assert s.toward(middle, .Down) == .Some(s.nodes[at(1, 1)].id)
+        assert s.toward(s.nodes[at(1, 2)].id, .Up) == .Some(s.nodes[at(0, 2)].id)
+        assert s.toward(s.nodes[at(0, 2)].id, .Right) == .None
+    }
+}

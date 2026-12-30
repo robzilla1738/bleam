@@ -1,0 +1,158 @@
+/// Everything a node can look like.
+///
+/// Sizes are in points. Layout reads the first half of [[stage.Style]]; hosts paint the second.
+namespace stage
+
+/// `0xAARRGGBB`.
+@derive(Eq, Show, Copy)
+pub struct Color { pub argb: u32 }
+
+pub fn hex(rgb: u32) -> Color { Color { argb: 0xff00_0000 | (rgb & 0xff_ffff) } }
+pub const CLEAR: Color = Color { argb: 0 }
+
+/// The same colour, `a` of the way to opaque.
+pub fn Color.fade(c: Color, a: f32) -> Color {
+    let k = (c.alpha() * a.clamp(0.0, 1.0) * 255.0 + 0.5).to_u32()
+    Color { argb: (k << 24) | (c.argb & 0xff_ffff) }
+}
+
+pub fn Color.alpha(c: Color) -> f32 { (c.argb >> 24).to_f32() / 255.0 }
+pub fn Color.red(c: Color) -> u32 { (c.argb >> 16) & 255 }
+pub fn Color.green(c: Color) -> u32 { (c.argb >> 8) & 255 }
+pub fn Color.blue(c: Color) -> u32 { c.argb & 255 }
+
+/// `t` of the way from `a` to `b`.
+pub fn mix(a: Color, b: Color, t: f32) -> Color {
+    let k = t.clamp(0.0, 1.0)
+    let out: u32 = 0
+    for i in 0..4u32 {
+        let shift = 24 - i * 8
+        let x = ((a.argb >> shift) & 255).to_f32()
+        let y = ((b.argb >> shift) & 255).to_f32()
+        out |= (x + (y - x) * k + 0.5).to_u32() << shift
+    }
+    Color { argb: out }
+}
+
+@derive(Eq, Show, Copy)
+pub enum Size {
+    /// As large as the content.
+    Auto
+    Px(f32)
+    /// All of the space the parent offers.
+    Full
+    /// A part of the space the parent offers, from 0 to 1.
+    Part(f32)
+}
+
+@derive(Eq, Show, Copy)
+pub struct Edges { pub top: f32 = 0.0, pub right: f32 = 0.0, pub bottom: f32 = 0.0, pub left: f32 = 0.0 }
+
+pub fn all(n: f32) -> Edges { Edges { top: n, right: n, bottom: n, left: n } }
+pub fn sides(x: f32, y: f32) -> Edges { Edges { top: y, right: x, bottom: y, left: x } }
+pub fn edges(top: f32, right: f32, bottom: f32, left: f32) -> Edges { Edges { top, right, bottom, left } }
+
+/// Where children sit across the direction they flow in.
+@derive(Eq, Show, Copy)
+pub enum Align { Start, Center, End, Stretch }
+
+/// Where children sit along the direction they flow in.
+@derive(Eq, Show, Copy)
+pub enum Justify { Start, Center, End, Between }
+
+/// Pins a node to its parent's edges and takes it out of the flow. Pinning both opposite edges sets its size.
+@derive(Eq, Show, Copy)
+pub struct Pin {
+    pub top: Option<f32> = .None
+    pub right: Option<f32> = .None
+    pub bottom: Option<f32> = .None
+    pub left: Option<f32> = .None
+}
+
+/// Pinned to all four edges.
+pub fn cover() -> Option<Pin> { .Some(Pin { top: .Some(0.0), right: .Some(0.0), bottom: .Some(0.0), left: .Some(0.0) }) }
+
+@derive(Eq, Show, Copy)
+pub enum Fill {
+    None
+    Flat(Color)
+    /// Two colours across `angle` degrees: 0 points up, 90 points right.
+    Fade { angle: f32, from: Color, to: Color }
+    /// The same with a colour in the middle, at `at` from 0 to 1.
+    Blend { angle: f32, from: Color, mid: Color, at: f32, to: Color }
+    /// Light from a point: `x` and `y` place it as parts of the size, `reach` is a part of the width.
+    Glow { x: f32, y: f32, reach: f32, from: Color, to: Color }
+}
+
+/// What changes while a pointer is over a tappable node, or while it has focus on a TV.
+@derive(Eq, Show, Copy)
+pub enum Hover {
+    None
+    /// Grows a little and casts a shadow: posters and tiles.
+    Lift
+    /// Brightens: buttons.
+    Glow
+    /// Fills with this colour: rows and quiet buttons.
+    Fill(Color)
+}
+
+/// How a node arrives. It leaves the same way.
+@derive(Eq, Show, Copy)
+pub enum Enter { None, Fade, Rise, Slide, Grow }
+
+@derive(Eq, Show, Copy)
+pub enum Shadow { None, Soft, Deep }
+
+@derive(Eq, Show, Copy)
+pub struct Style {
+    pub w: Size = .Auto
+    pub h: Size = .Auto
+    /// 0 means no limit.
+    pub min_w: f32 = 0.0
+    pub max_w: f32 = 0.0
+    pub min_h: f32 = 0.0
+    pub max_h: f32 = 0.0
+    /// Width divided by height; fixes the height once the width is known.
+    pub ratio: f32 = 0.0
+    pub pad: Edges = Edges {}
+    pub gap: f32 = 0.0
+    pub align: Align = .Stretch
+    pub justify: Justify = .Start
+    /// This node's share of space left over in its parent's direction.
+    pub grow: f32 = 0.0
+    pub pin: Option<Pin> = .None
+
+    pub fill: Fill = .None
+    pub radius: f32 = 0.0
+    pub border: f32 = 0.0
+    pub line: Color = CLEAR
+    pub shadow: Shadow = .None
+    pub opacity: f32 = 1.0
+    /// Blurs what is behind the node.
+    pub blur: f32 = 0.0
+    pub clip: bool = false
+    pub hover: Hover = .None
+    /// Milliseconds a change of colour, place or opacity takes.
+    pub ease: u32 = 0
+    pub enter: Enter = .None
+    /// Lets touches through to what is behind.
+    pub ghost: bool = false
+}
+
+@derive(Eq, Show, Copy)
+pub struct Type {
+    pub size: f32
+    pub weight: u32 = 400
+    /// Width of the letters in percent: 100 is normal, 125 is expanded.
+    pub stretch: u32 = 100
+    /// Line height as a multiple of the size.
+    pub leading: f32 = 1.4
+    /// Extra space between letters, in thousandths of the size.
+    pub track: f32 = 0.0
+    pub color: Color = Color { argb: 0xffff_ffff }
+    pub align: Align = .Start
+    /// The most lines shown before the text is cut with an ellipsis; 0 means no limit.
+    pub lines: u32 = 0
+    /// Digits that all take the same width, for times that tick.
+    pub tabular: bool = false
+}

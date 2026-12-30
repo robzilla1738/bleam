@@ -26,7 +26,7 @@ pub struct Opening {
 }
 
 /// Opens a playback and says how to play it.
-pub fn open(o: Opening, tools: bleam.server.convert.Tools, hub: bleam.server.hub.Hub) -> bleam.api.PlayInfo
+pub fn open(o: Opening, tools: bleam.server.convert.Tools, hub: std.sync.Mutex<bleam.server.hub.State>) -> bleam.api.PlayInfo
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Random } fails { bleam.server.auth.Refused, sql.Error }
 {
     let path = o.file.path.clone()
@@ -130,7 +130,7 @@ pub fn sidecars(path: str) -> Vec<Side> needs { std.sys.Fs } {
 }
 
 /// The path of one subtitle as WebVTT, converting it on first use.
-pub fn subtitle(data: str, hub: bleam.server.hub.Hub, id: str, index: i64) -> str
+pub fn subtitle(data: str, hub: std.sync.Mutex<bleam.server.hub.State>, id: str, index: i64) -> str
     needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { bleam.server.auth.Refused }
 {
     let found = hub.with({ mut s =>
@@ -215,10 +215,10 @@ pub fn look(mut p: bleam.server.hub.Play, k: i64, data: str) -> Look {
 }
 
 /// The bytes of segment `k`, converting them first when needed.
-pub fn segment(data: str, hub: bleam.server.hub.Hub, id: str, k: i64) -> Vec<u8>
+pub fn segment(data: str, hub: std.sync.Mutex<bleam.server.hub.State>, orders: std.sync.Channel<bleam.server.hub.Order>, id: str, k: i64) -> Vec<u8>
     needs { std.sys.Clock, std.sys.Fs, std.sys.Random } fails { bleam.server.auth.Refused }
 {
-    let ready = await_segment(data, hub, id, k)?
+    let ready = await_segment(data, hub, orders, id, k)?
     let head = read(ready.0, "init.mp4")?
     let ts = bleam.server.fmp4.tracks(head)
     let out = std.bytes.Bytes.new()
@@ -227,7 +227,7 @@ pub fn segment(data: str, hub: bleam.server.hub.Hub, id: str, k: i64) -> Vec<u8>
 }
 
 /// The header every segment of this playback shares.
-pub fn header(data: str, hub: bleam.server.hub.Hub, id: str) -> Vec<u8>
+pub fn header(data: str, hub: std.sync.Mutex<bleam.server.hub.State>, orders: std.sync.Channel<bleam.server.hub.Order>, id: str) -> Vec<u8>
     needs { std.sys.Clock, std.sys.Fs, std.sys.Random } fails { bleam.server.auth.Refused }
 {
     // Any run's header will do. Without one, start where the viewer is about to.
@@ -235,7 +235,7 @@ pub fn header(data: str, hub: bleam.server.hub.Hub, id: str) -> Vec<u8>
         .Some(i) => bleam.server.hls.segment_at(s.plays[i].bounds, s.plays[i].position).to_i64(),
         .None => -1,
     } })
-    let ready = await_segment(data, hub, id, from)?
+    let ready = await_segment(data, hub, orders, id, from)?
     bleam.server.fmp4.header(read(ready.0, "init.mp4")?)
 }
 
@@ -243,7 +243,7 @@ priv fn read(folder: str, name: str) -> Vec<u8> needs { std.sys.Fs } fails { ble
     std.sys.Fs.read("$folder/$name") catch { _ => fail bleam.server.auth.no(404, "This playback has ended.") }
 }
 
-priv fn await_segment(data: str, hub: bleam.server.hub.Hub, id: str, k: i64) -> (str, Vec<str>)
+priv fn await_segment(data: str, hub: std.sync.Mutex<bleam.server.hub.State>, orders: std.sync.Channel<bleam.server.hub.Order>, id: str, k: i64) -> (str, Vec<str>)
     needs { std.sys.Clock } fails { bleam.server.auth.Refused }
 {
     let began = bleam.server.schema.now()
@@ -260,7 +260,7 @@ priv fn await_segment(data: str, hub: bleam.server.hub.Hub, id: str, k: i64) -> 
             .Gone => fail bleam.server.auth.no(404, "This playback has ended."),
             .Broken(why) => fail bleam.server.auth.no(500, "ffmpeg couldn't convert this title. $why"),
             .Start(run) => {
-                let sent = hub.orders.try_send(bleam.server.hub.Order { play: id.clone(), run })
+                let sent = orders.try_send(bleam.server.hub.Order { play: id.clone(), run })
                 if sent is .Err(_) { fail bleam.server.auth.no(503, "The server is converting too many titles at once.") }
             },
             .Wait => {},
@@ -273,13 +273,13 @@ priv fn await_segment(data: str, hub: bleam.server.hub.Hub, id: str, k: i64) -> 
 // The converter -----------------------------------------------------------------------------------
 
 /// Runs orders one after another until the channel closes. Several of these work side by side.
-pub fn converter(hub: bleam.server.hub.Hub, tools: bleam.server.convert.Tools) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
-    while (try hub.orders.recv()) is .Ok(o) { convert(o, hub, tools) }
+pub fn converter(hub: std.sync.Mutex<bleam.server.hub.State>, orders: std.sync.Channel<bleam.server.hub.Order>, tools: bleam.server.convert.Tools) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    while (try orders.recv()) is .Ok(o) { convert(o, hub, tools) }
 }
 
 priv struct Task { args: Vec<str>, folder: str, from: i64 }
 
-priv fn convert(o: bleam.server.hub.Order, hub: bleam.server.hub.Hub, tools: bleam.server.convert.Tools) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+priv fn convert(o: bleam.server.hub.Order, hub: std.sync.Mutex<bleam.server.hub.State>, tools: bleam.server.convert.Tools) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let task = hub.with({ mut s => match s.play(o.play) {
         .Some(i) => find_task(s.plays[i], o.run, tools),
         .None => Option<Task>.None,
@@ -344,7 +344,7 @@ priv fn note(mut p: bleam.server.hub.Play, run: u64, pieces: Vec<bleam.server.hl
     .Some(head - at)
 }
 
-priv fn finish(hub: bleam.server.hub.Hub, o: bleam.server.hub.Order, why: str) {
+priv fn finish(hub: std.sync.Mutex<bleam.server.hub.State>, o: bleam.server.hub.Order, why: str) {
     hub.with({ mut s =>
         if s.play(o.play) is .Some(i) {
             for r in mut s.plays[i].runs { if r.id == o.run { r.done = true; r.failed = if why == "" { "It stopped without saying why." } else { why.clone() } } }

@@ -39,6 +39,8 @@ pub fn arguments(plan: bleam.server.decide.Plan, p: bleam.server.media.Probe, pa
     // frames, so aim just past the keyframe that is wanted.
     let start = if plan.copy_video && from > 0 { from + 200 } else { from }
     if start > 0 {
+        // Converted sound would otherwise start at the exact moment and leave the picture silent before it.
+        if plan.copy_video { a.push("-noaccurate_seek") }
         a.push("-ss")
         a.push(bleam.server.hls.seconds(start))
     }

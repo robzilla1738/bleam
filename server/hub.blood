@@ -1,5 +1,8 @@
 /// What the server keeps in memory: who is watching what, scans in progress, TVs waiting to be
 /// linked, and recent sign-in failures. Losing it costs nobody any data.
+///
+/// Every part of the server holds the same `std.sync.Mutex<State>`, named `hub`. What happens inside
+/// `hub.with` stays short, because it blocks everyone else.
 namespace bleam.server.hub
 
 /// A run of the converter for one playback: files it has finished, from `from` on.
@@ -71,22 +74,6 @@ pub fn State.new() -> State {
 
 /// A converter run to start, by playback and run number.
 pub struct Order { pub play: str, pub run: u64 }
-
-/// What every part of the server shares.
-pub linear struct Hub {
-    pub state: Shared<Mutex<State>>
-    pub orders: std.sync.Channel<Order>
-}
-
-pub fn Hub.new() -> Hub { Hub { state: Shared.new_mutex(State.new()), orders: std.sync.Channel.new<Order>(64) } }
-pub fn Hub.close(move h: Hub) {
-    let Hub { state, orders } = move h
-    Shared.release_mutex(move state)
-    std.sync.Channel.release(move orders)
-}
-
-/// Runs `f` on the state, holding its lock. Keep `f` short: it blocks everyone else.
-pub fn Hub.with<R>(h: Hub, f: (mut State) -> R) -> R { h.state.with_mutex(f) }
 
 pub fn State.play(mut s: State, id: str) -> Option<u64> { s.plays.find_index({ p => p.id == id }) }
 

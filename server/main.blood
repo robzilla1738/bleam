@@ -1,2 +1,210 @@
+/// The `bleam` command.
 namespace bleam.server
-pub fn main() {}
+
+priv const HELP: str = """
+    Bleam, your own films and shows on every screen.
+
+    bleam serve [--data DIR] [--web DIR] [--host IP] [--port N]
+        Run the server. The first person to open it becomes its owner.
+    bleam demo DIR
+        Make a small library of generated films and shows to try things with.
+    bleam password NAME [--data DIR]
+        Give someone a new password.
+    bleam inspect FILE
+        Show what Bleam finds in a media file.
+    bleam version
+    """
+
+pub fn main() {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        let command = if args.len() > 0 { args[0].clone() } else { "help" }
+        let code: u8 = match command {
+            "serve" => supervise(args),
+            "worker" => work(args),
+            "password" => password(args),
+            "demo" => demo(args),
+            "inspect" => inspect(args),
+            "version" | "--version" => {
+                say("bleam ${bleam.api.VERSION}")
+                0
+            },
+            "help" | "--help" | "-h" => {
+                say(HELP)
+                0
+            },
+            _ => {
+                std.sys.Stdio.eprintln("There is no \"$command\" command.\n\n$HELP")
+                2
+            },
+        }
+        std.sys.Process.exit(code)
+    }
+}
+
+priv fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out("$line\n") ?? () }
+
+/// The value after `name`, or `or`.
+pub fn option(args: Vec<str>, name: str, or: str) -> str {
+    for i in 0..args.len() {
+        if args[i] == name && i + 1 < args.len() { return args[i + 1].clone() }
+        if args[i].starts_with("$name=") { return args[i][name.len() + 1..].clone() }
+    }
+    or.clone()
+}
+
+priv fn data_dir(args: Vec<str>) -> str needs { std.sys.Env, std.sys.Fs } {
+    let home = std.sys.Env.var("HOME") ?? "."
+    let mac = std.sys.Fs.exists("$home/Library/Application Support") ?? false
+    let usual = if mac { "$home/Library/Application Support/Bleam" } else { "$home/.local/share/bleam" }
+    let dir = option(args, "--data", std.sys.Env.var("BLEAM_DATA") ?? usual)
+    std.sys.Fs.resolve(dir) ?? dir
+}
+
+/// Runs the server in a child process and starts it again if it ever crashes.
+priv fn supervise(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Process, std.sys.Signals, std.sys.Stdio } {
+    let own = std.sys.Process.self_path() catch {
+        _ => {
+            std.sys.Stdio.eprintln("Bleam can't find its own program file.")
+            return 1
+        },
+    }
+    let signals = std.sys.Signals.open([.Int, .Term]) catch { _ => return 1 }
+    defer std.sys.SignalWatcher.close(move signals) ?? ()
+    loop {
+        let cmd = std.sys.command(own)
+        cmd.args.push("worker")
+        for a in args[1..] { cmd.args.push(a.clone()) }
+        // A group of its own lets one call end the worker and every ffmpeg it started.
+        let options = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Inherit, stderr: .Inherit, own_group: true, reset_sigpipe: true }
+        let child = std.sys.spawn_io(cmd, options) catch { _ => return 1 }
+        let ended: Option<std.sys.Exit> = .None
+        while ended is .None {
+            let got = std.sys.Signals.wait(signals, .Some(400_000_000)) ?? Option<std.sys.Signal>.None
+            if got is .Some(_) {
+                child.abort()
+                return 0
+            }
+            ended = child.try_wait() ?? .None
+        }
+        child.abort()
+        // The worker leaves with 0 or 1 when it means to; anything else is a crash.
+        if ended is .Some(e) { if e is .Code(c) { if c == 0 || c == 1 { return c } } }
+        std.sys.Stdio.eprintln("Bleam stopped unexpectedly and is starting again.")
+        std.time.sleep(std.time.millis(1_000))
+    }
+}
+
+priv fn work(args: Vec<str>) -> u8
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks }
+{
+    let data = data_dir(args)
+    let own = std.sys.Process.self_path() ?? "bleam"
+    let beside = "${bleam.server.names.folder(own)}/web"
+    let port = std.num.parse_u64(option(args, "--port", std.sys.Env.var("BLEAM_PORT") ?? "8420")) ?? 0
+    if port == 0 || port > 65_535 {
+        std.sys.Stdio.eprintln("--port needs a number from 1 to 65535.")
+        return 1
+    }
+    let o = bleam.server.serve.Options { data: data.clone(), web: option(args, "--web", beside), host: option(args, "--host", "0.0.0.0"), port: port.to_u16() }
+    std.sys.Fs.make_dir_all(data) catch {
+        _ => {
+            std.sys.Stdio.eprintln("Bleam can't write to $data.")
+            return 1
+        },
+    }
+    started(o) catch {
+        bleam.server.auth.Refused { message, .. } => std.sys.Stdio.eprintln(message),
+        std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("Bleam couldn't start on port $port ($kind). Another program may be using it; try --port."),
+        _ => std.sys.Stdio.eprintln("Bleam's database couldn't be opened. Is another Bleam running with the same data folder?"),
+    }
+    1
+}
+
+priv fn started(o: bleam.server.serve.Options) needs {
+    std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks
+} fails { bleam.server.auth.Refused, sql.Error, std.sys.IoError } {
+    provide { sql.sqlite.Open("${o.data}/bleam.db", readers: 4) } {
+        let _ = sql.migrate(bleam.server.schema.migrations())?
+        bleam.server.serve.run(o)?
+    }
+}
+
+priv fn password(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Stdio } {
+    if args.len() < 2 {
+        std.sys.Stdio.eprintln("Whose password? bleam password NAME")
+        return 2
+    }
+    let key = bleam.server.auth.name_key(args[1])
+    let data = data_dir(args)
+    if !(std.sys.Fs.exists("$data/bleam.db") ?? false) {
+        std.sys.Stdio.eprintln("There's no Bleam server in $data.")
+        return 1
+    }
+    let fresh = reset(data, key) catch {
+        bleam.server.auth.Refused { message, .. } => {
+            std.sys.Stdio.eprintln(message)
+            return 1
+        },
+        e => {
+            std.sys.Stdio.eprintln("The password couldn't be changed: $e")
+            return 1
+        },
+    }
+    say("New password for ${args[1]}: $fresh")
+    0
+}
+
+priv fn reset(data: str, key: str) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Random } fails { bleam.server.auth.Refused, sql.Error } {
+    let fresh = bleam.server.auth.code(12)?
+    let hashed = bleam.server.auth.hash_password(fresh)?
+    provide { sql.sqlite.Open("$data/bleam.db", readers: 1) } {
+        let who = sql"UPDATE users SET password = $hashed WHERE name_key = $key RETURNING id".scalar_opt<i64>()?
+        let .Some(id) = who else { fail bleam.server.auth.no(404, "Nobody by that name has an account.") }
+        let _ = sql"DELETE FROM sessions WHERE user = $id".exec()?
+    }
+    fresh
+}
+
+priv fn demo(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+    if args.len() < 2 || args[1].starts_with("--") {
+        std.sys.Stdio.eprintln("Where should the demo library go? bleam demo DIR")
+        return 2
+    }
+    let root = args[1].clone()
+    std.sys.Fs.make_dir_all(root) catch {
+        _ => {
+            std.sys.Stdio.eprintln("Bleam can't write to $root.")
+            return 1
+        },
+    }
+    root = std.sys.Fs.resolve(root) ?? root
+    let minutes = std.num.parse_i64(option(args, "--minutes", "0")) ?? 0
+    say("Making films and shows in $root. This takes a few minutes.")
+    bleam.server.demo.make(root, minutes, { t => say("  $t") }) catch {
+        _ => {
+            std.sys.Stdio.eprintln("The demo library couldn't be written.")
+            return 1
+        },
+    }
+    say("Done. Add $root/Films, $root/Shows and $root/Home videos as libraries.")
+    0
+}
+
+priv fn inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if args.len() < 2 {
+        std.sys.Stdio.eprintln("Which file? bleam inspect FILE")
+        return 2
+    }
+    let p = bleam.server.probe.read(args[1]) catch {
+        bleam.server.probe.Unreadable { why } => {
+            std.sys.Stdio.eprintln(why)
+            return 1
+        },
+    }
+    let keys = bleam.server.keyframes.read(args[1]) ?? []
+    say(std.json.encode_pretty(p))
+    let first = if keys.len() > 8 { keys[0..8].to_vec() } else { keys.clone() }
+    say("${keys.len()} keyframes, starting ${first}")
+    0
+}

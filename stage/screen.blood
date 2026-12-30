@@ -1,0 +1,209 @@
+/// What is on screen now, and what has to change to show the next view.
+namespace stage
+
+/// One change for a host to make. Nodes are named by `id`; `at` is where the node is in [[stage.Screen]]'s tree.
+@derive(Eq, Show, Copy)
+pub enum Patch {
+    /// Make a node, after its parent and earlier siblings.
+    Add { id: u32, parent: u32, at: u32 }
+    /// It moved or changed size.
+    Frame { id: u32, at: u32 }
+    /// Its colours, text style or other looks changed.
+    Paint { id: u32, at: u32 }
+    /// Its text, picture or value changed.
+    Content { id: u32, at: u32 }
+    /// Its scrollable area changed size.
+    Extent { id: u32, at: u32 }
+    /// Its children changed order: put them back in the tree's order.
+    Order { id: u32, at: u32 }
+    /// Take it away with everything inside.
+    Remove { id: u32 }
+}
+
+pub struct Offset { pub key: str, pub x: f32, pub y: f32 }
+
+pub struct Screen<M> {
+    pub nodes: Vec<Node<M>>
+    /// How far each scrolling node was scrolled, kept after it leaves.
+    pub offsets: Vec<Offset>
+    priv next_id: u32
+}
+
+pub fn Screen.new<M>() -> Screen<M> { Screen<M> { nodes: [], offsets: [], next_id: 1 } }
+
+/// Shows `view`, and answers what changed since the last one.
+pub fn Screen.show<M: std.Clone>(mut s: Screen<M>, move view: Ui<M>, w: f32, h: f32) -> Vec<Patch> needs { Measure } {
+    let v = view
+    arrange(mut v, w, h)
+    let out: Vec<Patch> = []
+    if v.nodes.len() == 0 { return out }
+    if s.nodes.len() == 0 { s.plant(mut v.nodes, 0, 0, mut out) } else { s.keep(mut v.nodes, 0, 0, mut out) }
+    s.nodes = v.nodes
+    out
+}
+
+/// Adds node `i` and everything in it.
+priv fn Screen.plant<M>(mut s: Screen<M>, mut t: Vec<Node<M>>, i: u32, parent: u32, mut out: Vec<Patch>) {
+    let id = s.next_id
+    s.next_id += 1
+    t[i.to_u64()].id = id
+    out.push(.Add { id, parent, at: i })
+    let k = t[i.to_u64()].first
+    while k != NONE {
+        s.plant(mut t, k, id, mut out)
+        k = t[k.to_u64()].next
+    }
+}
+
+/// Node `i` is node `o` of the last tree: keeps its id, and compares the rest.
+priv fn Screen.keep<M>(mut s: Screen<M>, mut t: Vec<Node<M>>, i: u32, o: u32, mut out: Vec<Patch>) {
+    let n = i.to_u64()
+    let p = o.to_u64()
+    let id = s.nodes[p].id
+    t[n].id = id
+    if t[n].x != s.nodes[p].x || t[n].y != s.nodes[p].y || t[n].width != s.nodes[p].width || t[n].height != s.nodes[p].height { out.push(.Frame { id, at: i }) }
+    if t[n].style != s.nodes[p].style || t[n].text_type != s.nodes[p].text_type || t[n].on != s.nodes[p].on || (t[n].tap is .Some(_)) != (s.nodes[p].tap is .Some(_)) { out.push(.Paint { id, at: i }) }
+    if t[n].text != s.nodes[p].text || t[n].hint != s.nodes[p].hint { out.push(.Content { id, at: i }) }
+    let scrolls = t[n].flow is .ScrollX | .ScrollY
+    if scrolls && (t[n].content_w != s.nodes[p].content_w || t[n].content_h != s.nodes[p].content_h) { out.push(.Extent { id, at: i }) }
+
+    // Children with keys match by key. The rest match in order, kind by kind.
+    let old: Vec<u32> = []
+    let k = s.nodes[p].first
+    while k != NONE {
+        old.push(k)
+        k = s.nodes[k.to_u64()].next
+    }
+    let taken: Vec<bool> = []
+    for _ in 0..old.len() { taken.push(false) }
+    let from: u64 = 0
+    let furthest: i64 = -1
+    let moved = false
+    let grown = false
+    k = t[n].first
+    while k != NONE {
+        let c = k.to_u64()
+        let found: i64 = -1
+        if t[c].key != "" {
+            for j in 0..old.len() { if found < 0 && !taken[j] && same(t[c], s.nodes[old[j].to_u64()]) { found = j.to_i64() } }
+        } else {
+            for j in from..old.len() { if found < 0 && !taken[j] && same(t[c], s.nodes[old[j].to_u64()]) { found = j.to_i64() } }
+            if found >= 0 { from = found.to_u64() + 1 }
+        }
+        if found >= 0 {
+            taken[found.to_u64()] = true
+            // A node that was after one it now precedes has to move; so does one that follows a newcomer.
+            if found < furthest || grown { moved = true }
+            if found > furthest { furthest = found }
+            s.keep(mut t, k, old[found.to_u64()], mut out)
+        } else {
+            s.plant(mut t, k, id, mut out)
+            grown = true
+        }
+        k = t[c].next
+    }
+    for j in 0..old.len() { if !taken[j] { out.push(.Remove { id: s.nodes[old[j].to_u64()].id }) } }
+    if moved { out.push(.Order { id, at: i }) }
+}
+
+priv fn same<M>(a: Node<M>, b: Node<M>) -> bool {
+    // A picture with another address is another picture, so one can fade into the next.
+    a.kind == b.kind && a.key == b.key && a.flow == b.flow && (a.kind != .Image || a.text == b.text)
+}
+
+pub fn Screen.find<M>(s: Screen<M>, id: u32) -> Option<u64> { s.nodes.find_index({ n => n.id == id }) }
+
+/// What pressing node `id` sends.
+pub fn Screen.tapped<M: std.Clone>(s: Screen<M>, id: u32) -> Option<M> {
+    match s.find(id) { .Some(i) => s.nodes[i].tap.clone(), .None => Option<M>.None }
+}
+
+/// What typing `text` into node `id` sends.
+pub fn Screen.typed<M>(s: Screen<M>, id: u32, text: str) -> Option<M> {
+    let .Some(i) = s.find(id) else { return .None }
+    let .Some(f) = s.nodes[i].change else { return .None }
+    .Some(f(text.clone()))
+}
+
+pub fn Screen.submitted<M: std.Clone>(s: Screen<M>, id: u32) -> Option<M> {
+    match s.find(id) { .Some(i) => s.nodes[i].submit.clone(), .None => Option<M>.None }
+}
+
+/// Notes how far node `id` is scrolled, and answers what it sends when its end is near.
+pub fn Screen.scrolled<M: std.Clone>(mut s: Screen<M>, id: u32, x: f32, y: f32) -> Option<M> {
+    let .Some(i) = s.find(id) else { return .None }
+    let key = s.nodes[i].key.clone()
+    let known = false
+    for o in mut s.offsets { if o.key == key { o.x = x; o.y = y; known = true } }
+    if !known { s.offsets.push(Offset { key, x, y }) }
+    let left = s.nodes[i].content_h - y - s.nodes[i].height
+    if s.nodes[i].flow is .ScrollY && left < s.nodes[i].height * 1.5 { s.nodes[i].near_end.clone() } else { Option<M>.None }
+}
+
+/// Where a scrolling node named `key` was left.
+pub fn Screen.offset<M>(s: Screen<M>, key: str) -> (f32, f32) {
+    for o in s.offsets { if o.key == key { return (o.x, o.y) } }
+    (0.0, 0.0)
+}
+
+/// Where node `i` is on screen, counting how far everything around it is scrolled.
+pub fn Screen.place<M>(s: Screen<M>, i: u64) -> (f32, f32) {
+    let x = s.nodes[i].x
+    let y = s.nodes[i].y
+    let p = s.nodes[i].parent
+    while p != NONE {
+        let n = p.to_u64()
+        x += s.nodes[n].x
+        y += s.nodes[n].y
+        if s.nodes[n].flow is .ScrollX | .ScrollY {
+            let off = s.offset(s.nodes[n].key)
+            x -= off.0
+            y -= off.1
+        }
+        p = s.nodes[n].parent
+    }
+    (x, y)
+}
+
+@derive(Eq, Show, Copy)
+pub enum Way { Left, Right, Up, Down }
+
+/// The node to focus when an arrow key is pressed on node `from`: the nearest one that way.
+pub fn Screen.toward<M>(s: Screen<M>, from: u32, way: Way) -> Option<u32> {
+    let start = s.find(from)
+    let best: f32 = ENDLESS
+    let out: Option<u32> = .None
+    let a: (f32, f32, f32, f32) = match start {
+        .Some(i) => { let p = s.place(i); (p.0, p.1, s.nodes[i].width, s.nodes[i].height) },
+        .None => (0.0, 0.0, 0.0, 0.0),
+    }
+    for i in 0..s.nodes.len() {
+        if (s.nodes[i].tap is .None && !(s.nodes[i].kind is .Field)) || s.nodes[i].id == from { continue }
+        let p = s.place(i)
+        let w = s.nodes[i].width
+        let h = s.nodes[i].height
+        if start is .None {
+            // Nothing has focus yet: take the first thing that asks for it, or the first there is.
+            if s.nodes[i].focus { return .Some(s.nodes[i].id) }
+            if out is .None { out = .Some(s.nodes[i].id) }
+            continue
+        }
+        // How far ahead it is, and how far off to the side.
+        let ahead: f32 = match way {
+            .Right => p.0 - (a.0 + a.2), .Left => a.0 - (p.0 + w), .Down => p.1 - (a.1 + a.3), .Up => a.1 - (p.1 + h),
+        }
+        if ahead < -4.0 { continue }
+        let aside: f32 = match way {
+            .Right | .Left => (p.1 + h / 2.0 - a.1 - a.3 / 2.0).abs() - (h + a.3) / 2.0,
+            _ => gap(a.0, a.2, p.0, w),
+        }
+        let score = ahead.max(0.0) + aside.max(0.0) * 3.0 + (match way { .Up | .Down => (p.0 - a.0).abs() * 0.02, _ => (p.1 - a.1).abs() * 0.05 })
+        // Sideways never jumps to another row.
+        if (way is .Right | .Left) && aside > 0.0 { continue }
+        if score < best { best = score; out = .Some(s.nodes[i].id) }
+    }
+    out
+}
+
+/// The distance between two spans, or below zero when they overlap.
+priv fn gap(a: f32, aw: f32, b: f32, bw: f32) -> f32 { (if a > b { a } else { b }) - (if a + aw < b + bw { a + aw } else { b + bw }) }

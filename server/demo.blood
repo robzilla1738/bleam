@@ -1,0 +1,262 @@
+/// `bleam demo`: a small library of invented films and shows, painted and encoded on the spot.
+///
+/// The files differ on purpose. Together they use every way Bleam plays a title: untouched,
+/// repackaged and converted, with chapters, several audio tracks, and captions inside and beside them.
+namespace bleam.server.demo
+
+priv struct Film {
+    title: str, year: i64, genres: str, minutes: i64, score: f64, rating: str
+    tagline: str, plot: str, director: str, cast: str
+    scene: bleam.server.paint.Scene
+    make: str = "mp4"
+}
+
+priv fn scene(seed: u32, ground: bleam.server.paint.Ground, top: u32, low: u32, light: u32, near: u32, x: f64, y: f64, size: f64, horizon: f64, stars: f64 = 0.0, curtains: f64 = 0.0) -> bleam.server.paint.Scene {
+    bleam.server.paint.Scene { seed, top, low, light, near, ground, x, y, size, horizon, stars, curtains }
+}
+
+priv fn films() -> Vec<Film> {
+    [
+        Film { title: "The Long Tide", year: 2021, genres: "Drama,Mystery", minutes: 9, score: 7.9, rating: "PG-13", make: "mkv",
+            tagline: "Every house on the point has a light. One is always on.",
+            plot: "A tide-table clerk comes home to close up her father's cottage and finds he has been logging a ship that sank forty years ago. Every entry is dated tomorrow.",
+            director: "Ines Halvorsen", cast: "Mara Quill:Edda,Tobias Renn:Father Lorne,Sade Okonjo:The Harbourmaster",
+            scene: scene(11, .Sea, 0x1c2f4a, 0xe08a5b, 0xffb36b, 0x0a1722, 0.12, 0.50, 0.075, 0.56) },
+        Film { title: "Halcyon Ridge", year: 2019, genres: "Adventure,Drama", minutes: 8, score: 7.4, rating: "PG",
+            tagline: "The map ends. She doesn't.",
+            plot: "Three surveyors race the first snow to finish the last blank square on the map. The mountain has been counting them since they arrived.",
+            director: "Colm Adair", cast: "Noor Lindqvist:Petra Voss,Eamon Hale:Dace,Yuki Tanabe:Ren",
+            scene: scene(23, .Ridges, 0x2a4a63, 0xf3c9a0, 0xffe0b0, 0x0d1b22, -0.32, 0.36, 0.06, 0.52) },
+        Film { title: "Salt Meridian", year: 2017, genres: "Adventure,Western", minutes: 8, score: 7.1, rating: "R", make: "hevc",
+            tagline: "Water remembers the way.",
+            plot: "A courier crosses a dry inland sea carrying a letter she has been paid never to read. On the fourth day she meets the man it is about.",
+            director: "Rosa Delacroix", cast: "Ada Fenwick:The Courier,Samir Haddad:Ilias",
+            scene: scene(31, .Dunes, 0x3b2a4d, 0xf0a35e, 0xffd08a, 0x4a1f16, 0.30, 0.34, 0.09, 0.50) },
+        Film { title: "Paper Moons", year: 2023, genres: "Family,Fantasy", minutes: 7, score: 8.2, rating: "G", make: "mkv",
+            tagline: "Fold carefully. Somebody lives there.",
+            plot: "When the moon goes missing, a lighthouse keeper's grandson folds a new one out of old charts. By morning there are eleven, and none of them agree who is real.",
+            director: "Hana Ito", cast: "Leo Marchetti:Pim,Greta Olufsen:Grandmother,Abel Osei:The First Moon",
+            scene: scene(47, .Ridges, 0x0b1030, 0x5a4a9a, 0xdfe6ff, 0x07091a, 0.0, 0.32, 0.20, 0.62, 1.0) },
+        Film { title: "Glasshouse", year: 2024, genres: "Thriller,Mystery", minutes: 9, score: 7.6, rating: "R",
+            tagline: "Forty floors. One reflection too many.",
+            plot: "A night cleaner in an empty tower starts leaving notes for the figure she sees in the windows opposite. Somebody begins to write back.",
+            director: "Jonas Weir", cast: "Priya Raman:Lena,Viktor Stahl:The Tenant",
+            scene: scene(59, .City, 0x081a24, 0x1f6f72, 0x9fffe0, 0x03090d, -0.45, 0.20, 0.0, 0.46, 0.4) },
+        Film { title: "The Quiet Orchard", year: 2018, genres: "Drama,Romance", minutes: 7, score: 7.7, rating: "PG", make: "vp9",
+            tagline: "Some things only fruit in the second year.",
+            plot: "Two neighbours who haven't spoken since a boundary dispute inherit the same row of trees. The trees have opinions.",
+            director: "Maeve Corrigan", cast: "Ruth Ellery:Agnes,Desmond Achebe:Walter",
+            scene: scene(67, .Forest, 0x7fa39a, 0xf4e3b2, 0xfff2c8, 0x14281c, 0.22, 0.30, 0.05, 0.48) },
+        Film { title: "Red Static", year: 2016, genres: "Science Fiction,Thriller", minutes: 8, score: 6.8, rating: "PG-13",
+            tagline: "The colony is transmitting. Nobody is there.",
+            plot: "A relay technician lands alone to silence a transmitter that should have died with its colony. It is broadcasting her own voice, a day early.",
+            director: "Arlo Bexley", cast: "Naomi Sato:Technician Ruiz,Imran Doyle:Control",
+            scene: scene(71, .Dunes, 0x2a0a0c, 0xc0432a, 0xffb08a, 0x240806, -0.20, 0.26, 0.13, 0.54, 0.5) },
+        Film { title: "Eleven Lanterns", year: 2019, genres: "Animation,Fantasy", minutes: 6, score: 8.0, rating: "PG", make: "mkv",
+            tagline: "Light one. Follow it.",
+            plot: "On the longest night, a ferryman's daughter carries eleven lanterns to eleven doors that only open once a year.",
+            director: "Hana Ito", cast: "Mika Aalto:Suri,Benedikt Rowe:The Ferryman",
+            scene: scene(83, .Forest, 0x101a3a, 0x3f5fa8, 0xffc46b, 0x050a16, -0.10, 0.56, 0.035, 0.58, 0.9) },
+        Film { title: "A Thin Blue Winter", year: 2015, genres: "Documentary,Adventure", minutes: 7, score: 7.8, rating: "PG",
+            tagline: "Ninety days without a morning.",
+            plot: "A glaciologist and a retired radio operator spend one polar night at a station the maps no longer list.",
+            director: "Sigrid Moe", cast: "Sigrid Moe:Herself,Anders Falk:Himself",
+            scene: scene(97, .Ridges, 0x03101c, 0x0f4a55, 0x6bffc0, 0x040c12, 0.2, 0.9, 0.0, 0.60, 0.9, 0.85) },
+        Film { title: "Second Sunrise", year: 2022, genres: "Science Fiction,Drama", minutes: 9, score: 7.3, rating: "PG-13", make: "hevc",
+            tagline: "Everyone gets one more morning.",
+            plot: "When the sun comes up twice in a day, a village has to decide what to do with the hours nobody planned.",
+            director: "Colm Adair", cast: "Tilda Mbeki:Ona,Rafe Lindgren:Joss",
+            scene: scene(103, .Ridges, 0x35346b, 0xff8f7a, 0xffd2b8, 0x1c1030, 0.38, 0.44, 0.11, 0.54) },
+        Film { title: "Night Ferry", year: 2020, genres: "Thriller,Crime", minutes: 8, score: 7.0, rating: "R", make: "ac3",
+            tagline: "Twelve passengers boarded. The manifest says thirteen.",
+            plot: "A customs officer has one crossing to find out who isn't on the list, and why the crew keep setting a place for them.",
+            director: "Jonas Weir", cast: "Freya Lund:Officer Dahl,Marcus Bright:The Purser",
+            scene: scene(109, .Sea, 0x050b1c, 0x1c3a63, 0xcfe2ff, 0x02060f, -0.25, 0.22, 0.06, 0.52, 0.8) },
+        Film { title: "The Cartographer's Garden", year: 2018, genres: "Drama,Family", minutes: 7, score: 7.5, rating: "PG",
+            tagline: "He drew every path but the one home.",
+            plot: "A mapmaker losing his memory plants his life as a garden, so that his granddaughter can walk him back through it.",
+            director: "Rosa Delacroix", cast: "Aldo Ferrante:Matteo,Isla Whitcombe:Nell",
+            scene: scene(127, .Forest, 0x4a6f8a, 0xffb38a, 0xffe2b0, 0x1c2414, -0.36, 0.40, 0.055, 0.50) },
+    ]
+}
+
+priv struct Series { title: str, year: i64, genres: str, score: f64, rating: str, plot: str, cast: str, scene: bleam.server.paint.Scene, seasons: Vec<Vec<str>> }
+
+priv fn series() -> Vec<Series> {
+    [
+        Series { title: "Harbour Lights", year: 2020, genres: "Drama,Crime", score: 8.4, rating: "TV-14",
+            plot: "A pilot-boat captain and her estranged brother keep a small port running while the town decides whether it still wants one.",
+            cast: "Ruth Ellery:Captain Ansa Brandt,Rafe Lindgren:Nils Brandt,Sade Okonjo:Mayor Teller",
+            scene: scene(201, .Sea, 0x24344f, 0xd9a07a, 0xffc890, 0x0b1822, -0.30, 0.46, 0.05, 0.54),
+            seasons: [["Slack Water", "The Pilot", "Fog Signal", "Dead Reckoning"], ["Spring Tide", "Salvage", "Lee Shore"]] },
+        Series { title: "The Outer Stations", year: 2023, genres: "Science Fiction,Adventure", score: 8.1, rating: "TV-PG",
+            plot: "Five listening posts at the edge of the system were built to hear nothing. On the first night of the winter crew, they all hear the same song.",
+            cast: "Imran Doyle:Station Chief Orr,Naomi Sato:Dr. Vey,Abel Osei:Kit",
+            scene: scene(223, .Ridges, 0x060818, 0x3a2f7a, 0xffb0d8, 0x05050f, 0.24, 0.30, 0.16, 0.64, 1.0),
+            seasons: [["Carrier Wave", "Long Night", "The Fifth Station", "Return to Sender", "Zero Hour"]] },
+        Series { title: "Small Hours", year: 2021, genres: "Comedy", score: 7.6, rating: "TV-PG",
+            plot: "The staff of an all-night bakery solve everybody's problems but their own, one tray at a time.",
+            cast: "Desmond Achebe:Teo,Priya Raman:Junie,Greta Olufsen:Mrs. Lindahl",
+            scene: scene(239, .City, 0x1a1030, 0xb04a6a, 0xffd08a, 0x0a0614, 0.35, 0.24, 0.045, 0.46, 0.3),
+            seasons: [["Proof", "Day Old", "Sourdough"]] },
+    ]
+}
+
+priv struct Job { path: str, scene: bleam.server.paint.Scene, minutes: i64, make: str, title: str }
+
+/// Fills `root` with `Films`, `Shows` and `Home videos`, reporting as it goes.
+pub fn make(root: str, minutes: i64, tell: (str) -> ()) needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks } fails { std.sys.IoError } {
+    let jobs: Vec<Job> = []
+    for f in films() {
+        let name = "${f.title} (${f.year})"
+        let dir = "$root/Films/$name"
+        std.sys.Fs.make_dir_all(dir)?
+        let ext = match f.make { "mkv" | "hevc" | "ac3" => "mkv", "vp9" => "webm", _ => "mp4" }
+        std.sys.Fs.write("$dir/$name.nfo", std.bytes.of_str(nfo("movie", f.title, f.year, f.genres, f.score, f.rating, f.tagline, f.plot, f.director, f.cast)))?
+        jobs.push(Job { path: "$dir/$name.$ext", scene: f.scene, minutes: if minutes > 0 { minutes } else { f.minutes }, make: f.make.clone(), title: f.title.clone() })
+        if f.make == "mp4" {
+            std.sys.Fs.write("$dir/$name.en.srt", std.bytes.of_str(captions(f.title, false)))?
+            std.sys.Fs.write("$dir/$name.fr.srt", std.bytes.of_str(captions(f.title, true)))?
+        }
+    }
+    for s in series() {
+        let dir = "$root/Shows/${s.title} (${s.year})"
+        std.sys.Fs.make_dir_all(dir)?
+        std.sys.Fs.write("$dir/tvshow.nfo", std.bytes.of_str(nfo("tvshow", s.title, s.year, s.genres, s.score, s.rating, "", s.plot, "", s.cast)))?
+        for i in 0..s.seasons.len() {
+            let folder = "$dir/Season 0${i + 1}"
+            std.sys.Fs.make_dir_all(folder)?
+            for j in 0..s.seasons[i].len() {
+                let title = s.seasons[i][j]
+                let look = s.scene
+                look.seed += (i * 40 + j * 7).to_u32()
+                look.x = ((j.to_f64() * 0.37 + i.to_f64() * 0.21) % 0.8) - 0.4
+                look.y = s.scene.y + (j % 3).to_f64() * 0.05 - 0.05
+                look.ground = match (j + i * 2) % 4 { 1 => .Ridges, 2 => .City, 3 => .Forest, _ => s.scene.ground }
+                jobs.push(Job {
+                    path: "$folder/${s.title} - S0${i + 1}E0${j + 1} - $title.${if j % 2 == 0 { "mkv" } else { "mp4" }}",
+                    scene: look, minutes: if minutes > 0 { minutes } else { 6 }, make: if j % 2 == 0 { "mkv" } else { "mp4" }, title: title.clone(),
+                })
+            }
+        }
+    }
+    std.sys.Fs.make_dir_all("$root/Home videos")?
+    jobs.push(Job { path: "$root/Home videos/First morning at the lake.mp4", minutes: 2, make: "mp4", title: "First morning at the lake",
+        scene: scene(301, .Sea, 0x6a93b5, 0xf6d9b8, 0xfff0d0, 0x1d3a4a, 0.3, 0.40, 0.05, 0.50) })
+    jobs.push(Job { path: "$root/Home videos/Walk above the clouds.mp4", minutes: 2, make: "mp4", title: "Walk above the clouds",
+        scene: scene(313, .Ridges, 0x3f77a8, 0xe9eef5, 0xffffff, 0x22333d, -0.2, 0.24, 0.05, 0.56) })
+
+    let at: u64 = 0
+    while at < jobs.len() {
+        let n = if jobs.len() - at < 4 { jobs.len() - at } else { 4 }
+        let made = std.tasks.for_n_bounded(n, 4) { i => film(jobs[at + i]) }
+        for i in 0..n { tell(if made[i] { jobs[at + i].title } else { "${jobs[at + i].title} couldn't be made" }) }
+        at += n
+    }
+}
+
+priv fn run(args: Vec<str>) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command("ffmpeg")
+    for a in ["-v", "error", "-nostdin", "-y"] { cmd.args.push(a.clone()) }
+    for a in args { cmd.args.push(a.clone()) }
+    std.sys.timeout(mut cmd, 600_000_000_000)
+    let done: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+    done is .Some(_)
+}
+
+priv fn words(line: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in line.split(" ") { out.push(w.clone()) }
+    out
+}
+
+/// Paints the scene, drifts slowly across it, and repeats that for as long as the film lasts.
+priv fn film(j: Job) -> bool needs { std.sys.Fs, std.sys.Process } {
+    if std.sys.Fs.exists(j.path) ?? false { return true }
+    let ppm = std.bytes.of_str("P6\n1600 900\n255\n")
+    ppm.append_move(bleam.server.paint.render(j.scene, 1_600, 900))
+    let still = "${j.path}.ppm"
+    let loop_file = "${j.path}.loop.mkv"
+    std.sys.Fs.write(still, ppm) catch { _ => return false }
+    defer std.sys.Fs.remove(still) ?? ()
+    defer std.sys.Fs.remove(loop_file) ?? ()
+    let video = match j.make {
+        "hevc" => "-c:v libx265 -preset ultrafast -crf 27 -x265-params log-level=error:keyint=48 -tag:v hvc1",
+        "vp9" => "-c:v libvpx-vp9 -deadline realtime -cpu-used 8 -b:v 500k -g 48",
+        _ => "-c:v libx264 -preset veryfast -crf 24 -g 48 -pix_fmt yuv420p",
+    }
+    let root = 98 + (j.scene.seed % 5).to_i64() * 12
+    let pad = "aevalsrc=0.10*sin(2*PI*$root*t)*(0.7+0.3*sin(0.26*t))+0.07*sin(2*PI*$root*1.5*t)*(0.6+0.4*sin(0.52*t))+0.05*sin(2*PI*$root*2.25*t)*(0.5+0.5*sin(0.785*t)):s=48000:d=24"
+    let sound = match j.make { "ac3" => "-c:a ac3 -b:a 384k -ac 6", "vp9" => "-c:a libopus -b:a 96k -ac 2", _ => "-c:a aac -b:a 128k -ac 2" }
+    let first: Vec<str> = ["-loop", "1", "-framerate", "24", "-i", still.clone(), "-f", "lavfi", "-i", pad]
+    first.push("-vf")
+    first.push("zoompan=z='1.10-0.08*cos(2*PI*on/576)':x='(iw-iw/zoom)/2+60*sin(2*PI*on/576)':y='(ih-ih/zoom)/2':d=1:s=1280x720:fps=24,format=yuv420p")
+    first.append_move(words("-t 24 $video $sound"))
+    first.push(loop_file.clone())
+    if !run(first) { return false }
+
+    let whole = j.minutes * 60
+    let meta = "${j.path}.txt"
+    let subs = "${j.path}.srt"
+    defer std.sys.Fs.remove(meta) ?? ()
+    defer std.sys.Fs.remove(subs) ?? ()
+    std.sys.Fs.write(meta, std.bytes.of_str(chapters(j.title, whole * 1_000))) catch { _ => return false }
+    std.sys.Fs.write(subs, std.bytes.of_str(captions(j.title, false))) catch { _ => return false }
+    let second: Vec<str> = ["-stream_loop", "${whole / 24 + 1}", "-i", "file:$loop_file", "-i", "file:$meta"]
+    let rich = j.make == "mkv" || j.make == "ac3"
+    if rich { second.append_move(["-i", "file:$subs"]) }
+    second.append_move(words("-map 0:v -map 0:a"))
+    // A second track to choose from: the same music an octave down, called a commentary.
+    if j.make == "mkv" { second.append_move(words("-map 0:a")) }
+    if rich { second.append_move(words("-map 2:s -c:s srt -metadata:s:s:0 language=eng")) }
+    second.append_move(words("-map_metadata 1 -map_chapters 1 -t $whole -c:v copy -c:a:0 copy -metadata:s:a:0 language=eng"))
+    if j.make == "mkv" { second.append_move(["-c:a:1", "aac", "-filter:a:1", "asetrate=36000,aresample=48000", "-metadata:s:a:1", "language=eng", "-metadata:s:a:1", "title=Commentary"]) }
+    if j.make == "mp4" { second.append_move(words("-movflags +faststart")) }
+    second.push("file:${j.path}")
+    run(second)
+}
+
+priv fn chapters(title: str, whole: i64) -> str {
+    let out = ";FFMETADATA1\ntitle=$title\n"
+    let names = ["Opening", "Intro", "Part one", "Part two", "Part three", "Credits"]
+    let ends = [whole * 4 / 100, whole * 9 / 100, whole * 35 / 100, whole * 65 / 100, whole * 95 / 100, whole]
+    let from: i64 = 0
+    for i in 0..names.len() {
+        out.push("[CHAPTER]\nTIMEBASE=1/1000\nSTART=$from\nEND=${ends[i]}\ntitle=${names[i]}\n")
+        from = ends[i]
+    }
+    out
+}
+
+priv fn captions(title: str, french: bool) -> str {
+    let lines: Vec<str> = if french {
+        ["(musique douce)", "On dirait que la lumière change.", "Attends. Écoute.", "Tu entends ça ?", "C'est seulement le vent.", "Alors restons encore un peu."]
+    } else {
+        ["(soft music)", "The light is changing.", "Wait. Listen.", "Do you hear that?", "It's only the wind.", "Then let's stay a little longer."]
+    }
+    let out = ""
+    for i in 0..30u64 {
+        let from = i.to_i64() * 8_000 + 2_000
+        out.push("${i + 1}\n${stamp(from)} --> ${stamp(from + 4_000)}\n${if i == 0 { title } else { lines[i % lines.len()] }}\n\n")
+    }
+    out
+}
+
+priv fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+priv fn stamp(ms: i64) -> str {
+    "${two(ms / 3_600_000)}:${two(ms / 60_000 % 60)}:${two(ms / 1_000 % 60)},000"
+}
+
+priv fn nfo(root: str, title: str, year: i64, genres: str, score: f64, rating: str, tagline: str, plot: str, director: str, cast: str) -> str {
+    let out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<$root>\n  <title>$title</title>\n  <year>$year</year>\n  <plot>$plot</plot>\n  <mpaa>$rating</mpaa>\n  <rating>$score</rating>\n"
+    if tagline != "" { out.push("  <tagline>$tagline</tagline>\n") }
+    if director != "" { out.push("  <director>$director</director>\n") }
+    for g in genres.split(",") { out.push("  <genre>$g</genre>\n") }
+    for c in cast.split(",") {
+        let parts = c.split(":")
+        out.push("  <actor><name>${parts[0]}</name><role>${if parts.len() > 1 { parts[1] } else { "" }}</role></actor>\n")
+    }
+    out.push("</$root>\n")
+    out
+}

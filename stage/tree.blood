@@ -1,0 +1,202 @@
+/// The tree a view builds, and the builder that makes it.
+namespace stage
+
+pub const NONE: u32 = 0xffff_ffff
+
+/// How a node arranges its children.
+@derive(Eq, Show, Copy)
+pub enum Flow { Row, Col, Stack, ScrollX, ScrollY }
+
+@derive(Eq, Show, Copy)
+pub enum Kind { Box, Text, Image, Icon, Field, Video }
+
+@derive(Eq, Show, Copy)
+pub enum Entry { Text, Secret, Search, Address, Number }
+
+pub struct Node<M> {
+    pub kind: Kind
+    pub flow: Flow
+    pub key: str
+    pub style: Style
+    pub text_type: Type
+    /// Text, an image's address, an icon's name, or a field's value.
+    pub text: str
+    /// What assistive technology says, or a field's placeholder.
+    pub hint: str
+    pub entry: Entry
+    pub tap: Option<M>
+    pub change: Option<fn(str) -> M>
+    pub submit: Option<M>
+    /// Sent once a scrolling node is nearly at its end.
+    pub near_end: Option<M>
+    /// Takes focus when it appears.
+    pub focus: bool
+    /// Selected, for tabs and choices.
+    pub on: bool
+
+    pub parent: u32
+    pub first: u32
+    pub last: u32
+    pub next: u32
+
+    /// Given by [[stage.arrange]]: place inside the parent, size, and size of the content.
+    pub x: f32
+    pub y: f32
+    pub width: f32
+    pub height: f32
+    pub content_w: f32
+    pub content_h: f32
+    /// Given by [[stage.reconcile]]: stays the same while the node lives on screen.
+    pub id: u32
+}
+
+/// Builds one tree. Every method adds a node to the one whose block is running.
+pub struct Ui<M> {
+    pub nodes: Vec<Node<M>>
+    priv at: u32
+    priv key: str
+}
+
+pub struct Input<M> {
+    pub value: str
+    pub hint: str
+    pub entry: Entry = .Text
+    pub change: fn(str) -> M
+    pub submit: Option<M> = .None
+    pub focus: bool = false
+}
+
+/// What makes a node react.
+pub struct Tap<M> {
+    pub send: M
+    /// What assistive technology calls it.
+    pub label: str
+    pub focus: bool = false
+    pub on: bool = false
+}
+
+/// Builds a tree whose root fills the screen.
+pub fn build<M>(view: (mut Ui<M>) -> ()) -> Ui<M> {
+    let v = Ui<M> { nodes: [], at: NONE, key: "" }
+    let root = v.add(.Box, .Stack, Style { w: .Full, h: .Full, clip: true })
+    v.at = root
+    view(mut v)
+    v
+}
+
+priv fn Ui.add<M>(mut v: Ui<M>, kind: Kind, flow: Flow, style: Style) -> u32 {
+    let i = v.nodes.len().to_u32()
+    let key = std.mem.replace(mut v.key, "")
+    v.nodes.push(Node<M> {
+        kind, flow, key, style, text_type: Type { size: 16.0 }, text: "", hint: "", entry: .Text, tap: .None, change: .None, submit: .None,
+        near_end: .None, focus: false, on: false, parent: v.at, first: NONE, last: NONE, next: NONE,
+        x: 0.0, y: 0.0, width: 0.0, height: 0.0, content_w: 0.0, content_h: 0.0, id: 0,
+    })
+    if v.at != NONE {
+        let p = v.at.to_u64()
+        let last = v.nodes[p].last
+        if last == NONE { v.nodes[p].first = i } else { v.nodes[last.to_u64()].next = i }
+        v.nodes[p].last = i
+    }
+    i
+}
+
+priv fn Ui.fill<M>(mut v: Ui<M>, i: u32, f: (mut Ui<M>) -> ()) {
+    let before = v.at
+    v.at = i
+    f(mut v)
+    v.at = before
+}
+
+/// Names the next node, so it keeps its identity when its siblings change.
+pub fn Ui.keyed<M>(mut v: Ui<M>, key: str) { v.key = key.clone() }
+
+pub fn Ui.row<M>(mut v: Ui<M>, style: Style, f: (mut Ui<M>) -> ()) {
+    let i = v.add(.Box, .Row, style)
+    v.fill(i, f)
+}
+
+pub fn Ui.col<M>(mut v: Ui<M>, style: Style, f: (mut Ui<M>) -> ()) {
+    let i = v.add(.Box, .Col, style)
+    v.fill(i, f)
+}
+
+/// Children lie on top of each other.
+pub fn Ui.stack<M>(mut v: Ui<M>, style: Style, f: (mut Ui<M>) -> ()) {
+    let i = v.add(.Box, .Stack, style)
+    v.fill(i, f)
+}
+
+/// A column that scrolls. `key` also remembers how far.
+pub fn Ui.scroll<M>(mut v: Ui<M>, key: str, style: Style, move near_end: Option<M>, f: (mut Ui<M>) -> ()) {
+    v.keyed(key)
+    let i = v.add(.Box, .ScrollY, style)
+    v.nodes[i.to_u64()].near_end = near_end
+    v.fill(i, f)
+}
+
+/// A row that scrolls.
+pub fn Ui.shelf<M>(mut v: Ui<M>, key: str, style: Style, f: (mut Ui<M>) -> ()) {
+    v.keyed(key)
+    let i = v.add(.Box, .ScrollX, style)
+    v.fill(i, f)
+}
+
+/// A row that can be pressed.
+pub fn Ui.tap<M>(mut v: Ui<M>, move t: Tap<M>, style: Style, f: (mut Ui<M>) -> ()) { v.pressable(move t, .Row, style, f) }
+
+/// A column that can be pressed.
+pub fn Ui.tap_col<M>(mut v: Ui<M>, move t: Tap<M>, style: Style, f: (mut Ui<M>) -> ()) { v.pressable(move t, .Col, style, f) }
+
+priv fn Ui.pressable<M>(mut v: Ui<M>, move t: Tap<M>, flow: Flow, style: Style, f: (mut Ui<M>) -> ()) {
+    let i = v.add(.Box, flow, style)
+    let n = i.to_u64()
+    let Tap { send, label, focus, on } = t
+    v.nodes[n].tap = .Some(send)
+    v.nodes[n].hint = label
+    v.nodes[n].focus = focus
+    v.nodes[n].on = on
+    v.fill(i, f)
+}
+
+pub fn Ui.text<M>(mut v: Ui<M>, text: str, t: Type, style: Style = Style {}) {
+    let i = v.add(.Text, .Stack, style).to_u64()
+    v.nodes[i].text = text.clone()
+    v.nodes[i].text_type = t
+}
+
+/// A picture that covers its box.
+pub fn Ui.image<M>(mut v: Ui<M>, src: str, style: Style, alt: str = "") {
+    let i = v.add(.Image, .Stack, style).to_u64()
+    v.nodes[i].text = src.clone()
+    v.nodes[i].hint = alt.clone()
+}
+
+pub fn Ui.icon<M>(mut v: Ui<M>, name: str, size: f32, color: Color) {
+    let i = v.add(.Icon, .Stack, Style { w: .Px(size), h: .Px(size), ghost: true }).to_u64()
+    v.nodes[i].text = name.clone()
+    v.nodes[i].text_type = Type { size, color }
+}
+
+pub fn Ui.field<M>(mut v: Ui<M>, move input: Input<M>, t: Type, style: Style) {
+    let i = v.add(.Field, .Stack, style).to_u64()
+    v.nodes[i].text = input.value.clone()
+    v.nodes[i].hint = input.hint.clone()
+    v.nodes[i].entry = input.entry
+    v.nodes[i].change = .Some(input.change)
+    v.nodes[i].submit = input.submit
+    v.nodes[i].focus = input.focus
+    v.nodes[i].text_type = t
+}
+
+/// Where the host puts its video.
+pub fn Ui.video<M>(mut v: Ui<M>, key: str, style: Style) {
+    v.keyed(key)
+    let _ = v.add(.Video, .Stack, style)
+}
+
+/// Takes up the space left over.
+pub fn Ui.space<M>(mut v: Ui<M>) { let _ = v.add(.Box, .Stack, Style { grow: 1.0, ghost: true }) }
+
+/// Empty space of a fixed size.
+pub fn Ui.gap<M>(mut v: Ui<M>, size: f32) { let _ = v.add(.Box, .Stack, Style { w: .Px(size), h: .Px(size), ghost: true }) }
