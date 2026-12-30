@@ -2,7 +2,7 @@
 ///
 /// The server only says where the room is; each player takes itself there. Everything here is told what time
 /// it is, so a whole evening can be tested at once.
-namespace circulate.server.rooms
+namespace vein.server.rooms
 
 /// One player in a room.
 pub struct Member {
@@ -24,7 +24,7 @@ pub struct Deed { pub rev: i64, pub key: str, pub who: str, pub what: str, pub p
 pub struct Room {
     pub id: str
     pub item: i64
-    pub card: circulate.api.Card
+    pub card: vein.api.Card
     /// Whether people want it to play, and whether it does: it stands still while a player catches its breath.
     pub going: bool
     pub running: bool
@@ -51,9 +51,9 @@ priv const SILENT: i64 = 45_000
 /// How long a room is kept when everyone fell silent, as phones do when they sleep.
 priv const KEPT: i64 = 10 * 60_000
 
-pub fn open(id: str, c: circulate.api.Card, position: i64, going: bool, now: i64) -> Room {
+pub fn open(id: str, c: vein.api.Card, position: i64, going: bool, now: i64) -> Room {
     // Everyone sees the same card, so nobody learns how far someone else got on their own.
-    let card = circulate.api.Card { position: 0, watched: false, ..c.clone() }
+    let card = vein.api.Card { position: 0, watched: false, ..c.clone() }
     Room {
         id: id.clone(), item: c.id, card, going, running: going, position, at: now, speed: 100, rev: 1, members: [], deeds: [], empty: 0,
         closed: false,
@@ -110,7 +110,7 @@ fn Room.tell(mut r: Room, key: str, who: str, what: str, position: i64) {
 }
 
 /// Lets a player in. The first one opened the room, so there is nobody to tell.
-pub fn Room.join(mut r: Room, key: str, p: circulate.server.auth.Person, now: i64) {
+pub fn Room.join(mut r: Room, key: str, p: vein.server.auth.Person, now: i64) {
     r.members.push(Member { key: key.clone(), user: p.id, name: p.name.clone(), hue: p.hue, seen: now, state: "coming", since: now })
     r.settle(now)
     if r.members.len() > 1 { r.tell(key, p.name, "join", 0) } else { r.rev += 1 }
@@ -133,7 +133,7 @@ pub fn Room.hear(mut r: Room, key: str, now: i64) -> bool {
 }
 
 /// Does what a player asks. `next` is what to go on to, when it asks for that. Answers false for something no room knows.
-pub fn Room.act(mut r: Room, s: circulate.api.RoomStep, next: Option<circulate.api.Card>, now: i64) -> bool {
+pub fn Room.act(mut r: Room, s: vein.api.RoomStep, next: Option<vein.api.Card>, now: i64) -> bool {
     let .Some(i) = r.members.find_index({ m => m.key == s.key }) else { return false }
     let name = r.members[i].name.clone()
     match s.what {
@@ -163,7 +163,7 @@ pub fn Room.act(mut r: Room, s: circulate.api.RoomStep, next: Option<circulate.a
             // Everyone's film ends at about the same time, and each may ask. The first one is enough.
             if r.item != s.after { return true }
             r.item = c.id
-            r.card = circulate.api.Card { position: 0, watched: false, ..c.clone() }
+            r.card = vein.api.Card { position: 0, watched: false, ..c.clone() }
             r.position = 0
             r.at = now
             // It begins once everyone has it.
@@ -183,17 +183,17 @@ pub fn Room.act(mut r: Room, s: circulate.api.RoomStep, next: Option<circulate.a
 }
 
 /// The room as the player `key` sees it, with what others did after `since`.
-pub fn Room.seen_by(r: Room, key: str, since: i64, held: i64, now: i64) -> circulate.api.Room {
-    let people: Vec<circulate.api.Watcher> = []
+pub fn Room.seen_by(r: Room, key: str, since: i64, held: i64, now: i64) -> vein.api.Room {
+    let people: Vec<vein.api.Watcher> = []
     for m in r.members {
         let state = if m.state == "waiting" && !waited_for(m, now) { "behind" } else { m.state.clone() }
-        people.push(circulate.api.Watcher { name: m.name.clone(), hue: m.hue.to_u32(), state, you: m.key == key })
+        people.push(vein.api.Watcher { name: m.name.clone(), hue: m.hue.to_u32(), state, you: m.key == key })
     }
-    let news: Vec<circulate.api.News> = []
+    let news: Vec<vein.api.News> = []
     for d in r.deeds {
-        if d.rev > since && d.key != key { news.push(circulate.api.News { who: d.who.clone(), what: d.what.clone(), value: d.position }) }
+        if d.rev > since && d.key != key { news.push(vein.api.News { who: d.who.clone(), what: d.what.clone(), value: d.position }) }
     }
-    circulate.api.Room {
+    vein.api.Room {
         id: r.id.clone(), item: r.card.clone(), going: r.going, running: r.running, position: r.place(now), speed: r.speed,
         rev: r.rev, held, people, news,
     }

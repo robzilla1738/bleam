@@ -1,23 +1,23 @@
-/// `circulate demo`: a small library of invented films and shows, painted and encoded on the spot.
+/// `vein demo`: a small library of invented films and shows, painted and encoded on the spot.
 ///
-/// The files differ on purpose. Together they use every way Circulate plays a title: untouched,
+/// The files differ on purpose. Together they use every way Vein plays a title: untouched,
 /// repackaged and converted, with chapters, several audio tracks, and captions inside and beside them.
-namespace circulate.server.demo
+namespace vein.server.demo
 
 priv struct Film {
     title: str, year: i64, genres: str, minutes: i64, score: f64, rating: str
     tagline: str, plot: str, director: str, cast: str
-    scene: circulate.server.paint.Scene
+    scene: vein.server.paint.Scene
     make: str = "mp4"
     /// The series it is part of.
     series: str = ""
 }
 
 priv fn scene(
-    seed: u32, ground: circulate.server.paint.Ground, top: u32, low: u32, light: u32, near: u32, x: f64, y: f64, size: f64, horizon: f64,
+    seed: u32, ground: vein.server.paint.Ground, top: u32, low: u32, light: u32, near: u32, x: f64, y: f64, size: f64, horizon: f64,
     stars: f64 = 0.0, curtains: f64 = 0.0,
-) -> circulate.server.paint.Scene {
-    circulate.server.paint.Scene { seed, top, low, light, near, ground, x, y, size, horizon, stars, curtains }
+) -> vein.server.paint.Scene {
+    vein.server.paint.Scene { seed, top, low, light, near, ground, x, y, size, horizon, stars, curtains }
 }
 
 priv fn films() -> Vec<Film> {
@@ -86,7 +86,7 @@ priv fn films() -> Vec<Film> {
 }
 
 priv struct Series {
-    title: str, year: i64, genres: str, score: f64, rating: str, plot: str, cast: str, scene: circulate.server.paint.Scene,
+    title: str, year: i64, genres: str, score: f64, rating: str, plot: str, cast: str, scene: vein.server.paint.Scene,
     seasons: Vec<Vec<str>>,
 }
 
@@ -110,7 +110,7 @@ priv fn series() -> Vec<Series> {
     ]
 }
 
-priv struct Job { path: str, scene: circulate.server.paint.Scene, minutes: i64, make: str, title: str }
+priv struct Job { path: str, scene: vein.server.paint.Scene, minutes: i64, make: str, title: str }
 
 /// Fills `root` with `Films`, `Shows` and `Home videos`, reporting as it goes.
 pub fn make(root: str, minutes: i64, tell: (str) -> ()) needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks } fails { std.sys.IoError } {
@@ -193,7 +193,7 @@ priv fn words(line: str) -> Vec<str> {
 priv fn film(j: Job) -> bool needs { std.sys.Fs, std.sys.Process } {
     if std.sys.Fs.exists(j.path) ?? false { return true }
     let ppm = std.bytes.of_str("P6\n1600 900\n255\n")
-    ppm.append_move(circulate.server.paint.render(j.scene, 1_600, 900))
+    ppm.append_move(vein.server.paint.render(j.scene, 1_600, 900))
     let still = "${j.path}.ppm"
     let loop_file = "${j.path}.loop.mkv"
     std.sys.Fs.write(still, ppm) catch { std.sys.IoError { .. } => return false }

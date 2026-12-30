@@ -1,10 +1,10 @@
 /// Playing films with AVPlayer, and music with the player that takes a queue: it goes from one song into
 /// the next by itself.
 ///
-/// On an iPhone or iPad the picture is one view among Circulate's own, under the controls the shared app
-/// draws. On an Apple TV it is the system's player, which knows the remote, with Circulate's choices added
-/// to its bar and Circulate's captions laid over it.
-namespace circulate.apple
+/// On an iPhone or iPad the picture is one view among Vein's own, under the controls the shared app
+/// draws. On an Apple TV it is the system's player, which knows the remote, with Vein's choices added
+/// to its bar and Vein's captions laid over it.
+namespace vein.apple
 
 fn ms(t: CmTime) -> i64 { if (t.flags & 1) == 0 || t.timescale == 0 { 0 } else { t.value * 1_000 / t.timescale.to_i64() } }
 fn moment(at: i64) -> CmTime { CmTime { value: at, timescale: 1_000, flags: 1, epoch: 0 } }
@@ -12,7 +12,7 @@ fn moment(at: i64) -> CmTime { CmTime { value: at, timescale: 1_000, flags: 1, e
 fn State.load(
     mut s: State, address: str, start: i64, music: bool, volume: i64, speed: i64,
 ) needs { Ui, objc.Runtime, objc.ClassRuntime, std.Unsafe } {
-    // The captions are Circulate's own, so this asks for the picture without the player's list of them.
+    // The captions are Vein's own, so this asks for the picture without the player's list of them.
     let .Some(u) = url(address.replace("/index.m3u8", "/video.m3u8")) else { return }
     if s.player is .Some(old) {
         if s.tuned != music {
@@ -59,7 +59,7 @@ fn State.load(
         let c = Ui.retain(make(Ui.theatre_cls()))
         Ui.set_player(c, .Some(p))
         Ui.set_languages(c, array([]))
-        // Circulate offers the speeds, so that they last into the next episode.
+        // Vein offers the speeds, so that they last into the next episode.
         if Ui.responds(c, sel(c"setSpeeds:")) { Ui.set_speeds(c, array([])) }
         if Ui.delegate(Ui.app(Ui.app_cls())) is .Some(h) { Ui.set_delegate(c, .Some(h)) }
         s.theatre = .Some(c)
@@ -306,21 +306,21 @@ fn State.sync_theatre(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime,
         s.close_theatre()
         return
     }
-    let words = if p.captions >= 0 { circulate.app.caption(p) } else { "" }
+    let words = if p.captions >= 0 { vein.app.caption(p) } else { "" }
     let percent = s.app.saved.caption_size
     if words != s.words || percent != s.letters {
         s.words = words.clone()
         s.letters = percent
         if Ui.overlay(c) is .Some(v) { s.caption(v, words, percent) }
     }
-    let notice = circulate.app.notice(s.app)
+    let notice = vein.app.notice(s.app)
     if notice != s.notice {
         s.notice = notice.clone()
         if Ui.overlay(c) is .Some(v) { s.post(v, notice) }
     }
-    let skip = circulate.app.skippable(p)
-    let next = circulate.app.next_due(p)
-    let company = if s.app.together.len() > 0 { circulate.app.company(s.app.together[0].room) } else { "" }
+    let skip = vein.app.skippable(p)
+    let next = vein.app.next_due(p)
+    let company = if s.app.together.len() > 0 { vein.app.company(s.app.together[0].room) } else { "" }
     let menus = "$company/${p.info.session}/${p.speed}/$percent/${p.captions}/${p.info.audio}/${p.info.quality}/${match skip { .Some(x) => x.0.clone(), .None => "" }}/$next"
     if menus == s.menus { return }
     s.menus = menus
@@ -329,7 +329,7 @@ fn State.sync_theatre(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime,
         let some: Vec<Obj> = [choice("Off", p.captions < 0, CAPTIONS, -1)]
         for t in p.info.subtitles { some.push(choice(t.label, t.index == p.captions, CAPTIONS, t.index)) }
         let sizes: Vec<Obj> = []
-        for x in circulate.app.caption_sizes() { sizes.push(choice(x.1, x.0 == percent, SIZE, x.0)) }
+        for x in vein.app.caption_sizes() { sizes.push(choice(x.1, x.0 == percent, SIZE, x.0)) }
         some.push(menu("Size", "textformat.size", sizes))
         all.push(menu("Captions", "captions.bubble", some))
     }
@@ -339,10 +339,10 @@ fn State.sync_theatre(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime,
         all.push(menu("Sound", "waveform", some))
     }
     let paces: Vec<Obj> = []
-    for n in circulate.app.speeds() { paces.push(choice(circulate.app.speed_name(n), n == p.speed, SPEED, n)) }
+    for n in vein.app.speeds() { paces.push(choice(vein.app.speed_name(n), n == p.speed, SPEED, n)) }
     all.push(menu("Speed", "gauge.with.needle", paces))
     let some: Vec<Obj> = []
-    for q in p.info.qualities { some.push(choice(circulate.app.quality_name(q), q == p.info.quality, QUALITY, q)) }
+    for q in p.info.qualities { some.push(choice(vein.app.quality_name(q), q == p.info.quality, QUALITY, q)) }
     all.push(menu("Quality", "slider.horizontal.3", some))
     all.push(menu("Watch together", "person.2", if company == "" { [choice("Open a room", false, GATHER, 0)] } else {
         [
@@ -405,7 +405,7 @@ fn State.post(mut s: State, over: Obj, words: str) needs { Ui } {
     Ui.add(over, ground)
 }
 
-/// Circulate's captions, set the same way as everywhere else.
+/// Vein's captions, set the same way as everywhere else.
 fn State.caption(mut s: State, over: Obj, words: str, percent: i64) needs { Ui } {
     let all = Ui.subviews(over)
     for i in 0..Ui.count(all) { let v = Ui.item_at(all, i); if Ui.tag(v) == WORDS { Ui.remove(v) } }

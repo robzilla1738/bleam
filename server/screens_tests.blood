@@ -1,7 +1,7 @@
-namespace circulate.server.screens
+namespace vein.server.screens
 
-priv fn film(id: i64) -> circulate.api.Card {
-    circulate.api.Card {
+priv fn film(id: i64) -> vein.api.Card {
+    vein.api.Card {
         id, kind: "movie", title: "Film $id", library: 1, show: 0, show_title: "", season: 0, episode: 0, last_episode: 0, overview: "",
         year: 2020, poster: "", wide: "", tint: 0, glow: 0, duration: 100_000, position: 0, watched: false, unwatched: 0,
     }
@@ -10,7 +10,7 @@ priv fn film(id: i64) -> circulate.api.Card {
 test "every app of someone hears what one of them shows, and nobody else's does" {
     let all: Vec<Screen> = [open("tv", 1, 1, "TV", 0), open("phone", 1, 2, "Phone", 0), open("bo", 2, 3, "Bo's phone", 0)]
     let before = all[2].rev
-    all[0].say(circulate.api.ScreenState { item: 7, state: "playing", position: 10_000, speed: 200 }, .Some(film(7)), 1_000)
+    all[0].say(vein.api.ScreenState { item: 7, state: "playing", position: 10_000, speed: 200 }, .Some(film(7)), 1_000)
     touch(mut all, 1)
     assert all[2].rev == before && all[1].rev == 2
     let seen = view(mut all, 1, "phone", 1, 0, 6_000)
@@ -22,7 +22,7 @@ test "every app of someone hears what one of them shows, and nobody else's does"
 
 test "an order reaches its app once" {
     let all: Vec<Screen> = [open("tv", 1, 1, "TV", 0)]
-    let at = all[0].tell(circulate.api.ScreenOrder { ask: circulate.api.ScreenAsk { what: "hold" }, from: "Phone" })
+    let at = all[0].tell(vein.api.ScreenOrder { ask: vein.api.ScreenAsk { what: "hold" }, from: "Phone" })
     // An answer that got lost is asked for again.
     assert view(mut all, 1, "tv", 1, 0, 0).orders.len() == 1 && view(mut all, 1, "tv", 1, 0, 0).orders.len() == 1
     assert view(mut all, 1, "tv", at, 0, 0).orders.len() == 0 && all[0].orders.len() == 0

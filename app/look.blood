@@ -1,11 +1,11 @@
-/// How Circulate looks: sizes for each kind of screen, its colours and its letters.
+/// How Vein looks: sizes for each kind of screen, its colours and its letters.
 ///
 /// Nearly black, nearly white, and one red. Titles are set in heavy, narrow capitals; everything else in
 /// letters that all take the same room. What matters most is stamped: dark words on a torn block of red.
 ///
 /// Every title also brings two colours of its own, taken from its picture. `glow` lies under pictures that are
 /// still on their way. `tint` colours a title's page only for someone who chose that over red.
-namespace circulate.app
+namespace vein.app
 
 @derive(Eq, Show, Copy)
 pub enum Form { Phone, Wide, Tv }
@@ -39,7 +39,7 @@ pub struct Look {
     pub follows: bool
 }
 
-/// Circulate's red, as light as dark words on it need.
+/// Vein's red, as light as dark words on it need.
 pub const RED: u32 = 0xe52f44
 priv const EMBER: u32 = 0x2a0b10
 

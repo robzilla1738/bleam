@@ -1,5 +1,5 @@
 /// Looks, as the style text a browser reads.
-namespace circulate.page
+namespace vein.page
 
 /// A length with at most two decimals.
 pub fn px(n: f32) -> str { "${num(n)}px" }

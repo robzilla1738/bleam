@@ -2,7 +2,7 @@
 ///
 /// Music plays in the same place as a film, `playing[0]`, so there is one way to pause, seek and report.
 /// It differs in having no page it must be on: it plays while someone looks around.
-namespace circulate.app
+namespace vein.app
 
 /// How long before the end of a track the next one is made ready.
 priv const SOON: i64 = 20_000
@@ -13,7 +13,7 @@ pub fn is_music(kind: str) -> bool { kind == "track" || kind == "album" || kind 
 pub fn App.tuned(a: App) -> bool { a.on() && a.playing[0].info.item.kind == "track" }
 
 /// Whether `c` is the track that is on.
-pub fn App.hearing(a: App, c: circulate.api.Card) -> bool { a.tuned() && a.playing[0].info.item.id == c.id }
+pub fn App.hearing(a: App, c: vein.api.Card) -> bool { a.tuned() && a.playing[0].info.item.id == c.id }
 
 /// Which place in the queue comes after this one. `asked` is set when someone wants to go on from a track that repeats.
 pub fn App.following(a: App, asked: bool) -> Option<u64> {
@@ -24,7 +24,7 @@ pub fn App.following(a: App, asked: bool) -> Option<u64> {
 }
 
 /// Plays `items` from place `at` on, or all of them in no order.
-fn App.hear(mut a: App, mut fx: Vec<Effect>, items: Vec<circulate.api.Card>, at: u64, mixed: bool, shared: str = "", start: i64 = 0) {
+fn App.hear(mut a: App, mut fx: Vec<Effect>, items: Vec<vein.api.Card>, at: u64, mixed: bool, shared: str = "", start: i64 = 0) {
     if at >= items.len() { return }
     let queue = if mixed { shuffled(items, a.env.now) } else { items.clone() }
     let turn = if mixed { 0 } else { at }
@@ -86,7 +86,7 @@ fn App.mix(mut a: App, mut fx: Vec<Effect>) {
         a.turn = a.queue.find_index({ c => c.id == now.id }) ?? 0
     } else {
         a.straight = a.queue.clone()
-        let rest: Vec<circulate.api.Card> = []
+        let rest: Vec<vein.api.Card> = []
         for i in 0..a.queue.len() { if i != a.turn { rest.push(a.queue[i].clone()) } }
         a.queue = [now]
         a.queue.append_move(shuffled(rest, a.env.now))
@@ -96,7 +96,7 @@ fn App.mix(mut a: App, mut fx: Vec<Effect>) {
 }
 
 /// Puts tracks after the one that is on, or at the end. With nothing on, they start.
-fn App.line_up(mut a: App, mut fx: Vec<Effect>, items: Vec<circulate.api.Card>, next: bool) {
+fn App.line_up(mut a: App, mut fx: Vec<Effect>, items: Vec<vein.api.Card>, next: bool) {
     if items.len() == 0 { return }
     if !a.tuned() {
         a.hear(mut fx, items, 0, false)
@@ -125,7 +125,7 @@ fn App.unqueue(mut a: App, mut fx: Vec<Effect>, turn: u64) {
     a.recue(mut fx)
 }
 
-priv fn without(all: Vec<circulate.api.Card>, at: u64) -> Vec<circulate.api.Card> {
+priv fn without(all: Vec<vein.api.Card>, at: u64) -> Vec<vein.api.Card> {
     let out = all[0..at].to_vec()
     out.append_move(all[at + 1..].to_vec())
     out
@@ -152,7 +152,7 @@ fn App.look_ahead(mut a: App, mut fx: Vec<Effect>) {
 }
 
 /// The next track may start as soon as this one ends, unless something else comes next by now.
-fn App.ready(mut a: App, mut fx: Vec<Effect>, id: i64, p: circulate.api.PlayInfo) {
+fn App.ready(mut a: App, mut fx: Vec<Effect>, id: i64, p: vein.api.PlayInfo) {
     if !a.tuned() || !(a.ahead is .Some(.Waiting)) { return }
     let .Some(t) = a.following(false) else { return }
     if a.queue[t].id != id { return }
@@ -162,7 +162,7 @@ fn App.ready(mut a: App, mut fx: Vec<Effect>, id: i64, p: circulate.api.PlayInfo
 
 /// The track that was ready has begun.
 fn App.rolled(mut a: App, mut fx: Vec<Effect>) {
-    let info: Option<circulate.api.PlayInfo> = match a.ahead { .Some(.Ready(p)) => .Some(p.clone()), _ => .None }
+    let info: Option<vein.api.PlayInfo> = match a.ahead { .Some(.Ready(p)) => .Some(p.clone()), _ => .None }
     let next = a.following(false)
     if info is .Some(p) {
         if next is .Some(t) {
@@ -179,7 +179,7 @@ fn App.rolled(mut a: App, mut fx: Vec<Effect>) {
 }
 
 /// The tracks in a list that is on some page.
-fn App.listed(a: App, from: From) -> Vec<circulate.api.Card> {
+fn App.listed(a: App, from: From) -> Vec<vein.api.Card> {
     match from {
         .Title(id) => match a.title(id) { .Some(d) => d.tracks.clone(), .None => [] },
         .Library(id) => match a.grid(id) { .Some(i) => a.grids[i].items.clone(), .None => [] },
@@ -216,7 +216,7 @@ fn App.play_music(mut a: App, mut fx: Vec<Effect>, id: i64, how: Put) {
     a.ask(mut fx, .Tracks(how), "GET", "/api/items/$id/tracks", "")
 }
 
-fn App.gathered(mut a: App, mut fx: Vec<Effect>, how: Put, items: Vec<circulate.api.Card>) {
+fn App.gathered(mut a: App, mut fx: Vec<Effect>, how: Put, items: Vec<vein.api.Card>) {
     match how {
         .Play => a.hear(mut fx, items, 0, false), .Mix => a.hear(mut fx, items, 0, true),
         .Next => a.line_up(mut fx, items, true), .Last => a.line_up(mut fx, items, false),
@@ -230,7 +230,7 @@ fn App.follow_words(mut a: App, mut fx: Vec<Effect>) {
     if a.words is .Waiting && !a.waiting_for(.Words(id)) {
         // Words are for people with an account: a link shares the music.
         if a.playing[0].shared != "" {
-            a.words = .Ready(circulate.api.Lyrics { timed: false, lines: [] })
+            a.words = .Ready(vein.api.Lyrics { timed: false, lines: [] })
         } else {
             a.ask(mut fx, .Words(id), "GET", "/api/items/$id/lyrics", "")
         }

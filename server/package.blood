@@ -1,13 +1,13 @@
-/// The Circulate media server.
+/// The Vein media server.
 Package {
-    name: "circulate.server"
+    name: "vein.server"
     version: "0.1.0"
-    entry: "circulate.server.main"
+    entry: "vein.server.main"
     caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
     // For the socket options that let nearby.blood share a port with the system's own service.
     ffi: Ffi {}
     deps: [
-        Dep { name: "circulate.api" }
+        Dep { name: "vein.api" }
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "tls", source: .Blood, caps: [.Fs] }
         Dep { name: "xml", source: .Blood }

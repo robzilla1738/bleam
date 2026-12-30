@@ -1,8 +1,8 @@
 /// What watching together looks like: who is there, how others get in, and which rooms are open.
-namespace circulate.app
+namespace vein.app
 
 /// The faces of a room's people next to each other, without the viewer's own.
-fn faces(mut v: stage.Ui<Msg>, r: circulate.api.Room, size: f32) {
+fn faces(mut v: stage.Ui<Msg>, r: vein.api.Room, size: f32) {
     let left: u64 = 4
     v.row(stage.Style { gap: 4.0, ghost: true }) { mut v =>
         for p in r.people {
@@ -15,7 +15,7 @@ fn faces(mut v: stage.Ui<Msg>, r: circulate.api.Room, size: f32) {
 }
 
 /// The address that brings someone else into a room.
-fn App.room_link(a: App, r: circulate.api.Room) -> str { "${a.base()}/together/${r.id}" }
+fn App.room_link(a: App, r: vein.api.Room) -> str { "${a.base()}/together/${r.id}" }
 
 /// Whether the film that is on can be watched together: a share link's guests have no account to do it with.
 fn App.sociable(a: App) -> bool { a.on() && a.me is .Some(_) && a.playing[0].shared == "" }
@@ -61,7 +61,7 @@ fn room_menu(mut v: stage.Ui<Msg>, a: App, l: Look) {
 }
 
 /// The film of a room as a tile shows it: as far as the room is, not as far as this viewer once got.
-priv fn scene(r: circulate.api.Room) -> circulate.api.Card { circulate.api.Card { position: r.position, watched: false, ..r.item.clone() } }
+priv fn scene(r: vein.api.Room) -> vein.api.Card { vein.api.Card { position: r.position, watched: false, ..r.item.clone() } }
 
 /// The rooms someone could join, on the home page.
 fn open_rooms(mut v: stage.Ui<Msg>, a: App, l: Look) {

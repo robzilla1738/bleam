@@ -3,7 +3,7 @@
 ///
 /// Every part of the server holds the same `std.sync.Mutex<State>`, named `hub`. What happens inside
 /// `hub.with` stays short, because it blocks everyone else.
-namespace circulate.server.hub
+namespace vein.server.hub
 
 /// A run of the converter for one playback: files it has finished, from `from` on.
 pub struct Run {
@@ -12,7 +12,7 @@ pub struct Run {
     /// Where it was asked to start, in milliseconds.
     pub from: i64
     pub paused: bool
-    pub pieces: Vec<circulate.server.hls.Piece>
+    pub pieces: Vec<vein.server.hls.Piece>
     pub done: bool
     pub failed: str
 }
@@ -25,13 +25,13 @@ pub struct Play {
     pub hue: i64
     pub device: str
     pub item: i64
-    pub card: circulate.api.Card
+    pub card: vein.api.Card
     pub file: i64
     pub path: str
-    pub probe: circulate.server.media.Probe
-    pub plan: circulate.server.decide.Plan
+    pub probe: vein.server.media.Probe
+    pub plan: vein.server.decide.Plan
     pub bounds: Vec<i64>
-    pub subtitles: Vec<circulate.api.Subtitle>
+    pub subtitles: Vec<vein.api.Subtitle>
     pub started_at: i64
     /// When a request or a progress report last arrived.
     pub seen: i64
@@ -77,23 +77,23 @@ pub struct Failures { pub key: str, pub count: i64, pub until: i64 }
 
 pub struct State {
     pub plays: Vec<Play>
-    pub scans: Vec<circulate.api.Scan>
+    pub scans: Vec<vein.api.Scan>
     pub pending: Vec<Pending>
     pub failures: Vec<Failures>
     /// Libraries waiting to be scanned.
     pub queue: Vec<i64>
     /// Films waiting for their small pictures; the first is being worked on.
-    pub strips: Vec<circulate.server.strip.Job>
+    pub strips: Vec<vein.server.strip.Job>
     pub stopping: bool
     /// Playbacks the owner ended, kept so their players are told why.
     pub halted: Vec<str>
     /// Films people are watching together.
-    pub rooms: Vec<circulate.server.rooms.Room>
+    pub rooms: Vec<vein.server.rooms.Room>
     /// Where agents are talked to: one desk for each `Reach`, opened when the first agent comes.
     pub desks: Vec<mcp.http.Server>
     pub guests: Vec<Guest>
     /// Open apps, which can be told what to play.
-    pub screens: Vec<circulate.server.screens.Screen>
+    pub screens: Vec<vein.server.screens.Screen>
 }
 
 pub fn State.new() -> State {
@@ -142,7 +142,7 @@ pub fn State.reap(mut s: State, now: i64) -> Vec<Ended> {
     s.rooms.retain({ r => !r.over(now) })
     s.pending.retain({ p => now - p.created_at < 600_000 })
     s.guests.retain({ g => g.until > now })
-    circulate.server.screens.settle(mut s.screens, now)
+    vein.server.screens.settle(mut s.screens, now)
     s.failures.retain({ f => f.until > now })
     out
 }
@@ -171,7 +171,7 @@ pub fn State.failed(mut s: State, key: str, now: i64) {
 pub fn State.succeeded(mut s: State, key: str) { s.failures.retain({ f => f.key != key }) }
 
 /// Queues small pictures for a film unless they are already on their way.
-pub fn State.request_strip(mut s: State, j: circulate.server.strip.Job) {
+pub fn State.request_strip(mut s: State, j: vein.server.strip.Job) {
     for x in s.strips { if x.folder == j.folder { return } }
     s.strips.push(j.clone())
 }

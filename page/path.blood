@@ -1,5 +1,5 @@
 /// Icons as lines and curves, for screens that don't read SVG themselves.
-namespace circulate.page
+namespace vein.page
 
 @derive(Eq, Show, Copy)
 pub enum Stroke { Move(f64, f64), Line(f64, f64), Curve { ax: f64, ay: f64, bx: f64, by: f64, x: f64, y: f64 }, Close }
@@ -202,7 +202,7 @@ test "an arc is round" {
 
 test "every icon has an outline" {
     for name in [
-        "circulate", "play", "pause", "home", "search", "gear", "airplay", "tv", "person", "spinner", "captions", "tune", "expand", "share",
+        "vein", "play", "pause", "home", "search", "gear", "airplay", "tv", "person", "spinner", "captions", "tune", "expand", "share",
     ] {
         let d = icon(name)
         let o = outline(d[2..])

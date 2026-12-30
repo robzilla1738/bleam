@@ -1,5 +1,5 @@
 /// What each message does.
-namespace circulate.app
+namespace vein.app
 
 priv const SECOND: i64 = 1_000
 
@@ -159,7 +159,7 @@ fn App.visit(mut a: App, mut fx: Vec<Effect>, p: Page) {
             a.welcome = .Waiting
             a.ask(mut fx, .Welcome(code.clone()), "GET", "/api/invite/$code", "")
         },
-        .Pair => a.ask(mut fx, .PairStart, "POST", "/api/link", std.json.encode(circulate.api.LinkDraft { device: a.env.name.clone() })),
+        .Pair => a.ask(mut fx, .PairStart, "POST", "/api/link", std.json.encode(vein.api.LinkDraft { device: a.env.name.clone() })),
         .Server(t) => match t {
             .Activity => a.ask(mut fx, .Activity, "GET", "/api/activity", ""),
             .Libraries => a.ask(mut fx, .Libraries, "GET", "/api/libraries", ""),
@@ -285,12 +285,12 @@ fn App.fill_grid(mut a: App, mut fx: Vec<Effect>, id: i64, again: bool) {
     a.ask(mut fx, .Grid(id), "GET", "/api/libraries/$id/items?$q", "")
 }
 
-pub fn App.title(a: App, id: i64) -> Option<circulate.api.Detail> {
+pub fn App.title(a: App, id: i64) -> Option<vein.api.Detail> {
     for d in a.titles { if d.card.id == id { return .Some(d.clone()) } }
     .None
 }
 
-fn App.store_title(mut a: App, move d: circulate.api.Detail) {
+fn App.store_title(mut a: App, move d: vein.api.Detail) {
     a.titles.retain({ t => t.card.id != d.card.id })
     if a.titles.len() > 40 { a.titles = a.titles[1..].to_vec() }
     a.titles.push(d)
@@ -306,7 +306,7 @@ fn App.request_play(mut a: App, mut fx: Vec<Effect>, item: i64, audio: i64, shar
 
 fn App.send_play(mut a: App, mut fx: Vec<Effect>, want: Want, item: i64, audio: i64, shared: str, ahead: bool) {
     let instead_of = if a.on() { a.playing[0].info.session.clone() } else { "" }
-    let r = circulate.api.PlayRequest { item, caps: a.env.caps.clone(), quality: a.saved.quality, audio, file: 0, instead_of, ahead }
+    let r = vein.api.PlayRequest { item, caps: a.env.caps.clone(), quality: a.saved.quality, audio, file: 0, instead_of, ahead }
     a.ask(mut fx, want, "POST", if shared == "" { "/api/play" } else { "/api/shared/$shared/play" }, std.json.encode(r))
 }
 
@@ -335,7 +335,7 @@ fn App.hopes(mut a: App) -> bool {
 }
 
 /// The server said how: start it. A film opens the player.
-fn App.begin(mut a: App, mut fx: Vec<Effect>, info: circulate.api.PlayInfo, shared: str) {
+fn App.begin(mut a: App, mut fx: Vec<Effect>, info: vein.api.PlayInfo, shared: str) {
     let .Some(o) = a.opening else { return }
     a.queue = o.queue.clone()
     a.turn = o.turn
@@ -361,8 +361,8 @@ fn App.begin(mut a: App, mut fx: Vec<Effect>, info: circulate.api.PlayInfo, shar
 }
 
 /// Makes `given` what is on, from `start`.
-fn App.adopt(mut a: App, given: circulate.api.PlayInfo, shared: str, start: i64) {
-    let info = circulate.api.PlayInfo { next: a.after(given), ..given.clone() }
+fn App.adopt(mut a: App, given: vein.api.PlayInfo, shared: str, start: i64) {
+    let info = vein.api.PlayInfo { next: a.after(given), ..given.clone() }
     let next = Playing {
         info: info.clone(), position: start, buffered: start, shared: shared.clone(), shown_until: a.env.now + LINGER, reported: a.env.now,
     }
@@ -403,7 +403,7 @@ fn App.fetch_cues(mut a: App, mut fx: Vec<Effect>, index: i64) {
 fn App.report(mut a: App, mut fx: Vec<Effect>, state: str) {
     if !a.on() { return }
     let p = a.playing[0]
-    let body = std.json.encode(circulate.api.Progress {
+    let body = std.json.encode(vein.api.Progress {
         session: p.info.session.clone(), item: p.info.item.id, position: p.position, duration: p.info.duration, state: state.clone(),
     })
     a.ask(mut fx, .Report(p.info.session.clone()), "POST", "/api/progress", body)
@@ -457,7 +457,7 @@ fn App.play_next(mut a: App, mut fx: Vec<Effect>) {
 }
 
 /// How to open `next`, from its beginning, as part of what is on.
-fn App.leading_to(a: App, next: circulate.api.Card, onward: bool) -> Opening {
+fn App.leading_to(a: App, next: vein.api.Card, onward: bool) -> Opening {
     let along = a.turn + 1 < a.queue.len() && !stands_for(a.queue[a.turn], next) && stands_for(a.queue[a.turn + 1], next)
     Opening { queue: a.queue.clone(), turn: if along { a.turn + 1 } else { a.turn }, start: 0, onward }
 }
@@ -584,18 +584,18 @@ fn App.submit(mut a: App, mut fx: Vec<Effect>) {
     let sheet = a.sheet.clone()
     match sheet {
         .NewKey => a.send_form(mut fx, .AgentMade, "POST", "/api/agents", std.json.encode(
-            circulate.api.AgentDraft { name: f.note, reach: f.reach },
+            vein.api.AgentDraft { name: f.note, reach: f.reach },
         )),
         .Share(id) => a.send_form(mut fx, .ShareMade, "POST", "/api/shares", std.json.encode(
-            circulate.api.ShareDraft { item: id, days: f.days, max_views: f.plays },
+            vein.api.ShareDraft { item: id, days: f.days, max_views: f.plays },
         )),
-        .Edit(id) => a.send_form(mut fx, .Edited(id), "PUT", "/api/items/$id", std.json.encode(circulate.api.ItemDraft {
+        .Edit(id) => a.send_form(mut fx, .Edited(id), "PUT", "/api/items/$id", std.json.encode(vein.api.ItemDraft {
             title: f.title, year: std.num.parse_i64(f.year.trim()) ?? 0, overview: f.overview, rating: .Some(f.rating),
         })),
         .Library(id) => {
             let paths = f.paths
             if f.path.trim() != "" { paths.push(f.path.trim()) }
-            let d = std.json.encode(circulate.api.LibraryDraft { name: f.library_name, kind: f.kind, paths })
+            let d = std.json.encode(vein.api.LibraryDraft { name: f.library_name, kind: f.kind, paths })
             if id > 0 {
                 a.send_form(mut fx, .LibrarySaved, "PUT", "/api/libraries/$id", d)
             } else {
@@ -603,24 +603,24 @@ fn App.submit(mut a: App, mut fx: Vec<Effect>) {
             }
         },
         .Gather(c) => a.send_form(mut fx, .CollectionMade, "POST", "/api/collections", std.json.encode(
-            circulate.api.CollectionDraft { kind: f.kind, title: f.title, items: [c.id] },
+            vein.api.CollectionDraft { kind: f.kind, title: f.title, items: [c.id] },
         )),
         .Collection(id) => {
-            let d = std.json.encode(circulate.api.CollectionDraft { kind: f.kind, title: f.title, overview: f.overview })
+            let d = std.json.encode(vein.api.CollectionDraft { kind: f.kind, title: f.title, overview: f.overview })
             if id > 0 {
                 a.send_form(mut fx, .CollectionSaved, "PUT", "/api/collections/$id", d)
             } else {
                 a.send_form(mut fx, .CollectionMade, "POST", "/api/collections", d)
             }
         },
-        .Invite => a.send_form(mut fx, .InviteMade, "POST", "/api/invites", std.json.encode(circulate.api.InviteDraft {
+        .Invite => a.send_form(mut fx, .InviteMade, "POST", "/api/invites", std.json.encode(vein.api.InviteDraft {
             note: f.note, libraries: f.picked, days: f.days, max_age: f.max_age, unrated: f.unrated,
         })),
-        .Access(id) => a.send_form(mut fx, .PersonSaved, "PUT", "/api/people/$id", std.json.encode(circulate.api.AccessDraft {
+        .Access(id) => a.send_form(mut fx, .PersonSaved, "PUT", "/api/people/$id", std.json.encode(vein.api.AccessDraft {
             libraries: f.picked, can_download: f.download, max_age: f.max_age, unrated: f.unrated,
         })),
         .Reset(id) => a.send_form(mut fx, .PasswordReset, "POST", "/api/people/$id", std.json.encode(
-            circulate.api.PasswordChange { current: "", password: f.new_password },
+            vein.api.PasswordChange { current: "", password: f.new_password },
         )),
         _ => {
             let page = a.page()
@@ -638,14 +638,14 @@ fn App.submit(mut a: App, mut fx: Vec<Effect>) {
                     }
                 },
                 .Setup => a.send_form(mut fx, .SignedIn, "POST", "/api/setup", std.json.encode(
-                    circulate.api.Setup { server_name: f.server_name, name: f.name, password: f.password, device },
+                    vein.api.Setup { server_name: f.server_name, name: f.name, password: f.password, device },
                 )),
                 .SignIn => a.send_form(mut fx, .SignedIn, "POST", "/api/sign-in", std.json.encode(
-                    circulate.api.Credentials { name: f.name, password: f.password, device },
+                    vein.api.Credentials { name: f.name, password: f.password, device },
                 )),
                 .Join(code) => if a.welcome is .Ready(_) {
                     a.send_form(mut fx, .SignedIn, "POST", "/api/join", std.json.encode(
-                        circulate.api.Join { code, name: f.name, password: f.password, device },
+                        vein.api.Join { code, name: f.name, password: f.password, device },
                     ))
                 } else if f.code.trim() != "" {
                     let c = std.text.ascii_upper_str(f.code.trim()).clone()
@@ -655,11 +655,11 @@ fn App.submit(mut a: App, mut fx: Vec<Effect>) {
                 .You => if f.code.trim() != "" { a.send_form(mut fx, .Approved, "POST", "/api/link/${f.code.trim()}/approve", "") }
                     else {
                         a.send_form(mut fx, .PasswordChanged, "POST", "/api/me/password", std.json.encode(
-                            circulate.api.PasswordChange { current: f.password, password: f.new_password },
+                            vein.api.PasswordChange { current: f.password, password: f.new_password },
                         ))
                     },
                 .Allow(_) => a.answer_door(mut fx, true),
-                .Server(_) => a.send_form(mut fx, .SettingsSaved, "PUT", "/api/settings", std.json.encode(circulate.api.SettingsDraft {
+                .Server(_) => a.send_form(mut fx, .SettingsSaved, "PUT", "/api/settings", std.json.encode(vein.api.SettingsDraft {
                     server_name: f.server_name, public_url: f.public_url, tmdb_key: f.tmdb_key, transcode_height: f.height,
                     strips: f.strips, nearby: f.nearby,
                 })),

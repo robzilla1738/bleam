@@ -1,4 +1,4 @@
-namespace circulate.server.ages
+namespace vein.server.ages
 
 test "marks from many countries become ages" {
     let known: Vec<(str, i64)> = [

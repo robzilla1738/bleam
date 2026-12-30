@@ -1,5 +1,5 @@
-/// The pages before Circulate knows who is watching, and the page about them once it does.
-namespace circulate.app
+/// The pages before Vein knows who is watching, and the page about them once it does.
+namespace vein.app
 
 /// A box for one part of the open form.
 pub fn entry(mut v: stage.Ui<Msg>, l: Look, label: str, b: Box, value: str, hint: str, kind: stage.Entry = .Text, focus: bool = false) {
@@ -83,7 +83,7 @@ pub fn setup(mut v: stage.Ui<Msg>, a: App, l: Look) {
         entry(mut v, l, "Server name", .ServerName, a.forms.server_name, "The Attic", .Text, true)
         entry(mut v, l, "Your name", .Name, a.forms.name, "")
         entry(mut v, l, "Password", .Password, a.forms.password, "At least 8 characters", .Secret)
-        send_button(mut v, a, l, "Start Circulate")
+        send_button(mut v, a, l, "Start Vein")
         if a.info is .Some(i) {
             if !i.ffmpeg {
                 trouble(
@@ -95,7 +95,7 @@ pub fn setup(mut v: stage.Ui<Msg>, a: App, l: Look) {
 }
 
 pub fn sign_in(mut v: stage.Ui<Msg>, a: App, l: Look) {
-    let name = match a.info { .Some(i) => i.name.clone(), .None => "Circulate" }
+    let name = match a.info { .Some(i) => i.name.clone(), .None => "Vein" }
     booth(mut v, l, "sign-in", 400.0) { mut v =>
         intro(mut v, l, name, "")
         entry(mut v, l, "Name", .Name, a.forms.name, "", .Text, true)
@@ -243,7 +243,7 @@ pub fn you(mut v: stage.Ui<Msg>, a: App, l: Look) {
                 }
             }
             if l.form != .Tv {
-                section(mut v, l, "Sign in a TV", "Open Circulate on the TV and type the code it shows.") { mut v =>
+                section(mut v, l, "Sign in a TV", "Open Vein on the TV and type the code it shows.") { mut v =>
                     v.row(stage.Style { gap: 10.0, align: .End }) { mut v =>
                         v.stack(stage.Style { w: .Px(180.0) }) { mut v => entry(mut v, l, "", .Code, a.forms.code, "Code", .Address) }
                         button(mut v, l, .Quiet, "", "Sign it in", .Submit)

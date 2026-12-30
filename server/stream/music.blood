@@ -1,40 +1,40 @@
 /// Playing music: always one whole file, either the original or a converted copy.
-namespace circulate.server.stream
+namespace vein.server.stream
 
 /// Opens a track. The next one can be opened while this one plays, so nothing has to wait between them.
 fn listen(
-    o: Opening, p: circulate.server.media.Probe, data: str, tools: circulate.server.convert.Tools,
-    hub: std.sync.Mutex<circulate.server.hub.State>,
-) -> circulate.api.PlayInfo
-    needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error }
+    o: Opening, p: vein.server.media.Probe, data: str, tools: vein.server.convert.Tools,
+    hub: std.sync.Mutex<vein.server.hub.State>,
+) -> vein.api.PlayInfo
+    needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random } fails { vein.server.auth.Refused, sql.Error }
 {
-    let plan = circulate.server.decide.listen(p, o.request.caps)
-    let direct = plan.mode == circulate.server.decide.DIRECT
+    let plan = vein.server.decide.listen(p, o.request.caps)
+    let direct = plan.mode == vein.server.decide.DIRECT
     if !direct && !tools.ffmpeg {
-        fail circulate.server.auth.no(503, "This track needs converting, and ffmpeg isn't installed on the server.")
+        fail vein.server.auth.no(503, "This track needs converting, and ffmpeg isn't installed on the server.")
     }
     let path = if direct { o.file.path.clone() } else { copy(o.file, plan, data)? }
-    let id = circulate.server.auth.token()?
-    let mime = circulate.server.wire.mime_of(path)
+    let id = vein.server.auth.token()?
+    let mime = vein.server.wire.mime_of(path)
     note(o.play(id, path, p, plan, 0), o.request.instead_of, hub)?
-    circulate.api.PlayInfo {
+    vein.api.PlayInfo {
         session: id.clone(), item: o.card.clone(), mode: plan.mode.clone(), reason: plan.reason.clone(), url: "/play/$id/file", mime,
         duration: p.duration, start: 0, quality: 0, qualities: [0], audio: plan.audio_index, audio_tracks: [], subtitles: [],
-        chapters: circulate.server.catalog.chapters_of(p), next: .None,
+        chapters: vein.server.catalog.chapters_of(p), next: .None,
     }
 }
 
 /// The path of a converted copy of a track, made on first use.
 priv fn copy(
-    f: circulate.server.catalog.FileRow, plan: circulate.server.decide.Plan, data: str,
-) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { circulate.server.auth.Refused } {
+    f: vein.server.catalog.FileRow, plan: vein.server.decide.Plan, data: str,
+) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { vein.server.auth.Refused } {
     let st = std.sys.Fs.stat(f.path) catch {
-        std.sys.IoError { .. } => fail circulate.server.auth.no(404, "The file for this track is missing.")
+        std.sys.IoError { .. } => fail vein.server.auth.no(404, "The file for this track is missing.")
     }
-    let out = "$data/cache/music/${circulate.server.art.version_of(f.path, st.modified.ns / 1_000_000)}.${if plan.audio == "opus" { "webm" } else { "m4a" }}"
+    let out = "$data/cache/music/${vein.server.art.version_of(f.path, st.modified.ns / 1_000_000)}.${if plan.audio == "opus" { "webm" } else { "m4a" }}"
     if std.sys.Fs.exists(out) ?? false { return out }
     // Two listeners may ask at once: each writes its own file, and the last rename wins.
-    let partial = "$out.${circulate.server.schema.now()}.part"
+    let partial = "$out.${vein.server.schema.now()}.part"
     let cmd = std.sys.command("ffmpeg")
     for a in ["-v", "error", "-nostdin", "-y", "-i", "file:${f.path}", "-map", "0:${plan.audio_index}", "-map_metadata", "-1", "-ac", "2"] {
         cmd.args.push(a.clone())
@@ -50,10 +50,10 @@ priv fn copy(
     let done: Option<std.sys.Output> = try std.sys.Process.run(cmd)
     if done is .None {
         std.sys.Fs.remove(partial) ?? ()
-        fail circulate.server.auth.no(500, "ffmpeg couldn't convert this track.")
+        fail vein.server.auth.no(500, "ffmpeg couldn't convert this track.")
     }
     std.sys.Fs.rename(partial, out) catch {
-        std.sys.IoError { .. } => fail circulate.server.auth.no(500, "The data folder isn't writable.")
+        std.sys.IoError { .. } => fail vein.server.auth.no(500, "The data folder isn't writable.")
     }
     out
 }

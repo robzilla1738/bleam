@@ -1,8 +1,8 @@
-namespace circulate.server.routes
+namespace vein.server.routes
 
 /// A key for an agent of whoever `token` belongs to.
 priv fn agent(token: str, reach: str) -> str needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
-    match ask("POST /api/agents", token, "{\"name\":\"Helper\",\"reach\":\"$reach\"}").is<circulate.api.AgentKey>() {
+    match ask("POST /api/agents", token, "{\"name\":\"Helper\",\"reach\":\"$reach\"}").is<vein.api.AgentKey>() {
         .Some(k) => k.key.clone(), .None => ""
     }
 }
@@ -11,12 +11,12 @@ priv fn agent(token: str, reach: str) -> str needs { sql.Db, std.sys.Clock, std.
 priv fn tool(
     key: str, name: str, arguments: str,
 ) -> str needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
-    let hub = std.sync.Mutex.new(circulate.server.hub.State.new())
+    let hub = std.sync.Mutex.new(vein.server.hub.State.new())
     defer { let _ = std.sync.Mutex.into_inner(move hub) }
     tool_of(hub, key, name, arguments)
 }
 
-priv fn tool_of(hub: std.sync.Mutex<circulate.server.hub.State>, key: str, name: str, arguments: str) -> str
+priv fn tool_of(hub: std.sync.Mutex<vein.server.hub.State>, key: str, name: str, arguments: str) -> str
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio }
 {
     let meta = "{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}}"
@@ -42,11 +42,11 @@ test "an agent's key works at its own door only, and can be taken back" {
         // A device's own token isn't an agent's key, and the other way round.
         assert ask("POST /mcp", ada, "{}").status == 403
         let key = agent(ada, "manage")
-        assert key.starts_with("circulate_") && ask("GET /api/home", key, "").status == 403 && ask("GET /mcp", key, "").status == 405
+        assert key.starts_with("vein_") && ask("GET /api/home", key, "").status == 403 && ask("GET /mcp", key, "").status == 405
         assert ask("POST /api/agents", ada, "{\"name\":\"\",\"reach\":\"look\"}").status == 400 && agent(ada, "everything") == ""
         // It isn't one of someone's devices.
         assert !ask("GET /api/devices", ada, "").text.contains("Helper")
-        let .Some(all) = ask("GET /api/agents", ada, "").is<circulate.api.Agents>() else { assert false; return }
+        let .Some(all) = ask("GET /api/agents", ada, "").is<vein.api.Agents>() else { assert false; return }
         assert all.agents.len() == 1 && all.agents[0].name == "Helper" && all.agents[0].reach == "manage"
         assert tool(key, "server_status", "{}").contains("\"you\":\"Ada\"")
         assert tool(key, "server_status", "{}").contains("\"you\":\"Ada\"")
@@ -118,7 +118,7 @@ test "an agent that only knows the address is let in by its person, once" {
         stock()?
         let ada = owned()
         let bo = joined(ada)
-        let hub = std.sync.Mutex.new(circulate.server.hub.State.new())
+        let hub = std.sync.Mutex.new(vein.server.hub.State.new())
         defer { let _ = std.sync.Mutex.into_inner(move hub) }
         // The refusal says where to begin.
         let no = ask_of(hub, "POST /mcp", "", "{}")
@@ -160,7 +160,7 @@ test "an agent that only knows the address is let in by its person, once" {
         assert ask_of(hub, "POST /api/agents/knock/$question", bo, "{\"reach\":\"manage\"}").status == 403
         let .Some(yes) = ask_of(
             hub, "POST /api/agents/knock/$question", bo, "{\"reach\":\"look\"}",
-        ).is<circulate.api.Address>() else { assert false; return }
+        ).is<vein.api.Address>() else { assert false; return }
         assert yes.url.starts_with(
             "https://agent.example/back?a=b&code=",
         ) && carried(yes.url, "state") == "s 1" && carried(yes.url, "iss") == "http://films.example.com"
@@ -175,7 +175,7 @@ test "an agent that only knows the address is let in by its person, once" {
         // Someone who saw the code can't use it, and trying spends it.
         let .Some(again) = ask_of(
             hub, "POST /api/agents/knock/$question", bo, "{\"reach\":\"look\"}",
-        ).is<circulate.api.Address>() else { assert false; return }
+        ).is<vein.api.Address>() else { assert false; return }
         let seen = "grant_type=authorization_code&code=${carried(again.url, "code")}&client_id=$client&code_verifier"
         assert ask_of(hub, "POST /oauth/token", "", "$seen=a-guess").status == 400
             && ask_of(hub, "POST /oauth/token", "", "$seen=$verifier").status == 400
@@ -184,10 +184,10 @@ test "an agent that only knows the address is let in by its person, once" {
 }
 
 /// Opens an app for whoever `token` belongs to, which did what it is told before it is told, so nobody waits.
-priv fn opened(hub: std.sync.Mutex<circulate.server.hub.State>, token: str, state: str) -> str
+priv fn opened(hub: std.sync.Mutex<vein.server.hub.State>, token: str, state: str) -> str
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio }
 {
-    let .Some(s) = ask_of(hub, "POST /api/screens", token, "").is<circulate.api.Screens>() else { return "" }
+    let .Some(s) = ask_of(hub, "POST /api/screens", token, "").is<vein.api.Screens>() else { return "" }
     let id = s.screens[s.screens.len() - 1].id.clone()
     assert ask_of(hub, "PUT /api/screens/$id", token, "{\"item\":10,\"state\":\"$state\",\"position\":60000,\"rev\":99}").status == 200
     id
@@ -198,7 +198,7 @@ test "an agent plays something on its person's own devices, and on nobody else's
         stock()?
         let ada = owned()
         let bo = joined(ada)
-        let hub = std.sync.Mutex.new(circulate.server.hub.State.new())
+        let hub = std.sync.Mutex.new(vein.server.hub.State.new())
         defer { let _ = std.sync.Mutex.into_inner(move hub) }
         let (look, uses) = (agent(ada, "look"), agent(ada, "use"))
         let tv = opened(hub, ada, "playing")
@@ -214,7 +214,7 @@ test "an agent plays something on its person's own devices, and on nobody else's
         assert tool_of(hub, uses, "control_player", "{\"player\":\"$tv\",\"action\":\"seek\"}").contains("say \"to\" too")
         assert !tool_of(hub, uses, "control_player", "{\"player\":\"$tv\",\"action\":\"seek\",\"to\":\"1:00\"}").starts_with("-")
         // The TV hears all of it, in order.
-        let .Some(heard) = ask_of(hub, "GET /api/screens/$tv?rev=1", ada, "").is<circulate.api.Screens>() else { assert false; return }
+        let .Some(heard) = ask_of(hub, "GET /api/screens/$tv?rev=1", ada, "").is<vein.api.Screens>() else { assert false; return }
         assert heard.orders.len() == 2
             && heard.orders[0].items[0].id == 11
             && heard.orders[0].ask.position == 10_000

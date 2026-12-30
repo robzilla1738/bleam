@@ -1,7 +1,7 @@
 /// What a media file contains, and how to name it for people and for players.
-namespace circulate.server.media
+namespace vein.server.media
 
-/// One stream of a file as ffprobe reports it, trimmed to what Circulate uses.
+/// One stream of a file as ffprobe reports it, trimmed to what Vein uses.
 @derive(std.Json, Eq, Show)
 pub struct Stream {
     pub index: i64
@@ -148,8 +148,8 @@ pub fn label(s: Stream) -> str {
     std.text.join(parts, ", ")
 }
 
-pub fn Stream.track(s: Stream) -> circulate.api.Track {
-    circulate.api.Track {
+pub fn Stream.track(s: Stream) -> vein.api.Track {
+    vein.api.Track {
         index: s.index, kind: s.kind.clone(), codec: s.codec.clone(), language: language_tag(s.language),
         label: label(s), channels: s.channels, width: s.width, height: s.height,
         default: s.default, forced: s.forced, external: "",

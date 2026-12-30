@@ -1,5 +1,5 @@
 /// Playback: opening it, converting for it, and handing out its pieces.
-namespace circulate.server.stream
+namespace vein.server.stream
 
 /// How far a run may get ahead of the viewer before it rests, and when it resumes.
 priv const REST: i64 = 150_000
@@ -19,10 +19,10 @@ pub struct Opening {
     pub user_name: str
     pub hue: i64
     pub device: str
-    pub card: circulate.api.Card
-    pub file: circulate.server.catalog.FileRow
-    pub request: circulate.api.PlayRequest
-    pub next: Option<circulate.api.Card>
+    pub card: vein.api.Card
+    pub file: vein.server.catalog.FileRow
+    pub request: vein.api.PlayRequest
+    pub next: Option<vein.api.Card>
     /// The tallest picture the owner lets this server convert to, or 0.
     pub most: i64 = 0
     pub share: str = ""
@@ -32,78 +32,78 @@ pub struct Opening {
 
 /// Opens a playback and says how to play it.
 pub fn open(
-    o: Opening, data: str, tools: circulate.server.convert.Tools, hub: std.sync.Mutex<circulate.server.hub.State>,
-) -> circulate.api.PlayInfo
-    needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error }
+    o: Opening, data: str, tools: vein.server.convert.Tools, hub: std.sync.Mutex<vein.server.hub.State>,
+) -> vein.api.PlayInfo
+    needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random } fails { vein.server.auth.Refused, sql.Error }
 {
     let path = o.file.path.clone()
     if !(std.sys.Fs.exists(path) ?? false) {
-        fail circulate.server.auth.no(404, "The file for this title is missing. Its drive may be disconnected.")
+        fail vein.server.auth.no(404, "The file for this title is missing. Its drive may be disconnected.")
     }
     let p = o.file.read()
     if p.is_music() { return listen(o, p, data, tools, hub)? }
     let caps = o.request.caps
     let sides = sidecars(path)
-    let keys = if caps.containers.contains(p.container) && !caps.hls { [] } else { circulate.server.keyframes.read(path) ?? [] }
-    let plan = circulate.server.decide.plan(p, caps, o.request.quality, o.request.audio, true)
+    let keys = if caps.containers.contains(p.container) && !caps.hls { [] } else { vein.server.keyframes.read(path) ?? [] }
+    let plan = vein.server.decide.plan(p, caps, o.request.quality, o.request.audio, true)
     // The index is only read when the plan could use it: opening a large file on a slow disk takes a moment.
-    if plan.mode == circulate.server.decide.REMUX && keys.len() == 0 { keys = circulate.server.keyframes.read(path) ?? [] }
-    if plan.mode == circulate.server.decide.REMUX && keys.len() == 0 {
-        plan = circulate.server.decide.plan(p, caps, o.request.quality, o.request.audio, false)
+    if plan.mode == vein.server.decide.REMUX && keys.len() == 0 { keys = vein.server.keyframes.read(path) ?? [] }
+    if plan.mode == vein.server.decide.REMUX && keys.len() == 0 {
+        plan = vein.server.decide.plan(p, caps, o.request.quality, o.request.audio, false)
     }
-    if plan.mode == circulate.server.decide.DIRECT && caps.hls && sides.len() > 0 && keys.len() > 0 { plan = plan.packaged() }
+    if plan.mode == vein.server.decide.DIRECT && caps.hls && sides.len() > 0 && keys.len() > 0 { plan = plan.packaged() }
     plan = plan.held_to(o.most)
-    if plan.mode != circulate.server.decide.DIRECT && !tools.ffmpeg {
-        fail circulate.server.auth.no(503, "This title needs converting, and ffmpeg isn't installed on the server.")
+    if plan.mode != vein.server.decide.DIRECT && !tools.ffmpeg {
+        fail vein.server.auth.no(503, "This title needs converting, and ffmpeg isn't installed on the server.")
     }
-    let id = circulate.server.auth.token()?
-    let bounds: Vec<i64> = if plan.mode == circulate.server.decide.DIRECT { [0, p.duration] }
-        else if plan.copy_video { circulate.server.hls.on_keyframes(keys, p.duration) }
-        else { circulate.server.hls.even(p.duration) }
+    let id = vein.server.auth.token()?
+    let bounds: Vec<i64> = if plan.mode == vein.server.decide.DIRECT { [0, p.duration] }
+        else if plan.copy_video { vein.server.hls.on_keyframes(keys, p.duration) }
+        else { vein.server.hls.even(p.duration) }
 
-    let subtitles: Vec<circulate.api.Subtitle> = []
+    let subtitles: Vec<vein.api.Subtitle> = []
     for s in p.streams {
-        if s.kind != "subtitle" || !circulate.server.media.is_text_subtitle(s.codec) { continue }
-        subtitles.push(circulate.api.Subtitle {
-            index: s.index, label: circulate.server.media.label(s), language: circulate.server.media.language_tag(s.language),
+        if s.kind != "subtitle" || !vein.server.media.is_text_subtitle(s.codec) { continue }
+        subtitles.push(vein.api.Subtitle {
+            index: s.index, label: vein.server.media.label(s), language: vein.server.media.language_tag(s.language),
             url: "/play/$id/sub-${s.index}.vtt", default: s.default && s.forced,
         })
     }
     for i in 0..sides.len() {
         let side = sides[i]
-        subtitles.push(circulate.api.Subtitle {
+        subtitles.push(vein.api.Subtitle {
             index: SIDECAR + i.to_i64(), label: side.label.clone(), language: side.language.clone(),
             url: "/play/$id/sub-${SIDECAR + i.to_i64()}.vtt", default: false,
         })
     }
-    let audio_tracks: Vec<circulate.api.Track> = []
+    let audio_tracks: Vec<vein.api.Track> = []
     for s in p.streams { if s.kind == "audio" { audio_tracks.push(s.track()) } }
-    let v = p.video() ?? circulate.server.media.Stream { index: 0, kind: "video", codec: "" }
+    let v = p.video() ?? vein.server.media.Stream { index: 0, kind: "video", codec: "" }
     let card = o.card
     let near_end = card.duration > 0 && card.position > card.duration * 95 / 100
     let start = if card.position < 15_000 || near_end || o.user == 0 { 0 } else { card.position }
-    let direct = plan.mode == circulate.server.decide.DIRECT
-    let strip = if tools.ffmpeg { circulate.server.strip.job(data, o.file.id, path, p) } else { Option<circulate.server.strip.Job>.None }
-    let info = circulate.api.PlayInfo {
+    let direct = plan.mode == vein.server.decide.DIRECT
+    let strip = if tools.ffmpeg { vein.server.strip.job(data, o.file.id, path, p) } else { Option<vein.server.strip.Job>.None }
+    let info = vein.api.PlayInfo {
         session: id.clone(), item: card.clone(), mode: plan.mode.clone(), reason: plan.reason.clone(),
         url: if direct { "/play/$id/file" } else { "/play/$id/index.m3u8" },
         mime: if !direct {
-            "video/mp4; codecs=\"${circulate.server.convert.codecs(plan, p)}\""
+            "video/mp4; codecs=\"${vein.server.convert.codecs(plan, p)}\""
         } else if p.container == "webm" {
             "video/webm"
         } else {
             "video/mp4"
         },
         duration: p.duration, start, quality: o.request.quality,
-        qualities: if tools.ffmpeg { circulate.server.decide.qualities(v.height) } else { [0] },
-        audio: plan.audio_index, audio_tracks, subtitles: subtitles.clone(), chapters: circulate.server.catalog.chapters_of(p),
+        qualities: if tools.ffmpeg { vein.server.decide.qualities(v.height) } else { [0] },
+        audio: plan.audio_index, audio_tracks, subtitles: subtitles.clone(), chapters: vein.server.catalog.chapters_of(p),
         next: o.next.clone(),
-        strip: match strip { .Some(j) => .Some(circulate.server.strip.describe(j, "/play/$id/strip-")), .None => .None },
+        strip: match strip { .Some(j) => .Some(vein.server.strip.describe(j, "/play/$id/strip-")), .None => .None },
     }
-    if o.strips { if strip is .Some(j) { if !circulate.server.strip.finished(j.folder) { hub.with({ mut s => s.request_strip(j) }) } } }
+    if o.strips { if strip is .Some(j) { if !vein.server.strip.finished(j.folder) { hub.with({ mut s => s.request_strip(j) }) } } }
     let play = o.play(id, path, p, plan, start)
     note(
-        circulate.server.hub.Play { bounds, subtitles, strip: match strip { .Some(j) => j.folder.clone(), .None => "" }, ..play },
+        vein.server.hub.Play { bounds, subtitles, strip: match strip { .Some(j) => j.folder.clone(), .None => "" }, ..play },
         o.request.instead_of, hub,
     )?
     info
@@ -111,10 +111,10 @@ pub fn open(
 
 /// A playback with nothing converted for it yet.
 fn Opening.play(
-    o: Opening, id: str, path: str, p: circulate.server.media.Probe, plan: circulate.server.decide.Plan, start: i64,
-) -> circulate.server.hub.Play needs { std.sys.Clock } {
-    let now = circulate.server.schema.now()
-    circulate.server.hub.Play {
+    o: Opening, id: str, path: str, p: vein.server.media.Probe, plan: vein.server.decide.Plan, start: i64,
+) -> vein.server.hub.Play needs { std.sys.Clock } {
+    let now = vein.server.schema.now()
+    vein.server.hub.Play {
         id: id.clone(), user: o.user, user_name: o.user_name.clone(), hue: o.hue, device: o.device.clone(), item: o.card.id,
         card: o.card.clone(),
         file: o.file.id, path: path.clone(), probe: p.clone(), plan: plan.clone(), bounds: [], subtitles: [], started_at: now, seen: now,
@@ -126,7 +126,7 @@ fn Opening.play(
 
 /// Puts a playback on the list and in the history, in place of the one it takes over from. One that waits its
 /// turn gets its place in the history when it starts.
-fn note(move play: circulate.server.hub.Play, instead_of: str, hub: std.sync.Mutex<circulate.server.hub.State>) needs { sql.Db } fails {
+fn note(move play: vein.server.hub.Play, instead_of: str, hub: std.sync.Mutex<vein.server.hub.State>) needs { sql.Db } fails {
     sql.Error
 } {
     let waits = play.state == "ready"
@@ -138,7 +138,7 @@ fn note(move play: circulate.server.hub.Play, instead_of: str, hub: std.sync.Mut
 }
 
 /// Adds a playback to its viewer's history.
-pub fn write_down(p: circulate.server.hub.Play) needs { sql.Db } fails { sql.Error } {
+pub fn write_down(p: vein.server.hub.Play) needs { sql.Db } fails { sql.Error } {
     let _ = sql"INSERT INTO viewings(session, user, item, device, mode, started_at)
         VALUES(${p.id}, NULLIF(${p.user}, 0), ${p.item}, ${p.device}, ${p.plan.mode}, ${p.started_at})".exec()?
 }
@@ -150,16 +150,16 @@ pub struct Side { pub path: str, pub label: str, pub language: str }
 
 /// Subtitle files beside a video: `Heat (1995).en.srt`, `Heat (1995).forced.eng.ass`.
 pub fn sidecars(path: str) -> Vec<Side> needs { std.sys.Fs } {
-    let dir = circulate.server.names.folder(path)
-    let stem = circulate.server.names.stem(path)
+    let dir = vein.server.names.folder(path)
+    let stem = vein.server.names.stem(path)
     let names: Vec<str> = []
     for e in std.sys.Fs.list(dir) ?? [] { names.push(e.name.clone()) }
     names.sort()
     let out: Vec<Side> = []
     for name in names {
-        let ext = circulate.server.names.extension(name)
+        let ext = vein.server.names.extension(name)
         if !(ext == "srt" || ext == "vtt" || ext == "ass" || ext == "ssa") || !name.starts_with(stem) { continue }
-        let own = circulate.server.names.stem(name)
+        let own = vein.server.names.stem(name)
         let tail = own[stem.len()..].clone()
         // `Film 2.srt` isn't a subtitle of `Film.mkv`.
         if tail != "" && !tail.starts_with(".") { continue }
@@ -170,22 +170,22 @@ pub fn sidecars(path: str) -> Vec<Side> needs { std.sys.Fs } {
             let low = std.text.ascii_lower_str(w)
             if low == "forced" { forced = true }
             else if low == "sdh" || low == "cc" || low == "hi" && language != "" { sdh = true }
-            else if low.len() >= 2 && low.len() <= 3 && circulate.server.media.language_name(low) != low && language == "" {
+            else if low.len() >= 2 && low.len() <= 3 && vein.server.media.language_name(low) != low && language == "" {
                 language = low.clone()
             }
         }
-        let label = circulate.server.media.language_name(language)
+        let label = vein.server.media.language_name(language)
         if label == "" { label = "Subtitles" }
         if forced { label.push(", Forced") }
         if sdh { label.push(", SDH") }
-        out.push(Side { path: "$dir/$name", label, language: circulate.server.media.language_tag(language) })
+        out.push(Side { path: "$dir/$name", label, language: vein.server.media.language_tag(language) })
     }
     out
 }
 
 /// The path of one subtitle as WebVTT, converting it on first use.
-pub fn subtitle(data: str, hub: std.sync.Mutex<circulate.server.hub.State>, id: str, index: i64) -> str
-    needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { circulate.server.auth.Refused }
+pub fn subtitle(data: str, hub: std.sync.Mutex<vein.server.hub.State>, id: str, index: i64) -> str
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { vein.server.auth.Refused }
 {
     let found = hub.with({ mut s =>
         match s.play(id) {
@@ -193,24 +193,24 @@ pub fn subtitle(data: str, hub: std.sync.Mutex<circulate.server.hub.State>, id: 
             .None => Option<(str, i64)>.None,
         }
     })
-    let .Some(src) = found else { fail circulate.server.auth.no(404, "This playback has ended.") }
+    let .Some(src) = found else { fail vein.server.auth.no(404, "This playback has ended.") }
     let source = src.0.clone()
     let map = "0:$index"
     let name = "${src.1}-$index"
     if index >= SIDECAR {
         let sides = sidecars(source)
         let i = (index - SIDECAR).to_u64()
-        if i >= sides.len() { fail circulate.server.auth.no(404, "That subtitle file is gone.") }
+        if i >= sides.len() { fail vein.server.auth.no(404, "That subtitle file is gone.") }
         source = sides[i].path.clone()
         map = "0:0"
-        name = circulate.server.art.version_of(
-            source, (std.sys.Fs.stat(source) catch { _ => fail circulate.server.auth.no(404, "That subtitle file is gone.") }).modified.ns,
+        name = vein.server.art.version_of(
+            source, (std.sys.Fs.stat(source) catch { _ => fail vein.server.auth.no(404, "That subtitle file is gone.") }).modified.ns,
         )
     }
     let out = "$data/cache/subtitles/$name.vtt"
     if std.sys.Fs.exists(out) ?? false { return out }
     // Two viewers may ask at once: each writes its own file, and the last rename wins.
-    let partial = "$out.${circulate.server.schema.now()}.part"
+    let partial = "$out.${vein.server.schema.now()}.part"
     let cmd = std.sys.command("ffmpeg")
     for a in [
         "-v", "error", "-nostdin", "-y", "-i", "file:$source", "-map", map.clone(), "-c:s", "webvtt", "-f", "webvtt", "file:$partial",
@@ -219,9 +219,9 @@ pub fn subtitle(data: str, hub: std.sync.Mutex<circulate.server.hub.State>, id: 
     let done: Option<std.sys.Output> = try std.sys.Process.run(cmd)
     if done is .None {
         std.sys.Fs.remove(partial) ?? ()
-        fail circulate.server.auth.no(422, "These subtitles can't be read.")
+        fail vein.server.auth.no(422, "These subtitles can't be read.")
     }
-    std.sys.Fs.rename(partial, out) catch { _ => fail circulate.server.auth.no(500, "The subtitles couldn't be saved.") }
+    std.sys.Fs.rename(partial, out) catch { _ => fail vein.server.auth.no(500, "The subtitles couldn't be saved.") }
     out
 }
 
@@ -238,7 +238,7 @@ pub enum Look {
 }
 
 /// Decides without waiting. A new run is recorded here, so two requests never start the same one.
-pub fn look(mut p: circulate.server.hub.Play, k: i64, data: str) -> Look {
+pub fn look(mut p: vein.server.hub.Play, k: i64, data: str) -> Look {
     let i = k.to_u64()
     if k < 0 || i + 1 >= p.bounds.len() { return .Gone }
     p.wanted = k
@@ -271,7 +271,7 @@ pub fn look(mut p: circulate.server.hub.Play, k: i64, data: str) -> Look {
     }
     let id = p.next_run
     p.next_run += 1
-    p.runs.push(circulate.server.hub.Run {
+    p.runs.push(vein.server.hub.Run {
         id, folder: "$data/cache/play/${p.id}/$id", from: a, paused: false, pieces: [], done: false, failed: "",
     })
     .Start(id)
@@ -279,45 +279,45 @@ pub fn look(mut p: circulate.server.hub.Play, k: i64, data: str) -> Look {
 
 /// The bytes of segment `k`, converting them first when needed.
 pub fn segment(
-    data: str, hub: std.sync.Mutex<circulate.server.hub.State>, orders: std.sync.Channel<circulate.server.hub.Order>, id: str, k: i64,
+    data: str, hub: std.sync.Mutex<vein.server.hub.State>, orders: std.sync.Channel<vein.server.hub.Order>, id: str, k: i64,
 ) -> Vec<u8>
-    needs { std.sys.Clock, std.sys.Fs } fails { circulate.server.auth.Refused }
+    needs { std.sys.Clock, std.sys.Fs } fails { vein.server.auth.Refused }
 {
     let ready = await_segment(data, hub, orders, id, k)?
     let head = read(ready.0, "init.mp4")?
-    let ts = circulate.server.fmp4.tracks(head)
+    let ts = vein.server.fmp4.tracks(head)
     let out = std.bytes.Bytes.new()
-    for name in ready.1 { circulate.server.fmp4.append(mut out, read(ready.0, name)?, ts) }
+    for name in ready.1 { vein.server.fmp4.append(mut out, read(ready.0, name)?, ts) }
     std.bytes.Bytes.into_vec(move out)
 }
 
 /// The header every segment of this playback shares.
 pub fn header(
-    data: str, hub: std.sync.Mutex<circulate.server.hub.State>, orders: std.sync.Channel<circulate.server.hub.Order>, id: str,
+    data: str, hub: std.sync.Mutex<vein.server.hub.State>, orders: std.sync.Channel<vein.server.hub.Order>, id: str,
 ) -> Vec<u8>
-    needs { std.sys.Clock, std.sys.Fs } fails { circulate.server.auth.Refused }
+    needs { std.sys.Clock, std.sys.Fs } fails { vein.server.auth.Refused }
 {
     // Any run's header will do. Without one, start where the viewer is about to.
     let from = hub.with({ mut s => match s.play(id) {
-        .Some(i) => circulate.server.hls.segment_at(s.plays[i].bounds, s.plays[i].position).to_i64(),
+        .Some(i) => vein.server.hls.segment_at(s.plays[i].bounds, s.plays[i].position).to_i64(),
         .None => -1,
     } })
     let ready = await_segment(data, hub, orders, id, from)?
-    circulate.server.fmp4.header(read(ready.0, "init.mp4")?)
+    vein.server.fmp4.header(read(ready.0, "init.mp4")?)
 }
 
-priv fn read(folder: str, name: str) -> Vec<u8> needs { std.sys.Fs } fails { circulate.server.auth.Refused } {
-    std.sys.Fs.read("$folder/$name") catch { _ => fail circulate.server.auth.no(404, "This playback has ended.") }
+priv fn read(folder: str, name: str) -> Vec<u8> needs { std.sys.Fs } fails { vein.server.auth.Refused } {
+    std.sys.Fs.read("$folder/$name") catch { _ => fail vein.server.auth.no(404, "This playback has ended.") }
 }
 
 priv fn await_segment(
-    data: str, hub: std.sync.Mutex<circulate.server.hub.State>, orders: std.sync.Channel<circulate.server.hub.Order>, id: str, k: i64,
+    data: str, hub: std.sync.Mutex<vein.server.hub.State>, orders: std.sync.Channel<vein.server.hub.Order>, id: str, k: i64,
 ) -> (str, Vec<str>)
-    needs { std.sys.Clock } fails { circulate.server.auth.Refused }
+    needs { std.sys.Clock } fails { vein.server.auth.Refused }
 {
-    let began = circulate.server.schema.now()
+    let began = vein.server.schema.now()
     loop {
-        let now = circulate.server.schema.now()
+        let now = vein.server.schema.now()
         let next = hub.with({ mut s =>
             match s.play(id) {
                 .Some(i) => { s.plays[i].seen = now; look(mut s.plays[i], k, data) },
@@ -326,15 +326,15 @@ priv fn await_segment(
         })
         match next {
             .Ready { folder, names } => return (folder, names),
-            .Gone => fail circulate.server.auth.no(404, "This playback has ended."),
-            .Broken(why) => fail circulate.server.auth.no(500, "ffmpeg couldn't convert this title. $why"),
+            .Gone => fail vein.server.auth.no(404, "This playback has ended."),
+            .Broken(why) => fail vein.server.auth.no(500, "ffmpeg couldn't convert this title. $why"),
             .Start(run) => {
-                let sent = orders.try_send(circulate.server.hub.Order { play: id.clone(), run })
-                if sent is .Err(_) { fail circulate.server.auth.no(503, "The server is converting too many titles at once.") }
+                let sent = orders.try_send(vein.server.hub.Order { play: id.clone(), run })
+                if sent is .Err(_) { fail vein.server.auth.no(503, "The server is converting too many titles at once.") }
             },
             .Wait => {},
         }
-        if now - began > PATIENCE { fail circulate.server.auth.no(503, "The server is taking too long to convert this title.") }
+        if now - began > PATIENCE { fail vein.server.auth.no(503, "The server is taking too long to convert this title.") }
         std.time.sleep(std.time.millis(60))
     }
 }
@@ -343,8 +343,8 @@ priv fn await_segment(
 
 /// Runs orders one after another until the channel closes. Several of these work side by side.
 pub fn converter(
-    hub: std.sync.Mutex<circulate.server.hub.State>, orders: std.sync.Channel<circulate.server.hub.Order>,
-    tools: circulate.server.convert.Tools,
+    hub: std.sync.Mutex<vein.server.hub.State>, orders: std.sync.Channel<vein.server.hub.Order>,
+    tools: vein.server.convert.Tools,
 ) needs { std.sys.Fs, std.sys.Process } {
     while (try orders.recv()) is .Ok(o) { convert(o, hub, tools) }
 }
@@ -352,7 +352,7 @@ pub fn converter(
 priv struct Task { args: Vec<str>, folder: str, from: i64 }
 
 priv fn convert(
-    o: circulate.server.hub.Order, hub: std.sync.Mutex<circulate.server.hub.State>, tools: circulate.server.convert.Tools,
+    o: vein.server.hub.Order, hub: std.sync.Mutex<vein.server.hub.State>, tools: vein.server.convert.Tools,
 ) needs { std.sys.Fs, std.sys.Process } {
     let task = hub.with({ mut s => match s.play(o.play) {
         .Some(i) => find_task(s.plays[i], o.run, tools),
@@ -373,10 +373,10 @@ priv fn convert(
         let exit: Option<std.sys.Exit> = child.wait_within(120_000_000) ?? .None
         let list = std.sys.Fs.read_text("${t.folder}/out.m3u8") ?? ""
         if origin < 0 && list != "" {
-            let ts = circulate.server.fmp4.tracks(std.sys.Fs.read("${t.folder}/init.mp4") ?? [])
-            if ts.len() > 0 { origin = circulate.server.fmp4.origin(ts) }
+            let ts = vein.server.fmp4.tracks(std.sys.Fs.read("${t.folder}/init.mp4") ?? [])
+            if ts.len() > 0 { origin = vein.server.fmp4.origin(ts) }
         }
-        let pieces = if origin >= 0 { circulate.server.hls.pieces(list, origin) } else { [] }
+        let pieces = if origin >= 0 { vein.server.hls.pieces(list, origin) } else { [] }
         let ended = exit is .Some(_)
         // `.None` means nobody needs this run any more.
         let ahead = hub.with({ mut s => match s.play(o.play) {
@@ -400,11 +400,11 @@ priv fn convert(
     }
 }
 
-priv fn find_task(p: circulate.server.hub.Play, run: u64, tools: circulate.server.convert.Tools) -> Option<Task> {
+priv fn find_task(p: vein.server.hub.Play, run: u64, tools: vein.server.convert.Tools) -> Option<Task> {
     for r in p.runs {
         if r.id == run {
             return .Some(Task {
-                args: circulate.server.convert.arguments(p.plan, p.probe, p.path, r.from, r.folder, tools), folder: r.folder.clone(),
+                args: vein.server.convert.arguments(p.plan, p.probe, p.path, r.from, r.folder, tools), folder: r.folder.clone(),
                 from: r.from,
             })
         }
@@ -414,7 +414,7 @@ priv fn find_task(p: circulate.server.hub.Play, run: u64, tools: circulate.serve
 
 /// Records what a run has finished. Answers how far it is ahead of the viewer, or `.None` when a
 /// later run took over.
-priv fn progressed(mut p: circulate.server.hub.Play, run: u64, pieces: Vec<circulate.server.hls.Piece>, ended: bool) -> Option<i64> {
+priv fn progressed(mut p: vein.server.hub.Play, run: u64, pieces: Vec<vein.server.hls.Piece>, ended: bool) -> Option<i64> {
     let n = p.runs.len()
     if n == 0 || p.runs[n - 1].id != run { return .None }
     p.runs[n - 1].pieces = pieces.clone()
@@ -424,7 +424,7 @@ priv fn progressed(mut p: circulate.server.hub.Play, run: u64, pieces: Vec<circu
     .Some(head - at)
 }
 
-priv fn finish(hub: std.sync.Mutex<circulate.server.hub.State>, o: circulate.server.hub.Order, why: str) {
+priv fn finish(hub: std.sync.Mutex<vein.server.hub.State>, o: vein.server.hub.Order, why: str) {
     hub.with({ mut s =>
         if s.play(o.play) is .Some(i) {
             for r in mut s.plays[i].runs {

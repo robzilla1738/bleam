@@ -1,16 +1,16 @@
-namespace circulate.server.rooms
+namespace vein.server.rooms
 
 /// A film someone already watched, and was in the middle of again.
-priv fn card() -> circulate.api.Card {
-    circulate.api.Card {
+priv fn card() -> vein.api.Card {
+    vein.api.Card {
         id: 7, kind: "movie", title: "Paper Moons", library: 1, show: 0, show_title: "", season: 0, episode: 0, last_episode: 0,
         overview: "", year: 2020,
         poster: "", wide: "", tint: 0, glow: 0, duration: 100_000, position: 40_000, watched: true, unwatched: 0,
     }
 }
 
-priv fn person(id: i64, name: str) -> circulate.server.auth.Person {
-    circulate.server.auth.Person { id, name: name.clone(), owner: false, hue: 200, can_download: false }
+priv fn person(id: i64, name: str) -> vein.server.auth.Person {
+    vein.server.auth.Person { id, name: name.clone(), owner: false, hue: 200, can_download: false }
 }
 
 /// A room two players are in, both with their film on, at 10 seconds into it. The clock says 1,000.
@@ -22,16 +22,16 @@ priv fn evening() -> Room {
     r
 }
 
-priv fn does(key: str, what: str) -> circulate.api.RoomStep { circulate.api.RoomStep { key: key.clone(), what: what.clone() } }
+priv fn does(key: str, what: str) -> vein.api.RoomStep { vein.api.RoomStep { key: key.clone(), what: what.clone() } }
 
 test "a room runs from where it was put, at the speed it was given, and not past the end" {
     let r = evening()
     assert r.place(5_000) == 10_000
     assert r.act(does("a", "play"), .None, 5_000)
     assert r.place(9_000) == 14_000
-    assert r.act(circulate.api.RoomStep { key: "b", what: "speed", speed: 200 }, .None, 9_000)
+    assert r.act(vein.api.RoomStep { key: "b", what: "speed", speed: 200 }, .None, 9_000)
     assert r.place(10_000) == 16_000
-    assert r.act(circulate.api.RoomStep { key: "b", what: "seek", position: 50_000 }, .None, 10_000)
+    assert r.act(vein.api.RoomStep { key: "b", what: "seek", position: 50_000 }, .None, 10_000)
     assert r.place(11_000) == 52_000 && r.place(900_000) == 100_000
     assert r.act(does("b", "pause"), .None, 12_000)
     assert r.place(20_000) == 54_000 && !r.running
@@ -60,11 +60,11 @@ test "someone who comes in later holds nobody up" {
 test "the next film starts when everyone has it" {
     let r = evening()
     assert r.act(does("a", "play"), .None, 1_000)
-    let next = circulate.api.Card { id: 8, ..card() }
-    assert r.act(circulate.api.RoomStep { after: 7, ..does("a", "next") }, .Some(next), 2_000)
+    let next = vein.api.Card { id: 8, ..card() }
+    assert r.act(vein.api.RoomStep { after: 7, ..does("a", "next") }, .Some(next), 2_000)
     // The other one asks a moment later, and has something else in mind.
-    let other = circulate.api.Card { id: 9, ..card() }
-    assert r.act(circulate.api.RoomStep { after: 7, ..does("b", "next") }, .Some(other), 2_100)
+    let other = vein.api.Card { id: 9, ..card() }
+    assert r.act(vein.api.RoomStep { after: 7, ..does("b", "next") }, .Some(other), 2_100)
     assert r.item == 8 && !r.running && r.place(4_000) == 0
     assert r.act(does("a", "ready"), .None, 3_000) && !r.running
     assert r.act(does("b", "ready"), .None, 3_500) && r.running && r.place(4_500) == 1_000
@@ -75,7 +75,7 @@ test "people hear what the others did, once, and not what they did themselves" {
     let r = evening()
     let before = r.rev
     assert r.act(does("a", "play"), .None, 2_000)
-    assert r.seen_by("b", before, 0, 2_000).news == [circulate.api.News { who: "Ada", what: "play" }]
+    assert r.seen_by("b", before, 0, 2_000).news == [vein.api.News { who: "Ada", what: "play" }]
     assert r.seen_by("a", before, 0, 2_000).news.len() == 0
     assert r.seen_by("b", r.rev, 0, 2_000).news.len() == 0
     // Pressing play when it plays is nothing new.

@@ -1,6 +1,6 @@
 /// Agents: programs that act for someone. Which of them were let in, how to connect one, and the page where one
 /// asks to come in.
-namespace circulate.app
+namespace vein.app
 
 /// How far an agent may go: the word for it, its name, and what it means.
 priv struct Range { reach: str, name: str, about: str }
@@ -41,7 +41,7 @@ fn App.open_door(mut a: App, mut fx: Vec<Effect>, question: str) {
 fn App.answer_door(mut a: App, mut fx: Vec<Effect>, yes: bool) {
     let .Allow(question) = a.page() else { return }
     if a.forms.busy || !(a.knock is .Ready(_)) || a.answered is .Some(_) { return }
-    let d = std.json.encode(circulate.api.Welcomed { reach: a.forms.reach.clone() })
+    let d = std.json.encode(vein.api.Welcomed { reach: a.forms.reach.clone() })
     a.send_form(mut fx, .Answered(yes), if yes { "POST" } else { "DELETE" }, "/api/agents/knock/$question", if yes { d } else { "" })
 }
 
@@ -156,7 +156,7 @@ fn allow(mut v: stage.Ui<Msg>, a: App, l: Look) {
             .Waiting => v.row(stage.Style { justify: .Center }) { mut v => spinner(mut v, 32.0, l.faint) },
             .Failed(why) => {
                 intro(mut v, l, "Nobody is at the door", why)
-                button(mut v, l, .Quiet, "", "To Circulate", .Tab(.Home))
+                button(mut v, l, .Quiet, "", "To Vein", .Tab(.Home))
             },
             .Ready(k) => if a.answered is .Some(yes) {
                 intro(
@@ -167,9 +167,9 @@ fn allow(mut v: stage.Ui<Msg>, a: App, l: Look) {
                         "${k.name} can't do anything here."
                     },
                 )
-                button(mut v, l, .Quiet, "", "To Circulate", .Tab(.Home))
+                button(mut v, l, .Quiet, "", "To Vein", .Tab(.Home))
             } else {
-                let name = match a.info { .Some(i) => i.name.clone(), .None => "Circulate" }
+                let name = match a.info { .Some(i) => i.name.clone(), .None => "Vein" }
                 intro(
                     mut v, l, "Let ${k.name} in?",
                     "It would act for you on $name. Your answer goes to ${k.goes_to}. If you didn't start this yourself, say no.",

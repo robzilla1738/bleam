@@ -1,4 +1,4 @@
-namespace circulate.server.wire
+namespace vein.server.wire
 
 test "byte ranges" {
     assert range("", 100) == .Whole

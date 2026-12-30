@@ -1,8 +1,8 @@
-/// The parts of UIKit, Foundation and AVKit that Circulate uses, by selector.
+/// The parts of UIKit, Foundation and AVKit that Vein uses, by selector.
 ///
 /// An [[Obj]] is a plain pointer. Whatever is made here is autoreleased at once and lives on because
 /// something holds it: a superview, a dictionary, or [[hold]].
-namespace circulate.apple
+namespace vein.apple
 
 @derive(Copy)
 @repr(transparent) pub struct Obj { priv raw: u64 }
@@ -393,23 +393,23 @@ extern service Ui {
     @objc("initWithPlayerLayer:") fn init_pip(p: Obj, l: Obj) -> Option<Obj>;
     @objc("setCanStartPictureInPictureAutomaticallyFromInline:") fn set_pip_auto(p: Obj, on: bool);
 
-    // Circulate's own methods, called by the system.
-    @c_symbol("circulate_launched") fn launched_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>, Option<Obj>) -> bool>;
-    @c_symbol("circulate_scene") fn scene_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Obj, Option<Obj>, Option<Obj>) -> ()>;
-    @c_symbol("circulate_heard") fn heard_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>) -> ()>;
-    @c_symbol("circulate_met") fn met_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>, Option<Obj>, bool) -> ()>;
-    @c_symbol("circulate_asked") fn asked_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>) -> bool>;
-    @c_symbol("circulate_command") fn command_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>) -> i64>;
-    @c_symbol("circulate_plain") fn plain_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> ()>;
-    @c_symbol("circulate_dark") fn dark_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> bool>;
-    @c_symbol("circulate_turns") fn turns_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> u64>;
-    @c_symbol("circulate_first") fn first_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> Obj>;
-    @c_symbol("circulate_focused") fn focused_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Obj, Option<Obj>) -> ()>;
-    @c_symbol("circulate_can_focus") fn can_focus_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> bool>;
-    @c_symbol("circulate_hit") fn hit_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, move objc.CgPoint, Option<Obj>) -> Option<Obj>>;
-    @c_symbol("circulate_cancels") fn cancels_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>) -> bool>;
-    @c_symbol("circulate_gradient") fn gradient_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> objc.ObjcClass>;
-    @c_symbol("circulate_film") fn film_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> objc.ObjcClass>;
+    // Vein's own methods, called by the system.
+    @c_symbol("vein_launched") fn launched_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>, Option<Obj>) -> bool>;
+    @c_symbol("vein_scene") fn scene_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Obj, Option<Obj>, Option<Obj>) -> ()>;
+    @c_symbol("vein_heard") fn heard_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>) -> ()>;
+    @c_symbol("vein_met") fn met_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>, Option<Obj>, bool) -> ()>;
+    @c_symbol("vein_asked") fn asked_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>) -> bool>;
+    @c_symbol("vein_command") fn command_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>) -> i64>;
+    @c_symbol("vein_plain") fn plain_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> ()>;
+    @c_symbol("vein_dark") fn dark_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> bool>;
+    @c_symbol("vein_turns") fn turns_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> u64>;
+    @c_symbol("vein_first") fn first_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> Obj>;
+    @c_symbol("vein_focused") fn focused_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Obj, Option<Obj>) -> ()>;
+    @c_symbol("vein_can_focus") fn can_focus_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> bool>;
+    @c_symbol("vein_hit") fn hit_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, move objc.CgPoint, Option<Obj>) -> Option<Obj>>;
+    @c_symbol("vein_cancels") fn cancels_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>) -> bool>;
+    @c_symbol("vein_gradient") fn gradient_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> objc.ObjcClass>;
+    @c_symbol("vein_film") fn film_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> objc.ObjcClass>;
     @objc("nextFocusedView") fn next_focus(c: Obj) -> Option<Obj>;
     @objc("previouslyFocusedView") fn last_focus(c: Obj) -> Option<Obj>;
 }

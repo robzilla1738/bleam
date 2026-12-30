@@ -1,5 +1,5 @@
 /// Films that belong together, and each person's own playlists.
-namespace circulate.server.catalog
+namespace vein.server.catalog
 
 /// `found` marks a collection that came with the films' details rather than from the owner.
 @derive(sql.Row)
@@ -23,16 +23,16 @@ priv fn Group.mine(g: Group, lens: Lens) -> bool { if g.kind == "playlist" { g.u
 priv fn Group.shows(g: Group, lens: Lens, n: i64) -> bool { if g.found { n > 1 } else { n > 0 || g.mine(lens) } }
 
 /// A group with the titles this person can open, `most` of them.
-priv fn gather(lens: Lens, g: Group, most: u64) -> circulate.api.Collection needs { sql.Db } fails { sql.Error } {
+priv fn gather(lens: Lens, g: Group, most: u64) -> vein.api.Collection needs { sql.Db } fails { sql.Error } {
     let rows = sql"SELECT ${columns(lens.user)} FROM ${tables(lens.user)} JOIN members m ON m.item = i.id
         WHERE m.collection = ${g.id} AND ${visible(lens)} ORDER BY m.ord, i.year, i.sort_title, i.id LIMIT $MOST".query_as<Row>()?
     let duration: i64 = 0
-    let items: Vec<circulate.api.Card> = []
+    let items: Vec<vein.api.Card> = []
     for r in rows {
         duration += r.duration
         if items.len() < most { items.push(card(lens.key, r)) }
     }
-    circulate.api.Collection {
+    vein.api.Collection {
         id: g.id, kind: g.kind.clone(), title: g.title.clone(), overview: g.overview.clone(), count: rows.len().to_i64(), duration, items,
         mine: g.mine(lens),
         music: rows.len() > 0 && is_music(rows[0].kind),
@@ -40,46 +40,46 @@ priv fn gather(lens: Lens, g: Group, most: u64) -> circulate.api.Collection need
 }
 
 /// Every collection with something in it for this person, and their playlists.
-pub fn collections(lens: Lens) -> circulate.api.Collections needs { sql.Db } fails { sql.Error } {
-    let out: Vec<circulate.api.Collection> = []
+pub fn collections(lens: Lens) -> vein.api.Collections needs { sql.Db } fails { sql.Error } {
+    let out: Vec<vein.api.Collection> = []
     for g in groups(lens)? {
         let c = gather(lens, g, COVER)?
         if g.shows(lens, c.count) { out.push(c) }
     }
-    circulate.api.Collections { collections: out }
+    vein.api.Collections { collections: out }
 }
 
 /// One group this person may open, or a 404.
-priv fn group(lens: Lens, id: i64) -> Group needs { sql.Db } fails { circulate.server.auth.Refused, sql.Error } {
+priv fn group(lens: Lens, id: i64) -> Group needs { sql.Db } fails { vein.server.auth.Refused, sql.Error } {
     let row = sql"SELECT id, kind, COALESCE(user, 0) AS user, title, overview, match_key <> '' AS found FROM collections
         WHERE id = $id AND (user IS NULL OR user = ${lens.user})".query_opt<Group>()?
-    let .Some(g) = row else { fail circulate.server.auth.no(404, "That collection isn't here any more.") }
+    let .Some(g) = row else { fail vein.server.auth.no(404, "That collection isn't here any more.") }
     g
 }
 
 /// One group this person may change.
-priv fn own(lens: Lens, id: i64) -> Group needs { sql.Db } fails { circulate.server.auth.Refused, sql.Error } {
+priv fn own(lens: Lens, id: i64) -> Group needs { sql.Db } fails { vein.server.auth.Refused, sql.Error } {
     let g = group(lens, id)?
-    if !g.mine(lens) { fail circulate.server.auth.no(403, "Only the server's owner can change a collection.") }
+    if !g.mine(lens) { fail vein.server.auth.no(403, "Only the server's owner can change a collection.") }
     g
 }
 
-pub fn collection(lens: Lens, id: i64) -> circulate.api.Collection needs { sql.Db } fails { circulate.server.auth.Refused, sql.Error } {
+pub fn collection(lens: Lens, id: i64) -> vein.api.Collection needs { sql.Db } fails { vein.server.auth.Refused, sql.Error } {
     let g = group(lens, id)?
     let c = gather(lens, g, MOST.to_u64())?
-    if !g.shows(lens, c.count) { fail circulate.server.auth.no(404, "That collection isn't here any more.") }
+    if !g.shows(lens, c.count) { fail vein.server.auth.no(404, "That collection isn't here any more.") }
     c
 }
 
 /// The collections a title is part of, and every group it is in that this person can see.
-priv fn around(lens: Lens, item: i64) -> (Vec<circulate.api.Collection>, Vec<i64>) needs { sql.Db } fails { sql.Error } {
+priv fn around(lens: Lens, item: i64) -> (Vec<vein.api.Collection>, Vec<i64>) needs { sql.Db } fails { sql.Error } {
     let within: Vec<i64> = []
-    let shown: Vec<circulate.api.Collection> = []
+    let shown: Vec<vein.api.Collection> = []
     // Someone with a link sees the one title it is for.
     if lens.user == 0 { return (shown, within) }
     // A show or a season is in a playlist when one of its episodes is.
     let holding = sql"SELECT DISTINCT m.collection AS id FROM members m JOIN items i ON i.id = m.item
-        WHERE i.id = $item OR i.show = $item OR i.parent = $item".query_as<circulate.server.auth.Id>()?
+        WHERE i.id = $item OR i.show = $item OR i.parent = $item".query_as<vein.server.auth.Id>()?
     if holding.len() == 0 { return (shown, within) }
     for g in groups(lens)? {
         if holding.find_index({ h => h.id == g.id }) is .None { continue }
@@ -93,29 +93,29 @@ priv fn around(lens: Lens, item: i64) -> (Vec<circulate.api.Collection>, Vec<i64
 
 // Changing them -----------------------------------------------------------------------------------
 
-priv fn named(title: str) -> str fails { circulate.server.auth.Refused } {
+priv fn named(title: str) -> str fails { vein.server.auth.Refused } {
     let t = title.trim()
-    if t == "" { fail circulate.server.auth.no(400, "Give it a name.") }
-    if t.char_count() > 120 { fail circulate.server.auth.no(400, "That name is too long.") }
+    if t == "" { fail vein.server.auth.no(400, "Give it a name.") }
+    if t.char_count() > 120 { fail vein.server.auth.no(400, "That name is too long.") }
     t
 }
 
-pub fn make(lens: Lens, d: circulate.api.CollectionDraft) -> circulate.api.Collection needs { sql.Db, std.sys.Clock } fails {
-    circulate.server.auth.Refused, sql.Error
+pub fn make(lens: Lens, d: vein.api.CollectionDraft) -> vein.api.Collection needs { sql.Db, std.sys.Clock } fails {
+    vein.server.auth.Refused, sql.Error
 } {
     let title = named(d.title)?
-    let now = circulate.server.schema.now()
-    if d.kind != "playlist" && d.kind != "collection" { fail circulate.server.auth.no(400, "Make a playlist or a collection.") }
-    if d.kind == "collection" && !lens.owner { fail circulate.server.auth.no(403, "Only the server's owner can make a collection.") }
+    let now = vein.server.schema.now()
+    if d.kind != "playlist" && d.kind != "collection" { fail vein.server.auth.no(400, "Make a playlist or a collection.") }
+    if d.kind == "collection" && !lens.owner { fail vein.server.auth.no(403, "Only the server's owner can make a collection.") }
     let who: Option<i64> = if d.kind == "playlist" { .Some(lens.user) } else { .None }
     let id = sql"INSERT INTO collections(kind, user, title, overview, made_at) VALUES(${d.kind}, $who, $title, ${d.overview.trim()}, $now) RETURNING id"
-        .returning_one<circulate.server.auth.Id>()?.id
+        .returning_one<vein.server.auth.Id>()?.id
     for i in d.items { put(lens, id, i, true)? }
     collection(lens, id)?
 }
 
-pub fn rename(lens: Lens, id: i64, d: circulate.api.CollectionDraft) -> circulate.api.Collection needs { sql.Db } fails {
-    circulate.server.auth.Refused, sql.Error
+pub fn rename(lens: Lens, id: i64, d: vein.api.CollectionDraft) -> vein.api.Collection needs { sql.Db } fails {
+    vein.server.auth.Refused, sql.Error
 } {
     let _ = own(lens, id)?
     let title = named(d.title)?
@@ -123,7 +123,7 @@ pub fn rename(lens: Lens, id: i64, d: circulate.api.CollectionDraft) -> circulat
     collection(lens, id)?
 }
 
-pub fn drop_collection(lens: Lens, id: i64) needs { sql.Db } fails { circulate.server.auth.Refused, sql.Error } {
+pub fn drop_collection(lens: Lens, id: i64) needs { sql.Db } fails { vein.server.auth.Refused, sql.Error } {
     let _ = own(lens, id)?
     let _ = sql"DELETE FROM collections WHERE id = $id".exec()?
 }
@@ -135,7 +135,7 @@ priv fn part_of(whole: i64) -> sql.Query {
 
 /// Adds a title or takes it out. A playlist takes a show as its episodes and an album as its tracks; a collection
 /// takes an episode as its show and a track as its album.
-pub fn put(lens: Lens, id: i64, title: i64, on: bool) needs { sql.Db } fails { circulate.server.auth.Refused, sql.Error } {
+pub fn put(lens: Lens, id: i64, title: i64, on: bool) needs { sql.Db } fails { vein.server.auth.Refused, sql.Error } {
     let g = own(lens, id)?
     let r = item(lens, title)?
     let what = if g.kind == "collection" && r.show > 0 && r.kind != "album" { r.show } else { title }
@@ -145,7 +145,7 @@ pub fn put(lens: Lens, id: i64, title: i64, on: bool) needs { sql.Db } fails { c
         return
     }
     if sql"SELECT 1 FROM members m JOIN items i ON i.id = m.item WHERE m.collection = $id AND (i.kind IN ('artist', 'album', 'track')) <> ${is_music(r.kind)} LIMIT 1".scalar_opt<i64>()? is .Some(_) {
-        fail circulate.server.auth.no(
+        fail vein.server.auth.no(
             400,
             if is_music(r.kind) {
                 "${g.title} holds films and shows. Make another one for music."
@@ -154,11 +154,11 @@ pub fn put(lens: Lens, id: i64, title: i64, on: bool) needs { sql.Db } fails { c
             },
         )
     }
-    let ids: Vec<circulate.server.auth.Id> = if whole {
+    let ids: Vec<vein.server.auth.Id> = if whole {
         sql"SELECT id FROM items WHERE ${part_of(what)} 
             ORDER BY season = 0, (SELECT a.year FROM items a WHERE a.id = items.parent AND a.kind = 'album'),
-                parent, season, episode, id".query_as<circulate.server.auth.Id>()?
-    } else { [circulate.server.auth.Id { id: what }] }
+                parent, season, episode, id".query_as<vein.server.auth.Id>()?
+    } else { [vein.server.auth.Id { id: what }] }
     // Until someone arranges a collection its titles all have place 0, which leaves them in order of their years.
     let place = sql"SELECT max(ord) FROM members WHERE collection = $id".scalar_opt<i64>()? ?? 0
     for i in ids {
@@ -168,8 +168,8 @@ pub fn put(lens: Lens, id: i64, title: i64, on: bool) needs { sql.Db } fails { c
 }
 
 /// Puts the titles in the order given. Those it leaves out follow in the order they had.
-pub fn arrange(lens: Lens, id: i64, items: Vec<i64>) -> circulate.api.Collection needs { sql.Db } fails {
-    circulate.server.auth.Refused, sql.Error
+pub fn arrange(lens: Lens, id: i64, items: Vec<i64>) -> vein.api.Collection needs { sql.Db } fails {
+    vein.server.auth.Refused, sql.Error
 } {
     let _ = own(lens, id)?
     let place: i64 = 0
@@ -187,12 +187,12 @@ pub fn arrange(lens: Lens, id: i64, items: Vec<i64>) -> circulate.api.Collection
 /// Notes that a film belongs to `series`, in place of what its details said before.
 pub fn belong(film: i64, series: str, about: str) needs { sql.Db, std.sys.Clock } fails { sql.Error } {
     let _ = sql"DELETE FROM members WHERE item = $film AND found = 1".exec()?
-    let key = circulate.server.names.match_key(series)
+    let key = vein.server.names.match_key(series)
     if key == "" { return }
-    let now = circulate.server.schema.now()
+    let now = vein.server.schema.now()
     let known = sql"SELECT id FROM collections WHERE match_key = $key LIMIT 1".scalar_opt<i64>()?
     let id = if known is .Some(i) { i } else {
-        sql"INSERT INTO collections(kind, match_key, title, made_at) VALUES('collection', $key, $series, $now) RETURNING id".returning_one<circulate.server.auth.Id>()?.id
+        sql"INSERT INTO collections(kind, match_key, title, made_at) VALUES('collection', $key, $series, $now) RETURNING id".returning_one<vein.server.auth.Id>()?.id
     }
     if about != "" { let _ = sql"UPDATE collections SET overview = $about WHERE id = $id AND overview = ''".exec()? }
     let _ = sql"INSERT OR IGNORE INTO members(collection, item, ord, found) VALUES($id, $film, 0, 1)".exec()?

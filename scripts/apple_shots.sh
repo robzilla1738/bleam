@@ -7,8 +7,8 @@ target="$1"; shots="$PWD/build/shots"; port=8431; at="http://127.0.0.1:$port"
 rm -rf "$shots" build/try; mkdir -p "$shots" build/try
 
 # A server of its own, with an owner and three libraries.
-[ -d build/demo/Films ] || build/circulate demo build/demo --minutes 1 > "$shots/demo.txt"
-build/circulate serve --data build/try --port "$port" > "$shots/server.txt" 2>&1 & server=$!
+[ -d build/demo/Films ] || build/vein demo build/demo --minutes 1 > "$shots/demo.txt"
+build/vein serve --data build/try --port "$port" > "$shots/server.txt" 2>&1 & server=$!
 trap 'kill $server 2>/dev/null || true' EXIT
 for _ in 1 2 3 4 5 6 7 8 9 10; do curl -fs "$at/api/info" > /dev/null && break; sleep 1; done
 token=$(curl -fsS "$at/api/setup" -d '{"server_name":"Lantern House","name":"Ada","password":"correct horse","device":"Mac"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
@@ -38,15 +38,15 @@ if [ "$target" = ios-sim ]; then
     # A new simulator's keyboard starts with an introduction that covers the page.
     xcrun simctl spawn "$id" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
 fi
-xcrun simctl install "$id" "build/apple/$target/Circulate.app"
+xcrun simctl install "$id" "build/apple/$target/Vein.app"
 
 # Starts the app at a path, waits, and takes a picture: shot NAME PATH SECONDS [more arguments]
 shot() {
     name="$1"; path="$2"; wait="$3"; shift 3
-    xcrun simctl launch --terminate-running-process --stdout="$shots/$name.out.txt" --stderr="$shots/$name.err.txt" "$id" app.circulate.client -server "$at" -token "$token" -path "$path" "$@" > /dev/null
+    xcrun simctl launch --terminate-running-process --stdout="$shots/$name.out.txt" --stderr="$shots/$name.err.txt" "$id" app.vein.client -server "$at" -token "$token" -path "$path" "$@" > /dev/null
     sleep "$wait"
     xcrun simctl io "$id" screenshot "$shots/$name.png" 2> /dev/null
-    xcrun simctl spawn "$id" launchctl list | grep -q app.circulate.client || echo "$name: the app stopped" | tee -a "$shots/stopped.txt"
+    xcrun simctl spawn "$id" launchctl list | grep -q app.vein.client || echo "$name: the app stopped" | tee -a "$shots/stopped.txt"
 }
 pick() { curl -fsS -H "$auth" "$at/api/libraries/$1/items?sort=title&genre=&unwatched=0&offset=0&limit=60" | python3 -c 'import json,sys; print(json.load(sys.stdin)["items"][int(sys.argv[1])]["id"])' "$2"; }
 film=$(pick 1 0); show=$(pick 2 0)
@@ -59,7 +59,7 @@ shot server /server 5
 shot play "/play/$film" 14
 shot welcome / 5 -token "" -server ""
 
-find "$HOME/Library/Logs/DiagnosticReports" -name 'Circulate*' -exec cp {} "$shots/" \; 2>/dev/null || true
-xcrun simctl spawn "$id" log show --last 3m --predicate 'process == "Circulate" AND messageType >= 16' --style compact 2>/dev/null | tail -60 > "$shots/log.txt" || true
+find "$HOME/Library/Logs/DiagnosticReports" -name 'Vein*' -exec cp {} "$shots/" \; 2>/dev/null || true
+xcrun simctl spawn "$id" log show --last 3m --predicate 'process == "Vein" AND messageType >= 16' --style compact 2>/dev/null | tail -60 > "$shots/log.txt" || true
 cat "$shots"/*.err.txt | sort | uniq -c | head -30
 [ ! -f "$shots/stopped.txt" ]

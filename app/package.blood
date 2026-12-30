@@ -1,8 +1,8 @@
 Package {
-    name: "circulate.app"
+    name: "vein.app"
     caps: []
     deps: [
-        Dep { name: "circulate.api" },
+        Dep { name: "vein.api" },
         Dep { name: "stage" },
     ]
 }

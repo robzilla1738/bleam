@@ -2,7 +2,7 @@
 ///
 /// Sending the original file costs nothing and looks best, so every rule here tries to keep it.
 /// Repackaging copies the picture into a container the device opens. Converting is the last resort.
-namespace circulate.server.decide
+namespace vein.server.decide
 
 pub const DIRECT: str = "direct"
 pub const REMUX: str = "remux"
@@ -27,8 +27,8 @@ pub struct Plan {
 }
 
 /// `has_index` says whether the file's keyframes are known, which repackaging needs.
-pub fn plan(p: circulate.server.media.Probe, caps: circulate.api.Caps, quality: i64, audio: i64, has_index: bool) -> Plan {
-    let v = p.video() ?? circulate.server.media.Stream { index: -1, kind: "video", codec: "" }
+pub fn plan(p: vein.server.media.Probe, caps: vein.api.Caps, quality: i64, audio: i64, has_index: bool) -> Plan {
+    let v = p.video() ?? vein.server.media.Stream { index: -1, kind: "video", codec: "" }
     let a = p.audio(audio)
     let source = v.height
     let limit = if caps.max_height > 0 && caps.max_height < source { caps.max_height } else { source }
@@ -49,7 +49,7 @@ pub fn plan(p: circulate.server.media.Probe, caps: circulate.api.Caps, quality: 
             video: v.codec.clone(), audio: audio_codec, height, audio_index,
         }
     }
-    let sound = circulate.server.media.codec_name(audio_codec)
+    let sound = vein.server.media.codec_name(audio_codec)
     if !scaled && video_ok && has_index {
         let reason = if !audio_ok { "Original picture, sound converted from $sound" }
             else if audio_index != first && container_ok { "Original quality, with another audio track" }
@@ -61,7 +61,7 @@ pub fn plan(p: circulate.server.media.Probe, caps: circulate.api.Caps, quality: 
     }
     let target = if caps.video.contains("h264") || !caps.video.contains("vp9") { "h264" } else { "vp9" }
     let reason = if scaled { "Converted to ${height}p" }
-        else if !video_ok { "This device can't play ${circulate.server.media.codec_name(v.codec)}, so it's converted" }
+        else if !video_ok { "This device can't play ${vein.server.media.codec_name(v.codec)}, so it's converted" }
         else { "Converted because the file has no index" }
     // Converted sound restarts cleanly with the picture, so it is never copied here.
     Plan {
@@ -71,8 +71,8 @@ pub fn plan(p: circulate.server.media.Probe, caps: circulate.api.Caps, quality: 
 }
 
 /// How music reaches a device. A codec the device lacks makes a converted copy of the whole track, which takes a second or two.
-pub fn listen(p: circulate.server.media.Probe, caps: circulate.api.Caps) -> Plan {
-    let a = p.audio(-1) ?? circulate.server.media.Stream { index: 0, kind: "audio", codec: "" }
+pub fn listen(p: vein.server.media.Probe, caps: vein.api.Caps) -> Plan {
+    let a = p.audio(-1) ?? vein.server.media.Stream { index: 0, kind: "audio", codec: "" }
     // Sound without compression has a dozen names, and whoever plays one plays the others.
     let codec = if a.codec.starts_with("pcm_") { "pcm" } else { a.codec.clone() }
     let plan = Plan {
@@ -81,7 +81,7 @@ pub fn listen(p: circulate.server.media.Probe, caps: circulate.api.Caps) -> Plan
     }
     if caps.music.contains("${p.container}/$codec") { return plan }
     let to = if caps.music.contains("mp4/aac") || !caps.music.contains("webm/opus") { "aac" } else { "opus" }
-    Plan { mode: TRANSCODE, reason: "Converted from ${circulate.server.media.codec_name(a.codec)}", copy_audio: false, audio: to, ..plan }
+    Plan { mode: TRANSCODE, reason: "Converted from ${vein.server.media.codec_name(a.codec)}", copy_audio: false, audio: to, ..plan }
 }
 
 /// The plan with its picture no taller than `most`, where the server has to convert it anyway.

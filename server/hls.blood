@@ -3,7 +3,7 @@
 /// A playlist lists the whole title before anything is converted, so players show the full
 /// length and can jump anywhere. That needs boundaries that are known up front: fixed steps when
 /// the picture is converted, and real keyframes when it is copied.
-namespace circulate.server.hls
+namespace vein.server.hls
 
 /// The shortest a segment gets, in milliseconds, unless the title ends.
 pub const TARGET: i64 = 4_000
@@ -71,7 +71,7 @@ pub fn subtitle(index: i64, duration: i64) -> str {
 }
 
 /// The playlist a player opens first: the picture, plus every subtitle track.
-pub fn master(codecs: str, width: i64, height: i64, kbps: i64, subs: Vec<circulate.api.Subtitle>) -> str {
+pub fn master(codecs: str, width: i64, height: i64, kbps: i64, subs: Vec<vein.api.Subtitle>) -> str {
     let out = "#EXTM3U\n#EXT-X-VERSION:7\n"
     for s in subs {
         let on = if s.default { "YES" } else { "NO" }

@@ -1,9 +1,9 @@
 /// Music: every file is a track, on an album, by an artist.
-namespace circulate.server.scan
+namespace vein.server.scan
 
 /// A key two spellings of a name share. Names in no letters it knows, such as `!!!`, keep themselves.
 priv fn key_of(name: str) -> str {
-    let k = circulate.server.names.match_key(name)
+    let k = vein.server.names.match_key(name)
     if k == "" { std.text.lower(name) } else { k }
 }
 
@@ -14,10 +14,10 @@ priv struct Filed { id: i64, show: i64 }
 ///
 /// Many files don't say who their album is by. Then the tracks of one folder decide together: an album
 /// whose tracks are by different people is by various artists.
-fn track(library: i64, relative: str, f: Found, p: circulate.server.media.Probe) -> i64 needs { sql.Db, std.sys.Clock } fails {
+fn track(library: i64, relative: str, f: Found, p: vein.server.media.Probe) -> i64 needs { sql.Db, std.sys.Clock } fails {
     sql.Error
 } {
-    let s = circulate.server.songs.read(relative, p.tags)
+    let s = vein.server.songs.read(relative, p.tags)
     let by = key_of(s.album_artist)
     let maker = ensure(Fresh { library, kind: "artist", key: by.clone(), title: s.album_artist.clone(), added: f.modified })?
     let key = "${if s.sure { by } else { s.folder.clone() }}|${key_of(s.album)}"
@@ -26,10 +26,10 @@ fn track(library: i64, relative: str, f: Found, p: circulate.server.media.Probe)
         .Some(a) => {
             if !s.sure && a.show != maker {
                 let several = ensure(Fresh {
-                    library, kind: "artist", key: key_of(circulate.server.songs.VARIOUS), title: circulate.server.songs.VARIOUS,
+                    library, kind: "artist", key: key_of(vein.server.songs.VARIOUS), title: vein.server.songs.VARIOUS,
                     added: f.modified,
                 })?
-                let _ = sql"UPDATE items SET parent = $several, show = $several, artist = ${circulate.server.songs.VARIOUS} WHERE id = ${a.id}".exec()?
+                let _ = sql"UPDATE items SET parent = $several, show = $several, artist = ${vein.server.songs.VARIOUS} WHERE id = ${a.id}".exec()?
             }
             a.id
         },
@@ -45,8 +45,8 @@ fn track(library: i64, relative: str, f: Found, p: circulate.server.media.Probe)
             library, kind: "track", parent: album, show: album, key: f.path.clone(), title: s.title.clone(), added: f.modified,
         })?
     }
-    let sort = circulate.server.names.sort_key(s.title)
-    let mark = if p.tags.explicit { circulate.server.ages.EXPLICIT } else { "" }
+    let sort = vein.server.names.sort_key(s.title)
+    let mark = if p.tags.explicit { vein.server.ages.EXPLICIT } else { "" }
     let _ = sql"UPDATE items SET title = CASE WHEN locked THEN title ELSE ${s.title} END, sort_title = CASE WHEN locked THEN sort_title ELSE $sort END,
         parent = $album, show = $album, artist = ${s.artist}, year = ${s.year}, season = ${s.disc}, episode = ${s.track}, rating = $mark WHERE id = $id".exec()?
     let _ = sql"UPDATE items SET detailed = 0 WHERE id = $album OR id = (SELECT show FROM items WHERE id = $album)".exec()?
@@ -66,24 +66,24 @@ fn album(b: Bare, setup: Setup) needs { sql.Db, std.sys.Fs, std.sys.Process } fa
         if year == 0 { year = p.tags.year }
         if inside is .None { if p.first("picture") is .Some(s) { inside = .Some((f.path.clone(), s.index)) } }
     }
-    let near = circulate.server.names.folder(files[0].path)
+    let near = vein.server.names.folder(files[0].path)
     let cover = ""
     // A disc's folder is inside the album's, and the cover may be in either.
-    for dir in [near.clone(), circulate.server.names.folder(near)] {
+    for dir in [near.clone(), vein.server.names.folder(near)] {
         let names: Vec<str> = if dir == near {
             ["cover", "folder", "front", "album", b.title.clone()]
         } else {
             ["cover", "front", b.title.clone()]
         }
         if cover == "" {
-            if circulate.server.art.beside(dir, names_in(dir), names) is .Some(src) {
-                cover = keep(b.id, "poster", src, setup, { out => circulate.server.art.from_image(src, out, "poster") })
+            if vein.server.art.beside(dir, names_in(dir), names) is .Some(src) {
+                cover = keep(b.id, "poster", src, setup, { out => vein.server.art.from_image(src, out, "poster") })
             }
         }
     }
     if cover == "" {
         if inside is .Some(x) {
-            cover = keep(b.id, "poster", x.0, setup, { out => circulate.server.art.from_stream(x.0, x.1, out, "poster") })
+            cover = keep(b.id, "poster", x.0, setup, { out => vein.server.art.from_stream(x.0, x.1, out, "poster") })
         }
     }
     let _ = sql"UPDATE items SET year = $year, duration = (SELECT sum(duration) FROM items t WHERE t.parent = ${b.id} AND t.kind = 'track') WHERE id = ${b.id}".exec()?
@@ -98,17 +98,17 @@ fn artist(b: Bare, setup: Setup) needs { sql.Db, std.sys.Fs, std.sys.Process } f
         WHERE a.parent = ${b.id} AND a.kind = 'album' GROUP BY g.name ORDER BY count(*) DESC".exec()?
     let file = sql"SELECT f.path FROM files f JOIN items t ON t.id = f.item JOIN items a ON a.id = t.parent WHERE a.parent = ${b.id} AND a.kind = 'album' LIMIT 1".scalar_opt<str>()?
         ?? ""
-    let dir = circulate.server.names.folder(circulate.server.names.folder(file))
+    let dir = vein.server.names.folder(vein.server.names.folder(file))
     let picture = ""
-    if key_of(circulate.server.names.base(dir)) == key_of(b.title) {
-        if circulate.server.art.beside(dir, names_in(dir), ["artist", "folder", "poster", "photo", b.title.clone()]) is .Some(src) {
-            picture = keep(b.id, "poster", src, setup, { out => circulate.server.art.from_image(src, out, "poster") })
+    if key_of(vein.server.names.base(dir)) == key_of(b.title) {
+        if vein.server.art.beside(dir, names_in(dir), ["artist", "folder", "poster", "photo", b.title.clone()]) is .Some(src) {
+            picture = keep(b.id, "poster", src, setup, { out => vein.server.art.from_image(src, out, "poster") })
         }
     }
     if picture == "" {
         if sql"SELECT id, poster FROM items WHERE parent = ${b.id} AND kind = 'album' AND poster <> '' ORDER BY year DESC, id DESC LIMIT 1".query_opt<Cover>()? is .Some(c) {
-            let src = circulate.server.art.stored(setup.data, c.id, "poster", c.poster)
-            picture = keep(b.id, "poster", src, setup, { out => circulate.server.art.from_image(src, out, "poster") })
+            let src = vein.server.art.stored(setup.data, c.id, "poster", c.poster)
+            picture = keep(b.id, "poster", src, setup, { out => vein.server.art.from_image(src, out, "poster") })
         }
     }
     hang(b.id, picture, setup)?
@@ -122,9 +122,9 @@ priv fn hang(id: i64, version: str, setup: Setup) needs { sql.Db, std.sys.Proces
     let same = sql"SELECT 1 FROM items WHERE id = $id AND poster = $version AND tint > 0".scalar_opt<i64>()? is .Some(_)
     if !same {
         let c = if version == "" {
-            circulate.server.palette.fallback(id.to_u64())
+            vein.server.palette.fallback(id.to_u64())
         } else {
-            circulate.server.art.colours(circulate.server.art.stored(setup.data, id, "poster", version), id.to_u64())
+            vein.server.art.colours(vein.server.art.stored(setup.data, id, "poster", version), id.to_u64())
         }
         let _ = sql"UPDATE items SET poster = $version, tint = ${c.tint.to_i64()}, glow = ${c.glow.to_i64()} WHERE id = $id".exec()?
     }

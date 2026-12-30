@@ -1,8 +1,8 @@
-/// `circulate mcp`: for agents that only talk to a program they start themselves.
+/// `vein mcp`: for agents that only talk to a program they start themselves.
 ///
 /// It reads the agent's messages from standard input, a line each, sends them to a server's `/mcp`, and writes
 /// what comes back. Nothing is decided here.
-namespace circulate.server.bridge
+namespace vein.server.bridge
 
 /// What the bridge knows of the conversation it carries.
 pub struct Bridge {
@@ -97,20 +97,20 @@ pub fn Bridge.carry(mut b: Bridge, line: str) -> Vec<str> needs { http.Client } 
             kind: http.RequestError.Tls { .. }, ..,
         } => return sorry(e, "The certificate of ${b.address} isn't one this computer trusts."),
         http.ClientError.Request { .. } | http.ClientError.Response { .. } => return sorry(
-            e, "Circulate didn't answer at ${b.address}. Is the server running?",
+            e, "Vein didn't answer at ${b.address}. Is the server running?",
         ),
     }
     let body = r.text() catch {
-        http.ClientError.Request { .. } | http.ClientError.Response { .. } => return sorry(e, "Circulate's answer couldn't be read.")
+        http.ClientError.Request { .. } | http.ClientError.Response { .. } => return sorry(e, "Vein's answer couldn't be read.")
     }
     if r.header("Mcp-Session-Id") is .Some(id) { b.session = id.clone() }
     let out = messages(r.header("Content-Type") ?? "", body)
-    if out.len() == 0 { return if r.is_ok() { out } else { sorry(e, "Circulate answered ${r.status}.") } }
+    if out.len() == 0 { return if r.is_ok() { out } else { sorry(e, "Vein answered ${r.status}.") } }
     let v = std.json.Value.parse(out[0]) catch {
-        std.json.Bad { .. } => return sorry(e, "There is something else than Circulate at ${b.address}.")
+        std.json.Bad { .. } => return sorry(e, "There is something else than Vein at ${b.address}.")
     }
     // Outside the protocol the server explains itself in its own words.
-    if part(v, "jsonrpc") is .Null { return sorry(e, part(v, "error").as_str() ?? "Circulate answered ${r.status}.") }
+    if part(v, "jsonrpc") is .Null { return sorry(e, part(v, "error").as_str() ?? "Vein answered ${r.status}.") }
     if e.method == "initialize" { b.version = part(part(v, "result"), "protocolVersion").as_str() ?? "" }
     out
 }

@@ -1,5 +1,5 @@
 /// The owner's pages: what is playing, libraries, people, links and settings.
-namespace circulate.app
+namespace vein.app
 
 fn tab_name(t: Tab) -> str {
     match t { .Activity => "Activity", .Libraries => "Libraries", .People => "People", .Sharing => "Links", .Settings => "Settings" }
@@ -212,7 +212,7 @@ priv fn settings(mut v: stage.Ui<Msg>, a: App, l: Look) {
                 choice(mut v, l, "Find this server", a.forms.nearby, .Set(.Nearby, true))
                 choice(mut v, l, "Need its address", !a.forms.nearby, .Set(.Nearby, false))
             }
-            v.text("Circulate on an iPhone, iPad or Apple TV then lists this server by name.", l.small())
+            v.text("Vein on an iPhone, iPad or Apple TV then lists this server by name.", l.small())
         }
         v.col(stage.Style { gap: 8.0 }) { mut v =>
             v.text("Convert video to at most", l.label())
@@ -236,7 +236,7 @@ priv fn settings(mut v: stage.Ui<Msg>, a: App, l: Look) {
         v.col(stage.Style { gap: 8.0 }) { mut v =>
             entry(mut v, l, "TMDB key", .TmdbKey, a.forms.tmdb_key, if s.tmdb_key_set { "A key is saved" } else { "Optional" }, .Secret)
             v.text(
-                "With a key from The Movie Database, Circulate fills in missing descriptions, credits and posters. It then sends your titles' names and years there.",
+                "With a key from The Movie Database, Vein fills in missing descriptions, credits and posters. It then sends your titles' names and years there.",
                 l.small(),
             )
             if s.tmdb_problem != "" { trouble(mut v, l, s.tmdb_problem) }
@@ -363,7 +363,7 @@ priv fn panel(mut v: stage.Ui<Msg>, a: App, l: Look) {
             }
         },
         .Edit(id) => {
-            panel_title(mut v, l, "Edit details", "Circulate keeps what you write here when it next looks through your files.")
+            panel_title(mut v, l, "Edit details", "Vein keeps what you write here when it next looks through your files.")
             entry(mut v, l, "Title", .Title, a.forms.title, "", .Text, true)
             entry(mut v, l, "Year", .Year, a.forms.year, "", .Number)
             entry(mut v, l, "Description", .Overview, a.forms.overview, "", .Long)
@@ -559,7 +559,7 @@ priv fn library_panel(mut v: stage.Ui<Msg>, a: App, l: Look, id: i64) {
     if id > 0 {
         let name = a.forms.library_name.clone()
         act(mut v, l, "trash", "Remove this library", .Open(.Confirm {
-            title: "Remove $name?", text: "It leaves Circulate, with everyone's history in it. Your files stay where they are.",
+            title: "Remove $name?", text: "It leaves Vein, with everyone's history in it. Your files stay where they are.",
             yes: "Remove", then: .DropLibrary(id),
         }))
     }

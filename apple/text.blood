@@ -1,6 +1,6 @@
 /// Archivo in every width and weight from its one variable file, OpenMono in two, and how large text is when set
 /// in either.
-namespace circulate.apple
+namespace vein.apple
 
 /// What was made before: fonts by style, and sizes by style and text.
 struct Shelf {

@@ -1,4 +1,4 @@
-namespace circulate.server.nfo
+namespace vein.server.nfo
 
 test "a film's details" {
     let n = parse("""

@@ -3,7 +3,7 @@
 /// Each run of ffmpeg starts its fragments at zero and hides the real start in an edit list.
 /// Players that jump around need every fragment to carry its own true time, so this moves that
 /// start into the fragments and removes the edit lists.
-namespace circulate.server.fmp4
+namespace vein.server.fmp4
 
 /// Added to every time, because pictures are decoded a little before they are shown and times
 /// can't go below zero. Players subtract it again.

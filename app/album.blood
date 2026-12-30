@@ -1,10 +1,10 @@
 /// Albums, artists and their tracks.
-namespace circulate.app
+namespace vein.app
 
 // Covers ------------------------------------------------------------------------------------------
 
 /// A square cover. An album without one gets a sleeve made here: its record, and its title set large.
-pub fn cover(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, width: f32) {
+pub fn cover(mut v: stage.Ui<Msg>, a: App, l: Look, c: vein.api.Card, width: f32) {
     let small = width < SMALL
     let style = stage.Style { radius: CORNER, shadow: if small { .None } else { .Soft }, ease: 220 }
     front(mut v, a, l, c, width, style)
@@ -14,7 +14,7 @@ pub fn cover(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, width
 priv const SMALL: f32 = 96.0
 
 /// What is printed on a cover, for one that stands alone and for one in a mosaic.
-pub fn front(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, width: f32, style: stage.Style = stage.Style {}) {
+pub fn front(mut v: stage.Ui<Msg>, a: App, l: Look, c: vein.api.Card, width: f32, style: stage.Style = stage.Style {}) {
     let o = art(l, c)
     v.stack(stage.Style {
         w: .Px(width), h: .Px(width), clip: true,
@@ -57,7 +57,7 @@ priv fn disc(mut v: stage.Ui<Msg>, o: Look, width: f32) {
 }
 
 /// An artist's picture, in a circle. Without one, their initial.
-priv fn portrait(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, width: f32) {
+priv fn portrait(mut v: stage.Ui<Msg>, a: App, l: Look, c: vein.api.Card, width: f32) {
     let o = art(l, c)
     v.row(stage.Style {
         w: .Px(width), h: .Px(width), radius: width / 2.0, clip: true, shadow: .Soft, align: .Center, justify: .Center,
@@ -69,7 +69,7 @@ priv fn portrait(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, w
 }
 
 /// An album that opens, with its name below, and `under` that: whose it is, or when it came out.
-pub fn album_tile(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, width: f32, under: str, focus: bool = false) {
+pub fn album_tile(mut v: stage.Ui<Msg>, a: App, l: Look, c: vein.api.Card, width: f32, under: str, focus: bool = false) {
     v.keyed("t${c.id}")
     v.tap_col(stage.Tap { send: .Go(.Title(c.id)), label: "${c.title} by ${c.artist}", focus }, stage.Style {
         w: .Px(width), gap: (if l.form is .Tv { 15.0f32 } else { 10.0f32 }) * l.k, hover: .Lift,
@@ -83,9 +83,9 @@ pub fn album_tile(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, 
 }
 
 /// When an album came out. Without a year it is a space, which keeps the line.
-priv fn year_of(c: circulate.api.Card) -> str { if c.year > 0 { "${c.year}" } else { " " } }
+priv fn year_of(c: vein.api.Card) -> str { if c.year > 0 { "${c.year}" } else { " " } }
 
-pub fn artist_tile(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, width: f32, focus: bool = false) {
+pub fn artist_tile(mut v: stage.Ui<Msg>, a: App, l: Look, c: vein.api.Card, width: f32, focus: bool = false) {
     v.keyed("t${c.id}")
     v.tap_col(stage.Tap { send: .Go(.Title(c.id)), label: c.title.clone(), focus }, stage.Style {
         w: .Px(width), gap: (if l.form is .Tv { 18.0f32 } else { 12.0f32 }) * l.k, hover: .Lift,
@@ -112,7 +112,7 @@ pub struct Rows {
 }
 
 /// One track: a touch plays the list from there on.
-pub fn track_row(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, r: Rows, focus: bool = false) {
+pub fn track_row(mut v: stage.Ui<Msg>, a: App, l: Look, c: vein.api.Card, r: Rows, focus: bool = false) {
     let on = a.hearing(c)
     let phone = l.form is .Phone
     let o = of(l, c)
@@ -132,7 +132,7 @@ pub fn track_row(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, r
 }
 
 /// A track's number, or a mark on the one that is on.
-priv fn number_of(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, on: bool) {
+priv fn number_of(mut v: stage.Ui<Msg>, a: App, l: Look, c: vein.api.Card, on: bool) {
     v.row(stage.Style { w: .Px(24.0 * l.k), justify: .Center, align: .Center }) { mut v =>
         if on { v.icon(if a.playing[0].phase is .Paused { "pause" } else { "audio" }, 17.0 * l.k, l.tint) }
         else if c.episode > 0 { v.text("${c.episode}", one_line(tinted(l.strong(), l.soft))) }
@@ -141,7 +141,7 @@ priv fn number_of(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, 
 }
 
 /// A small cover, with the mark over it for the track that is on.
-pub fn thumb(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, size: f32, on: bool) {
+pub fn thumb(mut v: stage.Ui<Msg>, a: App, l: Look, c: vein.api.Card, size: f32, on: bool) {
     v.stack(stage.Style { w: .Px(size), h: .Px(size), clip: true }) { mut v =>
         cover(mut v, a, l, c, size)
         if on {
@@ -153,7 +153,7 @@ pub fn thumb(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, size:
 }
 
 /// A track's name, and who plays it when that isn't clear from the list.
-pub fn words_of(mut v: stage.Ui<Msg>, l: Look, c: circulate.api.Card, on: bool, artist: str, o: Look) {
+pub fn words_of(mut v: stage.Ui<Msg>, l: Look, c: vein.api.Card, on: bool, artist: str, o: Look) {
     v.col(stage.Style { grow: 1.0, gap: 1.0 }) { mut v =>
         v.text(c.title, one_line(tinted(l.strong(), if on { o.tint } else { l.ink })))
         if artist != "" { v.text(artist, one_line(l.small())) }
@@ -171,7 +171,7 @@ pub fn dots(mut v: stage.Ui<Msg>, l: Look, label: str, send: Msg) {
 }
 
 /// Tracks one under the other.
-pub fn track_list(mut v: stage.Ui<Msg>, a: App, l: Look, items: Vec<circulate.api.Card>, r: Rows, focus: bool = false) {
+pub fn track_list(mut v: stage.Ui<Msg>, a: App, l: Look, items: Vec<vein.api.Card>, r: Rows, focus: bool = false) {
     let side = l.gutter - 10.0 * l.k
     if !r.wide || l.w < 900.0 {
         v.col(stage.Style { pad: stage.sides(side, 0.0), gap: 2.0 * l.k }) { mut v =>
@@ -202,7 +202,7 @@ pub fn aura(mut v: stage.Ui<Msg>, l: Look, y: f32) {
 }
 
 /// The page of an album or an artist. `token` names the share link it was opened through, if any.
-pub fn record(mut v: stage.Ui<Msg>, a: App, l: Look, d: circulate.api.Detail, token: str) {
+pub fn record(mut v: stage.Ui<Msg>, a: App, l: Look, d: vein.api.Detail, token: str) {
     let c = d.card
     let album = c.kind == "album"
     let size: f32 = match l.form {
@@ -272,12 +272,12 @@ pub fn bill(mut v: stage.Ui<Msg>, l: Look, size: f32, picture: (mut stage.Ui<Msg
 }
 
 /// An album's cover, or an artist's picture.
-priv fn likeness(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, size: f32) {
+priv fn likeness(mut v: stage.Ui<Msg>, a: App, l: Look, c: vein.api.Card, size: f32) {
     if c.kind == "artist" { portrait(mut v, a, l, c, size) } else { cover(mut v, a, l, c, size) }
 }
 
 /// A name, what is known about it, and what can be done with it.
-priv fn heading_of(mut v: stage.Ui<Msg>, a: App, l: Look, d: circulate.api.Detail, token: str) {
+priv fn heading_of(mut v: stage.Ui<Msg>, a: App, l: Look, d: vein.api.Detail, token: str) {
     let c = d.card
     let album = c.kind == "album"
     v.col(stage.Style { gap: 14.0 * l.k, align: .Start }) { mut v =>
@@ -320,7 +320,7 @@ priv fn heading_of(mut v: stage.Ui<Msg>, a: App, l: Look, d: circulate.api.Detai
 }
 
 /// An album's tracks, disc by disc when there are several.
-priv fn sides(mut v: stage.Ui<Msg>, a: App, l: Look, d: circulate.api.Detail, token: str) {
+priv fn sides(mut v: stage.Ui<Msg>, a: App, l: Look, d: vein.api.Detail, token: str) {
     let discs = d.tracks.len() > 0 && d.tracks[d.tracks.len() - 1].season != d.tracks[0].season
     let r = Rows {
         from: if token == "" { .Title(d.card.id) } else { .Shared }, numbered: true, artist: d.card.artist.clone(), more: token == "",
@@ -345,7 +345,7 @@ priv fn sides(mut v: stage.Ui<Msg>, a: App, l: Look, d: circulate.api.Detail, to
 // Panels ------------------------------------------------------------------------------------------
 
 /// What can be done with one track. `turn` is its place in the queue, when it was chosen there.
-pub fn track_panel(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, turn: Option<u64>) {
+pub fn track_panel(mut v: stage.Ui<Msg>, a: App, l: Look, c: vein.api.Card, turn: Option<u64>) {
     v.row(stage.Style { gap: 14.0 * l.k, align: .Center }) { mut v =>
         cover(mut v, a, l, c, 64.0 * l.k)
         v.col(stage.Style { grow: 1.0, gap: 2.0 }) { mut v =>

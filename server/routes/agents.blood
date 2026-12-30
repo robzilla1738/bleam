@@ -2,61 +2,61 @@
 ///
 /// `/mcp` speaks the Model Context Protocol. Every tool becomes the request an app would make, asked in the
 /// name of the key's owner, so an agent can't see or do more than that person could.
-namespace circulate.server.routes
+namespace vein.server.routes
 
 @derive(sql.Row)
 priv struct AgentRow { id: i64, device: str, agent: str, created_at: i64, seen_at: i64 }
 
 /// `/api/agents`: the keys someone gave away.
-priv fn agents(ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller) -> circulate.server.wire.Answer
-    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error }
+priv fn agents(ask: vein.server.wire.Ask, me: vein.server.auth.Caller) -> vein.server.wire.Answer
+    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { vein.server.auth.Refused, sql.Error }
 {
     if ask.method is .Post {
-        let d = body<circulate.api.AgentDraft>(ask)?
-        return circulate.server.wire.json(circulate.api.AgentKey { key: admit(me.person, d.name, d.reach)? })
+        let d = body<vein.api.AgentDraft>(ask)?
+        return vein.server.wire.json(vein.api.AgentKey { key: admit(me.person, d.name, d.reach)? })
     }
     if ask.method is .Delete {
         let _ = sql"DELETE FROM sessions WHERE id = ${ask.id(2)} AND user = ${me.person.id} AND agent <> ''".exec()?
     }
-    let out: Vec<circulate.api.Agent> = []
+    let out: Vec<vein.api.Agent> = []
     for r in sql"SELECT id, device, agent, created_at, seen_at FROM sessions WHERE user = ${me.person.id} AND agent <> '' ORDER BY id DESC".query_as<AgentRow>()? {
-        out.push(circulate.api.Agent {
+        out.push(vein.api.Agent {
             id: r.id, name: r.device.clone(), reach: r.agent.clone(), made_at: r.created_at, seen_at: r.seen_at,
         })
     }
-    circulate.server.wire.json(circulate.api.Agents { agents: out })
+    vein.server.wire.json(vein.api.Agents { agents: out })
 }
 
 /// How far an agent of `who` may go, if that isn't further than they can go themselves.
-priv fn allowed(who: circulate.server.auth.Person, reach: str) -> circulate.server.agents.Reach fails { circulate.server.auth.Refused } {
-    let .Some(r) = circulate.server.agents.Reach.of(reach) else {
-        fail circulate.server.auth.no(400, "Choose what the agent may do: look, use or manage.")
+priv fn allowed(who: vein.server.auth.Person, reach: str) -> vein.server.agents.Reach fails { vein.server.auth.Refused } {
+    let .Some(r) = vein.server.agents.Reach.of(reach) else {
+        fail vein.server.auth.no(400, "Choose what the agent may do: look, use or manage.")
     }
-    if r is .Manage && !who.owner { fail circulate.server.auth.no(403, "Only the server's owner can let an agent run it.") }
+    if r is .Manage && !who.owner { fail vein.server.auth.no(403, "Only the server's owner can let an agent run it.") }
     r
 }
 
 /// Makes a key for an agent.
-priv fn admit(who: circulate.server.auth.Person, name: str, reach: str) -> str
-    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error }
+priv fn admit(who: vein.server.auth.Person, name: str, reach: str) -> str
+    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { vein.server.auth.Refused, sql.Error }
 {
     let r = allowed(who, reach)?
-    if name.trim() == "" { fail circulate.server.auth.no(400, "Give the agent a name.") }
-    circulate.server.auth.open_agent(who.id, name, r.word())?
+    if name.trim() == "" { fail vein.server.auth.no(400, "Give the agent a name.") }
+    vein.server.auth.open_agent(who.id, name, r.word())?
 }
 
 /// In whose name a tool runs, and on which server.
 priv struct Turn {
-    me: circulate.server.auth.Caller
-    lens: circulate.server.catalog.Lens
-    reach: circulate.server.agents.Reach
+    me: vein.server.auth.Caller
+    lens: vein.server.catalog.Lens
+    reach: vein.server.agents.Reach
     site: Site
     /// Where links begin.
     base: str
 }
 
 /// The address people reach this server at, as the request knows it.
-priv fn origin(ask: circulate.server.wire.Ask) -> str {
+priv fn origin(ask: vein.server.wire.Ask) -> str {
     let scheme = if std.text.ascii_lower_str(ask.header("X-Forwarded-Proto")) == "https" { "https" } else { "http" }
     let host = ask.header("X-Forwarded-Host")
     if host == "" { host = ask.header("Host") }
@@ -64,7 +64,7 @@ priv fn origin(ask: circulate.server.wire.Ask) -> str {
 }
 
 /// Agents in a browser may come from any page: their key is what lets them in, and no page has it by itself.
-priv fn open_to_pages(move a: circulate.server.wire.Answer) -> circulate.server.wire.Answer {
+priv fn open_to_pages(move a: vein.server.wire.Answer) -> vein.server.wire.Answer {
     a.headers.push(("Access-Control-Allow-Origin", "*"))
     a.headers.push(("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS"))
     a.headers.push(("Access-Control-Allow-Headers", "*, Authorization"))
@@ -74,15 +74,15 @@ priv fn open_to_pages(move a: circulate.server.wire.Answer) -> circulate.server.
 
 /// `/mcp`.
 priv fn agents_door(
-    ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>,
-) -> circulate.server.wire.Answer
+    ask: vein.server.wire.Ask, site: Site, hub: std.sync.Mutex<vein.server.hub.State>,
+) -> vein.server.wire.Answer
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random }
     fails { sql.Error }
 {
-    if ask.method is .Options { return open_to_pages(circulate.server.wire.Answer { status: 204, content: .Empty }) }
+    if ask.method is .Options { return open_to_pages(vein.server.wire.Answer { status: 204, content: .Empty }) }
     let a = attended(ask, site, hub) catch {
-        circulate.server.auth.Refused { status, message } => {
-            let no = circulate.server.wire.refuse(status, message)
+        vein.server.auth.Refused { status, message } => {
+            let no = vein.server.wire.refuse(status, message)
             if status == 401 {
                 no.headers.push((
                     "WWW-Authenticate", "Bearer resource_metadata=\"${origin(ask)}/.well-known/oauth-protected-resource/mcp\"",
@@ -97,55 +97,55 @@ priv fn agents_door(
 }
 
 priv fn attended(
-    ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>,
-) -> circulate.server.wire.Answer
+    ask: vein.server.wire.Ask, site: Site, hub: std.sync.Mutex<vein.server.hub.State>,
+) -> vein.server.wire.Answer
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random }
-    fails { circulate.server.auth.Refused, sql.Error }
+    fails { vein.server.auth.Refused, sql.Error }
 {
-    let me = circulate.server.auth.caller(ask.token) catch {
-        circulate.server.auth.Refused { status, .. } => fail circulate.server.auth.no(
+    let me = vein.server.auth.caller(ask.token) catch {
+        vein.server.auth.Refused { status, .. } => fail vein.server.auth.no(
             status, "This needs an agent's key. Make one on your You page, under Agents.",
         ),
         e => fail e,
     }
-    let .Some(reach) = circulate.server.agents.Reach.of(me.agent) else {
-        fail circulate.server.auth.no(403, "This needs an agent's key, not a device's. Make one on your You page, under Agents.")
+    let .Some(reach) = vein.server.agents.Reach.of(me.agent) else {
+        fail vein.server.auth.no(403, "This needs an agent's key, not a device's. Make one on your You page, under Agents.")
     }
     // Nothing here is said unasked, so there is nothing to listen to.
     if ask.method is .Get || ask.method is .Head {
-        fail circulate.server.auth.no(405, "Agents send their requests here. There is nothing to read.")
+        fail vein.server.auth.no(405, "Agents send their requests here. There is nothing to read.")
     }
     let came = letter(ask)
     let now = std.sys.Clock.now()
-    let fresh = circulate.server.auth.token()?
+    let fresh = vein.server.auth.token()?
     let desk = reach.rank()
     if hub.with({ mut s => s.desks.len() }) == 0 {
         let all = desks()?
         hub.with({ mut s => if s.desks.len() == 0 { s.desks.append_move(move all) } })
     }
     let heard: Result<mcp.http.Outcome, mcp.http.Error> = hub.with({ mut s => try s.desks[desk].handle(came, now, .Some(fresh)) })
-    let .Ok(o) = move heard else { fail circulate.server.auth.no(400, "This isn't a request the server understands.") }
+    let .Ok(o) = move heard else { fail vein.server.auth.no(400, "This isn't a request the server understands.") }
     let mcp.http.Outcome { response, event, stream_id, .. } = move o
     let .Some(stream) = stream_id else { return reply(move response) }
     if event is .Some(.CallTool(call)) {
         // Without the owner's rights a key that may only use things can't run the server, whoever gave it away.
         let whole = me.person.owner && reach is .Manage
-        let lens = circulate.server.catalog.lens(me.person, site.key)?
+        let lens = vein.server.catalog.lens(me.person, site.key)?
         me.person.owner = whole
-        let public = circulate.server.schema.setting("public_url")?
+        let public = vein.server.schema.setting("public_url")?
         let t = Turn {
-            me, lens: circulate.server.catalog.Lens { owner: whole, ..lens }, reach, site: site.clone(),
+            me, lens: vein.server.catalog.Lens { owner: whole, ..lens }, reach, site: site.clone(),
             base: if public == "" { origin(ask) } else { public },
         }
         let result = answered(call.name, call.arguments_raw, t, hub)?
         hub.with({ mut s => let _ = s.desks[desk].reply_tool(stream, move result) })
     }
     let done = hub.with({ mut s => s.desks[desk].finish_http_response(move response) })
-    let content: circulate.server.wire.Content = match done.body { .Text(x) => .Text(x.clone()), .Bytes(b) => .Bytes(b.clone()), _ => .Empty }
-    circulate.server.wire.Answer { status: done.status, mime: done.content_type.clone(), content }
+    let content: vein.server.wire.Content = match done.body { .Text(x) => .Text(x.clone()), .Bytes(b) => .Bytes(b.clone()), _ => .Empty }
+    vein.server.wire.Answer { status: done.status, mime: done.content_type.clone(), content }
 }
 
-priv fn reply(move r: mcp.http.Response) -> circulate.server.wire.Answer {
+priv fn reply(move r: mcp.http.Response) -> vein.server.wire.Answer {
     let headers: Vec<(str, str)> = []
     let mime = "application/json"
     for h in r.headers {
@@ -155,16 +155,16 @@ priv fn reply(move r: mcp.http.Response) -> circulate.server.wire.Answer {
             headers.push((h.name.clone(), h.value.clone()))
         }
     }
-    let content: circulate.server.wire.Content = match r.body {
+    let content: vein.server.wire.Content = match r.body {
         .Json { bytes } => .Bytes(bytes.clone()),
         .Sse { initial, .. } => .Bytes(initial.clone()),
         .Empty => .Empty,
     }
-    circulate.server.wire.Answer { status: r.status, mime, content, headers }
+    vein.server.wire.Answer { status: r.status, mime, content, headers }
 }
 
 /// The request as the protocol's own code wants it.
-priv fn letter(ask: circulate.server.wire.Ask) -> mcp.http.Request {
+priv fn letter(ask: vein.server.wire.Ask) -> mcp.http.Request {
     let headers: Vec<mcp.http.Header> = []
     for h in ask.headers { headers.push(mcp.http.Header { name: h.0.clone(), value: h.1.clone() }) }
     mcp.http.Request {
@@ -173,12 +173,12 @@ priv fn letter(ask: circulate.server.wire.Ask) -> mcp.http.Request {
 }
 
 /// A desk for each reach. An agent only hears of the tools its key can use.
-priv fn desks() -> Vec<mcp.http.Server> fails { circulate.server.auth.Refused } {
+priv fn desks() -> Vec<mcp.http.Server> fails { vein.server.auth.Refused } {
     let out: Vec<mcp.http.Server> = []
-    for i in 0..circulate.server.agents.REACHES.len() {
+    for i in 0..vein.server.agents.REACHES.len() {
         // The tools are written down in this program, so a mistake in one shows in its tests.
-        out.push(desk(circulate.server.agents.REACHES[i]) catch {
-            mcp.Error { message, .. } | mcp.http.Error { message, .. } => fail circulate.server.auth.no(
+        out.push(desk(vein.server.agents.REACHES[i]) catch {
+            mcp.Error { message, .. } | mcp.http.Error { message, .. } => fail vein.server.auth.no(
                 500, "The agents' tools are written down wrong: $message",
             ),
         })
@@ -186,9 +186,9 @@ priv fn desks() -> Vec<mcp.http.Server> fails { circulate.server.auth.Refused } 
     out
 }
 
-priv fn desk(reach: circulate.server.agents.Reach) -> mcp.http.Server fails { mcp.Error, mcp.http.Error } {
+priv fn desk(reach: vein.server.agents.Reach) -> mcp.http.Server fails { mcp.Error, mcp.http.Error } {
     let tools: Vec<mcp.Tool> = []
-    for t in circulate.server.agents.tools() {
+    for t in vein.server.agents.tools() {
         if t.reach.rank() > reach.rank() { continue }
         let hints = mcp.Tool.Annotations {
             title: .Some(t.title.clone()), read_only_hint: .Some(t.does is .Reads), destructive_hint: .Some(t.does is .Removes),
@@ -201,8 +201,8 @@ priv fn desk(reach: circulate.server.agents.Reach) -> mcp.http.Server fails { mc
         )
     }
     let session = mcp.Session.Config {
-        server: mcp.Implementation { name: "circulate", version: circulate.api.VERSION, title: .Some("Circulate") },
-        instructions: .Some(circulate.server.agents.GUIDE.trim()), max_message_bytes: 1_048_576,
+        server: mcp.Implementation { name: "vein", version: vein.api.VERSION, title: .Some("Vein") },
+        instructions: .Some(vein.server.agents.GUIDE.trim()), max_message_bytes: 1_048_576,
     }
     // A key in every request decides who is let in, so it doesn't matter which page or program sends it.
     mcp.http.Server.new(
@@ -214,47 +214,47 @@ priv fn desk(reach: circulate.server.agents.Reach) -> mcp.http.Server fails { mc
 }
 
 /// Runs one tool. What goes wrong is an answer too, because an agent can often put it right.
-priv fn answered(name: str, arguments: str, t: Turn, hub: std.sync.Mutex<circulate.server.hub.State>) -> mcp.Tool.Result
+priv fn answered(name: str, arguments: str, t: Turn, hub: std.sync.Mutex<vein.server.hub.State>) -> mcp.Tool.Result
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random }
     fails { sql.Error }
 {
     let said = told(name, arguments, t, hub) catch {
-        circulate.server.auth.Refused { message, .. } => return mcp.Tool.Result.error(message),
+        vein.server.auth.Refused { message, .. } => return mcp.Tool.Result.error(message),
         e => fail e,
     }
-    let text = circulate.server.agents.plain(said)
+    let text = vein.server.agents.plain(said)
     let structured: Option<mcp.JsonValue> = try mcp.JsonValue.parse(text)
     mcp.Tool.Result { content: [.Text(text)], structured }
 }
 
-priv fn told(name: str, arguments: str, t: Turn, hub: std.sync.Mutex<circulate.server.hub.State>) -> str
+priv fn told(name: str, arguments: str, t: Turn, hub: std.sync.Mutex<vein.server.hub.State>) -> str
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random }
-    fails { circulate.server.auth.Refused, sql.Error }
+    fails { vein.server.auth.Refused, sql.Error }
 {
-    for tool in circulate.server.agents.tools() {
+    for tool in vein.server.agents.tools() {
         if tool.name != name || tool.reach.rank() > t.reach.rank() { continue }
         let g = tool.read(arguments)?
         return match tool.reach { .Look => looked(name, g, t, hub)?, .Use => used(name, g, t, hub)?, .Manage => managed(name, g, t, hub)? }
     }
-    fail circulate.server.auth.no(404, "There is no tool called $name, or this key doesn't reach that far.")
+    fail vein.server.auth.no(404, "There is no tool called $name, or this key doesn't reach that far.")
 }
 
 /// Asks what an app would ask, and gives the JSON it would get.
-priv fn Turn.ask(t: Turn, hub: std.sync.Mutex<circulate.server.hub.State>, what: str, body: str = "") -> str
+priv fn Turn.ask(t: Turn, hub: std.sync.Mutex<vein.server.hub.State>, what: str, body: str = "") -> str
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random }
-    fails { circulate.server.auth.Refused, sql.Error }
+    fails { vein.server.auth.Refused, sql.Error }
 {
-    match signed(circulate.server.wire.Ask.of(what, "", body), t.me, t.lens, t.site, hub)?.content { .Text(x) => x.clone(), _ => "{}" }
+    match signed(vein.server.wire.Ask.of(what, "", body), t.me, t.lens, t.site, hub)?.content { .Text(x) => x.clone(), _ => "{}" }
 }
 
 /// The same, for an answer that is put to use here.
-priv fn Turn.get<T: std.Json>(t: Turn, hub: std.sync.Mutex<circulate.server.hub.State>, what: str, body: str = "") -> T
+priv fn Turn.get<T: std.Json>(t: Turn, hub: std.sync.Mutex<vein.server.hub.State>, what: str, body: str = "") -> T
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random }
-    fails { circulate.server.auth.Refused, sql.Error }
+    fails { vein.server.auth.Refused, sql.Error }
 {
     let said = t.ask(hub, what, body)?
     std.json.decode<T>(said) catch {
-        std.json.Bad { .. } => fail circulate.server.auth.no(500, "The server answered in a way it doesn't understand itself.")
+        std.json.Bad { .. } => fail vein.server.auth.no(500, "The server answered in a way it doesn't understand itself.")
     }
 }
 
@@ -268,27 +268,27 @@ priv fn part(text: str) -> str {
 
 @derive(std.Json)
 priv struct Status {
-    you: str, owner: bool, reach: str, server: str, version: str, address: str, ffmpeg: bool, libraries: Vec<circulate.api.Library>,
-    activity: Option<circulate.api.Activity>,
+    you: str, owner: bool, reach: str, server: str, version: str, address: str, ffmpeg: bool, libraries: Vec<vein.api.Library>,
+    activity: Option<vein.api.Activity>,
 }
 
 /// Tools that only look.
-priv fn looked(name: str, g: circulate.server.agents.Given, t: Turn, hub: std.sync.Mutex<circulate.server.hub.State>) -> str
+priv fn looked(name: str, g: vein.server.agents.Given, t: Turn, hub: std.sync.Mutex<vein.server.hub.State>) -> str
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random }
-    fails { circulate.server.auth.Refused, sql.Error }
+    fails { vein.server.auth.Refused, sql.Error }
 {
     match name {
         "server_status" => {
             let i = info(t.site)?
-            let activity: Option<circulate.api.Activity> = if t.me.person.owner {
-                .Some(t.get<circulate.api.Activity>(hub, "GET /api/activity")?)
+            let activity: Option<vein.api.Activity> = if t.me.person.owner {
+                .Some(t.get<vein.api.Activity>(hub, "GET /api/activity")?)
             } else {
                 .None
             }
             std.json.encode(Status {
                 you: t.me.person.name.clone(), owner: t.me.person.owner, reach: t.reach.word(), server: i.name.clone(),
                 version: i.version.clone(), address: t.base.clone(), ffmpeg: i.ffmpeg,
-                libraries: t.get<circulate.api.Libraries>(hub, "GET /api/libraries")?.libraries.clone(), activity,
+                libraries: t.get<vein.api.Libraries>(hub, "GET /api/libraries")?.libraries.clone(), activity,
             })
         },
         "browse_library" => {
@@ -313,40 +313,40 @@ priv fn looked(name: str, g: circulate.server.agents.Given, t: Turn, hub: std.sy
 }
 
 /// Tools that change what is someone's own.
-priv fn used(name: str, g: circulate.server.agents.Given, t: Turn, hub: std.sync.Mutex<circulate.server.hub.State>) -> str
+priv fn used(name: str, g: vein.server.agents.Given, t: Turn, hub: std.sync.Mutex<vein.server.hub.State>) -> str
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random }
-    fails { circulate.server.auth.Refused, sql.Error }
+    fails { vein.server.auth.Refused, sql.Error }
 {
     let id = g.id("collection")
     match name {
         "set_watched" => {
             let _ = t.ask(hub, "POST /api/items/${g.id("title")}/watched", std.json.encode(
-                circulate.api.Flag { on: g.flag("watched", true) },
+                vein.api.Flag { on: g.flag("watched", true) },
             ))?
             DONE
         },
         "set_in_my_list" => t.ask(hub, "POST /api/items/${g.id("title")}/list", std.json.encode(
-            circulate.api.Flag { on: g.flag("saved", true) },
+            vein.api.Flag { on: g.flag("saved", true) },
         ))?,
         "create_playlist" => gathered("playlist", g, t, hub)?,
         "rename_collection" => {
-            let c = t.get<circulate.api.Collection>(hub, "GET /api/collections/$id")?
+            let c = t.get<vein.api.Collection>(hub, "GET /api/collections/$id")?
             t.ask(hub, "PUT /api/collections/$id", std.json.encode(
-                circulate.api.CollectionDraft { title: g.text("name", c.title), overview: g.text("about", c.overview) },
+                vein.api.CollectionDraft { title: g.text("name", c.title), overview: g.text("about", c.overview) },
             ))?
         },
         "add_to_collection" => moved(id, g, t, hub, true)?,
         "take_from_collection" => moved(id, g, t, hub, false)?,
         "arrange_collection" => t.ask(hub, "POST /api/collections/$id/order", std.json.encode(
-            circulate.api.Order { items: g.ids("titles") },
+            vein.api.Order { items: g.ids("titles") },
         ))?,
         "delete_collection" => t.ask(hub, "DELETE /api/collections/$id")?,
         "forget_history" => if g.has("entry") { t.ask(hub, "DELETE /api/history/${g.id("entry")}")? }
             else if g.flag("everything", false) { t.ask(hub, "DELETE /api/history")? }
-            else { fail circulate.server.auth.no(400, "Say which entry, or set everything to true.") },
+            else { fail vein.server.auth.no(400, "Say which entry, or set everything to true.") },
         "play_on" => {
-            if g.has("title") == g.has("collection") { fail circulate.server.auth.no(400, "Choose a title or a collection to play.") }
-            t.tell(hub, g.text("player"), circulate.api.ScreenAsk {
+            if g.has("title") == g.has("collection") { fail vein.server.auth.no(400, "Choose a title or a collection to play.") }
+            t.tell(hub, g.text("player"), vein.api.ScreenAsk {
                 what: "play", item: g.id("title"), collection: g.id("collection"), position: g.moment("from", -1),
                 mixed: g.flag("shuffle", false),
             })?
@@ -354,10 +354,10 @@ priv fn used(name: str, g: circulate.server.agents.Given, t: Turn, hub: std.sync
         "control_player" => controlled(g, t, hub)?,
         "watch_together" => {
             let from = g.moment("from", 0)
-            let room = t.get<circulate.api.Joined>(hub, "POST /api/together", std.json.encode(
-                circulate.api.RoomDraft { item: g.id("title"), position: from },
+            let room = t.get<vein.api.Joined>(hub, "POST /api/together", std.json.encode(
+                vein.api.RoomDraft { item: g.id("title"), position: from },
             ))?
-            for p in g.texts("players") { let _ = t.tell(hub, p, circulate.api.ScreenAsk { what: "join", to: room.room.id.clone() })? }
+            for p in g.texts("players") { let _ = t.tell(hub, p, vein.api.ScreenAsk { what: "join", to: room.room.id.clone() })? }
             // The agent opened the room but doesn't sit in it.
             let _ = t.ask(hub, "DELETE /api/together/${room.room.id}?key=${room.key}")?
             std.json.encode(Gathering {
@@ -375,14 +375,14 @@ priv struct Gathering { link: str, room: str, title: str, about: str }
 
 /// What came of telling a player something.
 @derive(std.Json)
-priv struct Outcome { player: circulate.api.Screen, note: str = "" }
+priv struct Outcome { player: vein.api.Screen, note: str = "" }
 
 /// Tells one of someone's players something, and says how it is then.
-priv fn Turn.tell(t: Turn, hub: std.sync.Mutex<circulate.server.hub.State>, id: str, d: circulate.api.ScreenAsk) -> str
+priv fn Turn.tell(t: Turn, hub: std.sync.Mutex<vein.server.hub.State>, id: str, d: vein.api.ScreenAsk) -> str
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random }
-    fails { circulate.server.auth.Refused, sql.Error }
+    fails { vein.server.auth.Refused, sql.Error }
 {
-    let all = t.get<circulate.api.Screens>(hub, "POST /api/screens/${part(id)}", std.json.encode(d))?
+    let all = t.get<vein.api.Screens>(hub, "POST /api/screens/${part(id)}", std.json.encode(d))?
     let .Some(s) = all.screens.find({ x => x.id == id }) else { fail closed() }
     let note = if d.what != "play" || s.state == "playing" { "" }
         else if s.state == "paused" {
@@ -396,9 +396,9 @@ priv fn Turn.tell(t: Turn, hub: std.sync.Mutex<circulate.server.hub.State>, id: 
 }
 
 /// The tool that is a remote control.
-priv fn controlled(g: circulate.server.agents.Given, t: Turn, hub: std.sync.Mutex<circulate.server.hub.State>) -> str
+priv fn controlled(g: vein.server.agents.Given, t: Turn, hub: std.sync.Mutex<vein.server.hub.State>) -> str
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random }
-    fails { circulate.server.auth.Refused, sql.Error }
+    fails { vein.server.auth.Refused, sql.Error }
 {
     let action = g.text("action")
     let wants = match action {
@@ -410,37 +410,37 @@ priv fn controlled(g: circulate.server.agents.Given, t: Turn, hub: std.sync.Mute
         "move_to" => "other",
         _ => "",
     }
-    if wants != "" && !g.has(wants) { fail circulate.server.auth.no(400, "To $action, say \"$wants\" too.") }
+    if wants != "" && !g.has(wants) { fail vein.server.auth.no(400, "To $action, say \"$wants\" too.") }
     let d = match action {
-        "resume" => circulate.api.ScreenAsk { what: "run" },
-        "pause" => circulate.api.ScreenAsk { what: "hold" },
-        "seek" => circulate.api.ScreenAsk { what: "seek", position: g.moment("to", 0) },
-        "skip" => circulate.api.ScreenAsk { what: "skip", value: g.number("seconds", 0) * 1_000 },
-        "volume" => circulate.api.ScreenAsk { what: "volume", value: g.number("volume", 100) },
-        "speed" => circulate.api.ScreenAsk { what: "speed", value: g.number("speed", 100) },
-        "show_title" => circulate.api.ScreenAsk { what: "show", item: g.id("title") },
-        "move_to" => circulate.api.ScreenAsk { what: "hand", to: g.text("other") },
-        _ => circulate.api.ScreenAsk { what: action },
+        "resume" => vein.api.ScreenAsk { what: "run" },
+        "pause" => vein.api.ScreenAsk { what: "hold" },
+        "seek" => vein.api.ScreenAsk { what: "seek", position: g.moment("to", 0) },
+        "skip" => vein.api.ScreenAsk { what: "skip", value: g.number("seconds", 0) * 1_000 },
+        "volume" => vein.api.ScreenAsk { what: "volume", value: g.number("volume", 100) },
+        "speed" => vein.api.ScreenAsk { what: "speed", value: g.number("speed", 100) },
+        "show_title" => vein.api.ScreenAsk { what: "show", item: g.id("title") },
+        "move_to" => vein.api.ScreenAsk { what: "hand", to: g.text("other") },
+        _ => vein.api.ScreenAsk { what: action },
     }
     t.tell(hub, g.text("player"), d)?
 }
 
-priv fn gathered(kind: str, g: circulate.server.agents.Given, t: Turn, hub: std.sync.Mutex<circulate.server.hub.State>) -> str
+priv fn gathered(kind: str, g: vein.server.agents.Given, t: Turn, hub: std.sync.Mutex<vein.server.hub.State>) -> str
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random }
-    fails { circulate.server.auth.Refused, sql.Error }
+    fails { vein.server.auth.Refused, sql.Error }
 {
     t.ask(hub, "POST /api/collections", std.json.encode(
-        circulate.api.CollectionDraft { kind: kind.clone(), title: g.text("name"), overview: g.text("about"), items: g.ids("titles") },
+        vein.api.CollectionDraft { kind: kind.clone(), title: g.text("name"), overview: g.text("about"), items: g.ids("titles") },
     ))?
 }
 
 /// Puts titles in a playlist or a collection, or takes them out.
-priv fn moved(id: i64, g: circulate.server.agents.Given, t: Turn, hub: std.sync.Mutex<circulate.server.hub.State>, on: bool) -> str
+priv fn moved(id: i64, g: vein.server.agents.Given, t: Turn, hub: std.sync.Mutex<vein.server.hub.State>, on: bool) -> str
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random }
-    fails { circulate.server.auth.Refused, sql.Error }
+    fails { vein.server.auth.Refused, sql.Error }
 {
     for item in g.ids("titles") {
-        let _ = t.ask(hub, "POST /api/collections/$id/items", std.json.encode(circulate.api.Member { item, on }))?
+        let _ = t.ask(hub, "POST /api/collections/$id/items", std.json.encode(vein.api.Member { item, on }))?
     }
     t.ask(hub, "GET /api/collections/$id")?
 }
@@ -455,14 +455,14 @@ priv struct Ticket {
 @derive(std.Json)
 priv struct Tickets { links: Vec<Ticket> }
 
-priv fn Turn.invited(t: Turn, i: circulate.api.Invite) -> Ticket {
+priv fn Turn.invited(t: Turn, i: vein.api.Invite) -> Ticket {
     Ticket {
         link: "${t.base}/join/${i.code}", code: i.code.clone(), about: i.note.clone(), libraries: i.libraries.clone(),
         created_at: i.created_at, expires_at: i.expires_at, used_by: i.used_by.clone(),
     }
 }
 
-priv fn Turn.lent(t: Turn, s: circulate.api.Share) -> Ticket {
+priv fn Turn.lent(t: Turn, s: vein.api.Share) -> Ticket {
     Ticket {
         link: "${t.base}/s/${s.token}", code: s.token.clone(), about: s.item.title.clone(), libraries: [], created_at: s.created_at,
         expires_at: s.expires_at,
@@ -471,30 +471,30 @@ priv fn Turn.lent(t: Turn, s: circulate.api.Share) -> Ticket {
 }
 
 /// Tools that run the server.
-priv fn managed(name: str, g: circulate.server.agents.Given, t: Turn, hub: std.sync.Mutex<circulate.server.hub.State>) -> str
+priv fn managed(name: str, g: vein.server.agents.Given, t: Turn, hub: std.sync.Mutex<vein.server.hub.State>) -> str
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random }
-    fails { circulate.server.auth.Refused, sql.Error }
+    fails { vein.server.auth.Refused, sql.Error }
 {
     let person = g.id("person")
     match name {
         "create_collection" => gathered("collection", g, t, hub)?,
         "list_folders" => t.ask(hub, "GET /api/folders?path=${part(g.text("path"))}")?,
         "add_library" => t.ask(hub, "POST /api/libraries", std.json.encode(
-            circulate.api.LibraryDraft { name: g.text("name"), kind: g.text("kind"), paths: g.texts("folders") },
+            vein.api.LibraryDraft { name: g.text("name"), kind: g.text("kind"), paths: g.texts("folders") },
         ))?,
         "change_library" => {
             let id = g.id("library")
-            for l in t.get<circulate.api.Libraries>(hub, "GET /api/libraries")?.libraries {
+            for l in t.get<vein.api.Libraries>(hub, "GET /api/libraries")?.libraries {
                 if l.id != id { continue }
                 let paths = if g.has("folders") { g.texts("folders") } else { l.paths.clone() }
                 return t.ask(hub, "PUT /api/libraries/$id", std.json.encode(
-                    circulate.api.LibraryDraft { name: g.text("name", l.name), kind: l.kind.clone(), paths },
+                    vein.api.LibraryDraft { name: g.text("name", l.name), kind: l.kind.clone(), paths },
                 ))?
             }
-            fail circulate.server.auth.no(404, "There is no library $id.")
+            fail vein.server.auth.no(404, "There is no library $id.")
         },
         "scan_library" => {
-            for l in t.get<circulate.api.Libraries>(hub, "GET /api/libraries")?.libraries {
+            for l in t.get<vein.api.Libraries>(hub, "GET /api/libraries")?.libraries {
                 if !g.has("library") || l.id == g.id("library") { let _ = t.ask(hub, "POST /api/libraries/${l.id}")? }
             }
             DONE
@@ -502,39 +502,39 @@ priv fn managed(name: str, g: circulate.server.agents.Given, t: Turn, hub: std.s
         "remove_library" => t.ask(hub, "DELETE /api/libraries/${g.id("library")}")?,
         "edit_title" => {
             let id = g.id("title")
-            let d = t.get<circulate.api.Detail>(hub, "GET /api/items/$id")?
+            let d = t.get<vein.api.Detail>(hub, "GET /api/items/$id")?
             let rating: Option<str> = if g.has("rating") { .Some(g.text("rating")) } else { .None }
-            t.ask(hub, "PUT /api/items/$id", std.json.encode(circulate.api.ItemDraft {
+            t.ask(hub, "PUT /api/items/$id", std.json.encode(vein.api.ItemDraft {
                 title: g.text("name", d.card.title), year: g.number("year", d.card.year), overview: g.text("about", d.overview), rating,
             }))?
         },
         "refresh_title" => t.ask(hub, "POST /api/items/${g.id("title")}/refresh")?,
         "list_people" => t.ask(hub, "GET /api/people")?,
         "set_access" => {
-            for u in t.get<circulate.api.People>(hub, "GET /api/people")?.people {
+            for u in t.get<vein.api.People>(hub, "GET /api/people")?.people {
                 if u.id != person { continue }
                 let libraries = if g.has("libraries") { g.ids("libraries") } else { u.libraries.clone() }
-                return t.ask(hub, "PUT /api/people/$person", std.json.encode(circulate.api.AccessDraft {
+                return t.ask(hub, "PUT /api/people/$person", std.json.encode(vein.api.AccessDraft {
                     libraries, can_download: g.flag("can_download", u.can_download), max_age: g.number("max_age", u.max_age),
                     unrated: g.flag("unrated", u.unrated),
                 }))?
             }
-            fail circulate.server.auth.no(404, "Nobody here has the number $person.")
+            fail vein.server.auth.no(404, "Nobody here has the number $person.")
         },
         "reset_password" => {
-            if person == t.me.person.id { fail circulate.server.auth.no(400, "Your person changes their own password on their You page.") }
+            if person == t.me.person.id { fail vein.server.auth.no(400, "Your person changes their own password on their You page.") }
             t.ask(hub, "POST /api/people/$person", std.json.encode(
-                circulate.api.PasswordChange { current: "", password: g.text("password") },
+                vein.api.PasswordChange { current: "", password: g.text("password") },
             ))?
         },
         "remove_person" => t.ask(hub, "DELETE /api/people/$person")?,
         "list_invitations" => {
             let links: Vec<Ticket> = []
-            for i in t.get<circulate.api.Invites>(hub, "GET /api/invites")?.invites { links.push(t.invited(i)) }
+            for i in t.get<vein.api.Invites>(hub, "GET /api/invites")?.invites { links.push(t.invited(i)) }
             std.json.encode(Tickets { links })
         },
         "invite" => {
-            let all = t.get<circulate.api.Invites>(hub, "POST /api/invites", std.json.encode(circulate.api.InviteDraft {
+            let all = t.get<vein.api.Invites>(hub, "POST /api/invites", std.json.encode(vein.api.InviteDraft {
                 note: g.text("note"), libraries: g.ids("libraries"), days: g.number("days", 7), max_age: g.number("max_age", -1),
                 unrated: g.flag("unrated", false),
             }))?
@@ -546,12 +546,12 @@ priv fn managed(name: str, g: circulate.server.agents.Given, t: Turn, hub: std.s
         },
         "list_shares" => {
             let links: Vec<Ticket> = []
-            for s in t.get<circulate.api.Shares>(hub, "GET /api/shares")?.shares { links.push(t.lent(s)) }
+            for s in t.get<vein.api.Shares>(hub, "GET /api/shares")?.shares { links.push(t.lent(s)) }
             std.json.encode(Tickets { links })
         },
         "share_title" => {
-            let all = t.get<circulate.api.Shares>(hub, "POST /api/shares", std.json.encode(
-                circulate.api.ShareDraft { item: g.id("title"), days: g.number("days", 7), max_views: g.number("plays", 0) },
+            let all = t.get<vein.api.Shares>(hub, "POST /api/shares", std.json.encode(
+                vein.api.ShareDraft { item: g.id("title"), days: g.number("days", 7), max_views: g.number("plays", 0) },
             ))?
             std.json.encode(t.lent(all.shares[0]))
         },
@@ -563,8 +563,8 @@ priv fn managed(name: str, g: circulate.server.agents.Given, t: Turn, hub: std.s
         "link_device" => t.ask(hub, "POST /api/link/${part(g.text("code").trim())}")?,
         "get_settings" => t.ask(hub, "GET /api/settings")?,
         "change_settings" => {
-            let s = t.get<circulate.api.Settings>(hub, "GET /api/settings")?
-            t.ask(hub, "PUT /api/settings", std.json.encode(circulate.api.SettingsDraft {
+            let s = t.get<vein.api.Settings>(hub, "GET /api/settings")?
+            t.ask(hub, "PUT /api/settings", std.json.encode(vein.api.SettingsDraft {
                 server_name: g.text("name", s.server_name), public_url: g.text("address", s.public_url), tmdb_key: g.text("tmdb_key"),
                 transcode_height: g.number("most_height", s.transcode_height), strips: g.flag("previews", s.strips),
                 nearby: g.flag("nearby", s.nearby),

@@ -1,4 +1,4 @@
-namespace circulate.server.lookup
+namespace vein.server.lookup
 
 priv fn found(text: str) -> Found { std.json.decode<Found>(text) ?? Found {} }
 
@@ -28,12 +28,12 @@ test "a film's page becomes the details an NFO would give" {
     let n = details(page)
     assert n.title == "Arrival" && n.year == 2016 && n.score == 7.6 && n.rating == "PG-13" && n.studio == "Lava Bear"
     assert n.genres == ["Drama"] && n.directors == ["Denis Villeneuve"] && n.writers == ["Eric Heisserer"]
-    assert n.cast == [circulate.server.nfo.Person { name: "Amy Adams", role: "Louise Banks" }]
+    assert n.cast == [vein.server.nfo.Person { name: "Amy Adams", role: "Louise Banks" }]
 }
 
 test "a pass fills gaps, keeps what the files said, and doesn't ask twice" {
     provide { std.sys.Host, sql.sqlite.Memory, http.Client.Stub(.empty()) } {
-        let _ = sql.migrate(circulate.server.schema.migrations())?
+        let _ = sql.migrate(vein.server.schema.migrations())?
         let _ = sql"INSERT INTO libraries(id, name, kind, paths, created_at) VALUES(1, 'Films', 'movies', '[]', 0)".exec()?
         let _ = sql"INSERT INTO items(id, library, kind, match_key, title, sort_title, year, added_at, overview) VALUES(1, 1, 'movie', 'a', 'Spider Man', 'spider man', 2002, 3, 'Mine.')".exec()?
         let _ = sql"INSERT INTO items(id, library, kind, match_key, title, sort_title, year, added_at) VALUES(2, 1, 'movie', 'b', 'Nobody Knows This', 'n', 1990, 2)".exec()?
@@ -57,7 +57,7 @@ test "a pass fills gaps, keeps what the files said, and doesn't ask twice" {
             "/3/tv/77/season/1", 200,
             r#"{"overview":"It starts.","episodes":[{"episode_number":1,"name":"Pilot","overview":"First."},{"episode_number":2,"name":"Other","overview":"Second."}]}"#,
         )
-        let hub = std.sync.Mutex.new(circulate.server.hub.State.new())
+        let hub = std.sync.Mutex.new(vein.server.hub.State.new())
         defer { let _ = std.sync.Mutex.into_inner(move hub) }
         library(1, "/nowhere", "k", hub)?
         assert sql"SELECT title || '|' || overview || '|' || tagline || '|' || tmdb FROM items WHERE id = 1".scalar_opt<str>()? == .Some(
@@ -77,11 +77,11 @@ test "a pass fills gaps, keeps what the files said, and doesn't ask twice" {
 
 test "a refused key stops the pass and says so" {
     provide { std.sys.Host, sql.sqlite.Memory, http.Client.Stub(.empty()) } {
-        let _ = sql.migrate(circulate.server.schema.migrations())?
+        let _ = sql.migrate(vein.server.schema.migrations())?
         let _ = sql"INSERT INTO libraries(id, name, kind, paths, created_at) VALUES(1, 'Films', 'movies', '[]', 0)".exec()?
         let _ = sql"INSERT INTO items(id, library, kind, match_key, title, sort_title, year, added_at) VALUES(1, 1, 'movie', 'a', 'A', 'a', 2002, 3), (2, 1, 'movie', 'b', 'B', 'b', 2002, 3)".exec()?
         http.ClientStubCtrl.on_get("/3/search/movie", 401, "{}")
-        let hub = std.sync.Mutex.new(circulate.server.hub.State.new())
+        let hub = std.sync.Mutex.new(vein.server.hub.State.new())
         defer { let _ = std.sync.Mutex.into_inner(move hub) }
         let said = ""
         library(1, "/nowhere", "k", hub) catch { Stopped.Said { message } => { said = message.clone() }, e => fail e }

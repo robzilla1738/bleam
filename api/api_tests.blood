@@ -1,4 +1,4 @@
-namespace circulate.api
+namespace vein.api
 
 test "a progress report survives the wire" {
     let p = Progress { session: "s1", item: 7, position: 1_000, duration: 9_000, state: "paused" }

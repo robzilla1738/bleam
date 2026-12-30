@@ -1,23 +1,23 @@
-/// Circulate for iPhone, iPad and Apple TV: UIKit through the Objective-C runtime.
+/// Vein for iPhone, iPad and Apple TV: UIKit through the Objective-C runtime.
 Package {
-    name: "circulate.apple"
+    name: "vein.apple"
     caps: []
     deps: [
-        Dep { name: "circulate.api" }
-        Dep { name: "circulate.app" }
-        Dep { name: "circulate.page" }
+        Dep { name: "vein.api" }
+        Dep { name: "vein.app" }
+        Dep { name: "vein.page" }
         Dep { name: "stage" }
         Dep { name: "objc", allow_ffi: true }
     ]
     ffi: Ffi {
         // Every function, class and selector the app calls, from `sys.blood`.
         symbols: [
-            "circulate_*", " } else { ", "AVAudioSession", "AVMutableMetadataItem", "AVPictureInPictureController", "AVPlayer",
+            "vein_*", " } else { ", "AVAudioSession", "AVMutableMetadataItem", "AVPictureInPictureController", "AVPlayer",
             "AVPlayerItem", "AVPlayerLayer",
             "AVPlayerViewController", "AVQueuePlayer", "AVRoutePickerView", "CABasicAnimation", "CAGradientLayer", "CAMediaTimingFunction",
             "CAShapeLayer",
-            "CGColor", "CGPath", "CGRectValue", "CMTimeRangeValue", "CirculateBox", "CirculateField", "CirculateFilm", "CirculateRoot",
-            "CirculateScroll",
+            "CGColor", "CGPath", "CGRectValue", "CMTimeRangeValue", "VeinBox", "VeinField", "VeinFilm", "VeinRoot",
+            "VeinScroll",
             "MPMediaItemArtwork", "MPNowPlayingInfoCenter", "MPRemoteCommandCenter", "NSAttributedString", "NSCache", "NSData", "NSDate",
             "NSMutableArray",
             "NSMutableDictionary", "NSMutableParagraphStyle", "NSMutableURLRequest", "NSNetService", "NSNetServiceBrowser",

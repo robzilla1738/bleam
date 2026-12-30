@@ -1,8 +1,8 @@
-namespace circulate.server.routes
+namespace vein.server.routes
 
 /// A server with one film library (1) of two films (10, 11) and another (2) with one (12), before anyone has an account.
 priv fn stock() needs { sql.Db } fails { sql.Error } {
-    let _ = sql.migrate(circulate.server.schema.migrations())?
+    let _ = sql.migrate(vein.server.schema.migrations())?
     let _ = sql"INSERT INTO libraries(id, name, kind, paths, created_at) VALUES(1, 'Films', 'movies', '[\"/films\"]', 0), (2, 'Late films', 'movies', '[\"/late\"]', 0)".exec()?
     for f in [(10i64, 1i64, "Paper Moons"), (11, 1, "Eleven Lanterns"), (12, 2, "Night Ferry")] {
         let _ = sql"INSERT INTO items(id, library, kind, match_key, title, sort_title, year, added_at) VALUES(${f.0}, ${f.1}, 'movie', '', ${f.2}, ${f.2}, 2020, 0)".exec()?
@@ -20,25 +20,25 @@ fn Reply.is<T: std.Json>(r: Reply) -> Option<T> {
 priv fn ask(what: str, token: str, body: str) -> Reply
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio }
 {
-    let hub = std.sync.Mutex.new(circulate.server.hub.State.new())
+    let hub = std.sync.Mutex.new(vein.server.hub.State.new())
     defer { let _ = std.sync.Mutex.into_inner(move hub) }
     ask_of(hub, what, token, body)
 }
 
 /// Sends one request to a server that remembers the ones before.
-priv fn ask_of(hub: std.sync.Mutex<circulate.server.hub.State>, what: str, token: str, body: str) -> Reply
+priv fn ask_of(hub: std.sync.Mutex<vein.server.hub.State>, what: str, token: str, body: str) -> Reply
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio }
 {
-    let orders = std.sync.Channel.new<circulate.server.hub.Order>(4)
+    let orders = std.sync.Channel.new<vein.server.hub.Order>(4)
     defer std.sync.Channel.release(move orders)
     let a = respond(
-        circulate.server.wire.Ask {
+        vein.server.wire.Ask {
             headers: [
                 ("Host", "films.example.com"), ("Content-Type", "application/json"), ("Accept", "application/json, text/event-stream"),
             ],
-            ..circulate.server.wire.Ask.of(what, token, body),
+            ..vein.server.wire.Ask.of(what, token, body),
         },
-        Site { data: "/nowhere", web: "/nowhere", key: "k", tools: circulate.server.convert.Tools {}, home: "/" }, hub, orders,
+        Site { data: "/nowhere", web: "/nowhere", key: "k", tools: vein.server.convert.Tools {}, home: "/" }, hub, orders,
     )
     Reply {
         status: a.status, headers: a.headers.clone(),
@@ -49,15 +49,15 @@ priv fn ask_of(hub: std.sync.Mutex<circulate.server.hub.State>, what: str, token
 /// Makes Ada the owner, and answers her token.
 priv fn owned() -> str needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
     let r = ask("POST /api/setup", "", "{\"server_name\":\"Attic\",\"name\":\"Ada\",\"password\":\"correct horse\",\"device\":\"Laptop\"}")
-    match r.is<circulate.api.Session>() { .Some(s) => s.token.clone(), .None => "" }
+    match r.is<vein.api.Session>() { .Some(s) => s.token.clone(), .None => "" }
 }
 
 /// Invites Bo to the first library, and answers Bo's token.
 priv fn joined(ada: str) -> str needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
-    let made = ask("POST /api/invites", ada, "{\"note\":\"Bo\",\"libraries\":[1],\"days\":7}").is<circulate.api.Invites>()
+    let made = ask("POST /api/invites", ada, "{\"note\":\"Bo\",\"libraries\":[1],\"days\":7}").is<vein.api.Invites>()
     let code = match made { .Some(i) => i.invites[0].code.clone(), .None => "" }
     let r = ask("POST /api/join", "", "{\"code\":\"$code\",\"name\":\"Bo\",\"password\":\"battery staple\",\"device\":\"TV\"}")
-    match r.is<circulate.api.Session>() { .Some(s) => s.token.clone(), .None => "" }
+    match r.is<vein.api.Session>() { .Some(s) => s.token.clone(), .None => "" }
 }
 
 test "a new server takes one owner, and strangers get nothing" {
@@ -106,7 +106,7 @@ test "a share link opens its own title until it is withdrawn" {
     provide { std.sys.Host, sql.sqlite.Memory } {
         stock()?
         let ada = owned()
-        let made = ask("POST /api/shares", ada, "{\"item\":10,\"days\":7,\"max_views\":1}").is<circulate.api.Shares>()
+        let made = ask("POST /api/shares", ada, "{\"item\":10,\"days\":7,\"max_views\":1}").is<vein.api.Shares>()
         let .Some(s) = made else {
             assert made is .Some(_)
             return
@@ -125,11 +125,11 @@ test "playlists over the wire: made, filled, put in order and deleted" {
         stock()?
         let ada = owned()
         let bo = joined(ada)
-        let made = ask("POST /api/collections", bo, "{\"title\":\"Friday\",\"items\":[10]}").is<circulate.api.Collection>()
+        let made = ask("POST /api/collections", bo, "{\"title\":\"Friday\",\"items\":[10]}").is<vein.api.Collection>()
         let id = match made { .Some(c) => c.id, .None => 0 }
         assert id > 0 && ask("POST /api/collections/$id/items", bo, "{\"item\":11,\"on\":true}").status == 200
-        let turned = ask("POST /api/collections/$id/order", bo, "{\"items\":[11,10]}").is<circulate.api.Collection>()
-        assert turned is .Some(circulate.api.Collection { count: 2, .. })
+        let turned = ask("POST /api/collections/$id/order", bo, "{\"items\":[11,10]}").is<vein.api.Collection>()
+        assert turned is .Some(vein.api.Collection { count: 2, .. })
         // A title Bo can't open leaves nothing half made.
         assert ask("POST /api/collections", bo, "{\"title\":\"Late\",\"items\":[10,12]}").status == 404
         assert !ask("GET /api/collections", bo, "").text.contains("Late")
@@ -146,7 +146,7 @@ test "an age limit hides what is meant for older people, everywhere" {
         let bo = joined(ada)
         let _ = sql"UPDATE items SET rating = CASE id WHEN 10 THEN 'G' WHEN 11 THEN 'R' ELSE '' END, wide = 'x', score = 5".exec()?
         let _ = sql"INSERT INTO genres(item, name) SELECT id, 'Drama' FROM items".exec()?
-        circulate.server.ages.grade()?
+        vein.server.ages.grade()?
         assert ask("PUT /api/people/2", ada, "{\"libraries\":[1,2],\"can_download\":false,\"max_age\":9}").status == 200
         assert ask(
             "GET /api/items/10", bo, "",
@@ -181,11 +181,11 @@ test "an invitation carries its age limit to the new account" {
     provide { std.sys.Host, sql.sqlite.Memory } {
         stock()?
         let ada = owned()
-        let made = ask("POST /api/invites", ada, "{\"note\":\"\",\"libraries\":[1],\"days\":7,\"max_age\":6}").is<circulate.api.Invites>()
+        let made = ask("POST /api/invites", ada, "{\"note\":\"\",\"libraries\":[1],\"days\":7,\"max_age\":6}").is<vein.api.Invites>()
         let code = match made { .Some(i) => i.invites[0].code.clone(), .None => "" }
         let s = ask(
             "POST /api/join", "", "{\"code\":\"$code\",\"name\":\"Cy\",\"password\":\"battery staple\"}",
-        ).is<circulate.api.Session>()
+        ).is<vein.api.Session>()
         let nobody: Vec<i64> = []
         let got: (i64, bool, Vec<i64>) = match s {
             .Some(x) => (x.user.max_age, x.user.unrated, x.user.libraries.clone()),
@@ -203,7 +203,7 @@ test "history is its owner's own, and can be forgotten" {
         let _ = sql"INSERT INTO viewings(session, user, item, device, mode, started_at, watched_ms) VALUES
             ('a', 1, 10, 'Laptop', 'direct', 1, 900000), ('b', 2, 10, 'TV', 'direct', 2, 900000), ('c', 2, 11, 'TV', 'direct', 3, 900000), ('d', 2, 11, 'TV', 'direct', 4, 1000)".exec()?
         let ids: Vec<i64> = []
-        if ask("GET /api/history", bo, "").is<circulate.api.History>() is .Some(h) { for e in h.entries { ids.push(e.id) } }
+        if ask("GET /api/history", bo, "").is<vein.api.History>() is .Some(h) { for e in h.entries { ids.push(e.id) } }
         // Newest first, theirs alone, and without what was only looked into.
         assert ids == [3, 2]
         // Nobody can take an entry out of someone else's.
@@ -225,7 +225,7 @@ priv fn tune() needs { sql.Db } fails { sql.Error } {
         (21, 3, 'album', 20, 20, 'slow', 'Slow Rooms', 'slow rooms', 'Maren Holt', 0, '', 400000, 0),
         (22, 3, 'track', 21, 21, '/m/1', 'Low Water', 'low water', 'Maren Holt', 1, '', 200000, 0),
         (23, 3, 'track', 21, 21, '/m/2', 'Ember', 'ember', 'Maren Holt', 2, 'Explicit', 200000, 0)".exec()?
-    circulate.server.ages.grade()?
+    vein.server.ages.grade()?
 }
 
 test "music has its own pages, grids and shelves" {
@@ -233,7 +233,7 @@ test "music has its own pages, grids and shelves" {
         stock()?
         tune()?
         let ada = owned()
-        let album = ask("GET /api/items/21", ada, "").is<circulate.api.Detail>()
+        let album = ask("GET /api/items/21", ada, "").is<vein.api.Detail>()
         assert album is .Some(_)
         if album is .Some(d) {
             assert d.card.show_title == "Maren Holt"
@@ -289,26 +289,26 @@ test "a room is for people who may see its film, and says what others do" {
         stock()?
         let ada = owned()
         let bo = joined(ada)
-        let hub = std.sync.Mutex.new(circulate.server.hub.State.new())
+        let hub = std.sync.Mutex.new(vein.server.hub.State.new())
         defer { let _ = std.sync.Mutex.into_inner(move hub) }
 
         assert ask_of(hub, "POST /api/together", ada, "{\"item\":99}").status == 404
         let late = ask_of(hub, "POST /api/together", ada, "{\"item\":12}")
         assert late.status == 200 && ask_of(hub, "GET /api/together", bo, "").text.contains("\"rooms\":[]")
-        let made = ask_of(hub, "POST /api/together", ada, "{\"item\":10,\"position\":5000}").is<circulate.api.Joined>()
+        let made = ask_of(hub, "POST /api/together", ada, "{\"item\":10,\"position\":5000}").is<vein.api.Joined>()
         let .Some(a) = made else { assert false; return }
         let there = "/api/together/${a.room.id}"
         assert a.room.position == 5_000 && !a.room.running && a.room.people.len() == 1 && a.room.people[0].you
 
-        let open = ask_of(hub, "GET /api/together", bo, "").is<circulate.api.Rooms>()
+        let open = ask_of(hub, "GET /api/together", bo, "").is<vein.api.Rooms>()
         assert open is .Some(o) && o.rooms.len() == 1 && o.rooms[0].item.title == "Paper Moons"
-        let entered = ask_of(hub, "POST $there/join", bo, "").is<circulate.api.Joined>()
+        let entered = ask_of(hub, "POST $there/join", bo, "").is<vein.api.Joined>()
         let .Some(b) = entered else { assert false; return }
         assert b.room.people.len() == 2 && b.room.news.len() == 0 && b.key != a.key
 
-        let news = ask_of(hub, "GET $there?key=${a.key}&rev=${a.room.rev}", ada, "").is<circulate.api.Room>()
-        assert news is .Some(n) && n.news == [circulate.api.News { who: "Bo", what: "join" }]
-        let went = ask_of(hub, "POST $there", bo, "{\"key\":\"${b.key}\",\"what\":\"play\"}").is<circulate.api.Room>()
+        let news = ask_of(hub, "GET $there?key=${a.key}&rev=${a.room.rev}", ada, "").is<vein.api.Room>()
+        assert news is .Some(n) && n.news == [vein.api.News { who: "Bo", what: "join" }]
+        let went = ask_of(hub, "POST $there", bo, "{\"key\":\"${b.key}\",\"what\":\"play\"}").is<vein.api.Room>()
         assert went is .Some(w) && w.going && w.running
         assert ask_of(hub, "POST $there", bo, "{\"key\":\"guess\",\"what\":\"pause\"}").status == 409
         assert ask_of(hub, "POST $there", bo, "{\"key\":\"${b.key}\",\"what\":\"dance\"}").status == 400

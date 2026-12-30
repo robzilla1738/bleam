@@ -1,5 +1,5 @@
 /// What someone has watched, for their eyes only.
-namespace circulate.server.catalog
+namespace vein.server.catalog
 
 @derive(sql.Row)
 priv struct Past { id: i64, item: i64, device: str, at: i64, watched: i64 }
@@ -11,16 +11,16 @@ priv const LOOK: i64 = 60_000
 priv const PAST: i64 = 60
 
 /// What this person watched before entry `before`, or lately for 0, newest first.
-pub fn history(lens: Lens, before: i64) -> circulate.api.History needs { sql.Db } fails { sql.Error } {
+pub fn history(lens: Lens, before: i64) -> vein.api.History needs { sql.Db } fails { sql.Error } {
     let rows = sql"SELECT h.id, h.item, h.device, h.started_at AS at, h.watched_ms AS watched FROM viewings h JOIN items i ON i.id = h.item
         WHERE h.user = ${lens.user} AND h.watched_ms > 0 AND (h.watched_ms >= $LOOK OR (i.duration > 0 AND h.watched_ms * 2 >= i.duration)) AND ($before = 0 OR h.id < $before) AND ${visible(lens)}
         ORDER BY h.id DESC LIMIT ${PAST + 1}".query_as<Past>()?
-    let entries: Vec<circulate.api.Viewing> = []
+    let entries: Vec<vein.api.Viewing> = []
     for r in rows {
         if entries.len().to_i64() == PAST { break }
-        entries.push(circulate.api.Viewing { id: r.id, item: one(lens, r.item)?, device: r.device.clone(), at: r.at, watched: r.watched })
+        entries.push(vein.api.Viewing { id: r.id, item: one(lens, r.item)?, device: r.device.clone(), at: r.at, watched: r.watched })
     }
-    circulate.api.History { entries, more: rows.len().to_i64() > PAST }
+    vein.api.History { entries, more: rows.len().to_i64() > PAST }
 }
 
 /// Forgets entry `id`, or all of them for 0. What was watched stays marked as watched.

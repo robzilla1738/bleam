@@ -1,5 +1,5 @@
 /// Someone's open apps: finding them, hearing what they show, and telling them what to play.
-namespace circulate.server.routes
+namespace vein.server.routes
 
 /// How long an app that was told something may take to say what came of it.
 priv const ANSWER: i64 = 8_000
@@ -9,80 +9,80 @@ priv const KEPT: i64 = 10_000
 
 /// `/api/screens/…`. The second segment is a screen's id, or missing for all of them.
 priv fn screens(
-    ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller, lens: circulate.server.catalog.Lens,
-    hub: std.sync.Mutex<circulate.server.hub.State>,
-) -> circulate.server.wire.Answer
-    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error }
+    ask: vein.server.wire.Ask, me: vein.server.auth.Caller, lens: vein.server.catalog.Lens,
+    hub: std.sync.Mutex<vein.server.hub.State>,
+) -> vein.server.wire.Answer
+    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { vein.server.auth.Refused, sql.Error }
 {
     let id = seg(ask, 2)
     let user = me.person.id
-    let now = circulate.server.schema.now()
+    let now = vein.server.schema.now()
     match ask.method {
         .Post => if id == "" {
-            let fresh = circulate.server.auth.token()?
+            let fresh = vein.server.auth.token()?
             let device = me.device.clone()
-            circulate.server.wire.json(hub.with({ mut s =>
-                circulate.server.screens.settle(mut s.screens, now)
-                s.screens.push(circulate.server.screens.open(fresh, user, me.session, device, now))
-                circulate.server.screens.touch(mut s.screens, user)
-                circulate.server.screens.view(mut s.screens, user, fresh, 0, 0, now)
+            vein.server.wire.json(hub.with({ mut s =>
+                vein.server.screens.settle(mut s.screens, now)
+                s.screens.push(vein.server.screens.open(fresh, user, me.session, device, now))
+                vein.server.screens.touch(mut s.screens, user)
+                vein.server.screens.view(mut s.screens, user, fresh, 0, 0, now)
             }))
-        } else { circulate.server.wire.json(order(id, body<circulate.api.ScreenAsk>(ask)?, me, lens, hub)?) },
+        } else { vein.server.wire.json(order(id, body<vein.api.ScreenAsk>(ask)?, me, lens, hub)?) },
         .Put => {
-            let d = body<circulate.api.ScreenState>(ask)?
-            let card: Option<circulate.api.Card> = if d.item > 0 {
-                .Some(circulate.server.catalog.card(lens.key, circulate.server.catalog.item(lens, d.item)?))
+            let d = body<vein.api.ScreenState>(ask)?
+            let card: Option<vein.api.Card> = if d.item > 0 {
+                .Some(vein.server.catalog.card(lens.key, vein.server.catalog.item(lens, d.item)?))
             } else {
                 .None
             }
             let there = hub.with({ mut s =>
-                let .Some(i) = circulate.server.screens.of(s.screens, id, user) else { return false }
+                let .Some(i) = vein.server.screens.of(s.screens, id, user) else { return false }
                 s.screens[i].say(d, card, now)
-                circulate.server.screens.touch(mut s.screens, user)
+                vein.server.screens.touch(mut s.screens, user)
                 true
             })
             if !there { fail closed() }
-            circulate.server.wire.done()
+            vein.server.wire.done()
         },
         .Delete => {
             hub.with({ mut s =>
                 s.screens.retain({ x => x.id != id || x.user != user })
-                circulate.server.screens.touch(mut s.screens, user)
+                vein.server.screens.touch(mut s.screens, user)
             })
-            circulate.server.wire.done()
+            vein.server.wire.done()
         },
-        _ => circulate.server.wire.json(if id == "" {
+        _ => vein.server.wire.json(if id == "" {
             hub.with({ mut s =>
-                circulate.server.screens.settle(mut s.screens, now)
-                circulate.server.screens.view(mut s.screens, user, "", 0, 0, now)
+                vein.server.screens.settle(mut s.screens, now)
+                vein.server.screens.view(mut s.screens, user, "", 0, 0, now)
             })
         } else { attend(id, user, ask.number("rev", 0), hub)? }),
     }
 }
 
 /// Someone was signed out somewhere, so the apps there are nobody's any more.
-priv fn signed_out(user: i64, hub: std.sync.Mutex<circulate.server.hub.State>) needs { sql.Db } fails { sql.Error } {
+priv fn signed_out(user: i64, hub: std.sync.Mutex<vein.server.hub.State>) needs { sql.Db } fails { sql.Error } {
     let left: Vec<i64> = []
-    for x in sql"SELECT id FROM sessions WHERE user = $user".query_as<circulate.server.auth.Id>()? { left.push(x.id) }
-    hub.with({ mut s => circulate.server.screens.sign_out(mut s.screens, user, left) })
+    for x in sql"SELECT id FROM sessions WHERE user = $user".query_as<vein.server.auth.Id>()? { left.push(x.id) }
+    hub.with({ mut s => vein.server.screens.sign_out(mut s.screens, user, left) })
 }
 
-priv fn closed() -> circulate.server.auth.Refused { circulate.server.auth.no(404, "That app isn't open any more.") }
+priv fn closed() -> vein.server.auth.Refused { vein.server.auth.no(404, "That app isn't open any more.") }
 
 /// What an app should know, as soon as there is something newer than `rev`.
-priv fn attend(id: str, user: i64, rev: i64, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.api.Screens
-    needs { std.sys.Clock } fails { circulate.server.auth.Refused }
+priv fn attend(id: str, user: i64, rev: i64, hub: std.sync.Mutex<vein.server.hub.State>) -> vein.api.Screens
+    needs { std.sys.Clock } fails { vein.server.auth.Refused }
 {
-    let began = circulate.server.schema.now()
+    let began = vein.server.schema.now()
     loop {
-        let now = circulate.server.schema.now()
+        let now = vein.server.schema.now()
         let (there, news) = hub.with({ mut s =>
-            let none = Option<circulate.api.Screens>.None
-            circulate.server.screens.settle(mut s.screens, now)
-            let .Some(i) = circulate.server.screens.of(s.screens, id, user) else { return (false, none) }
+            let none = Option<vein.api.Screens>.None
+            vein.server.screens.settle(mut s.screens, now)
+            let .Some(i) = vein.server.screens.of(s.screens, id, user) else { return (false, none) }
             s.screens[i].heard = now
             if s.screens[i].rev <= rev && now - began < KEPT && !s.stopping { return (true, none) }
-            (true, .Some(circulate.server.screens.view(mut s.screens, user, id, rev, now - began, now)))
+            (true, .Some(vein.server.screens.view(mut s.screens, user, id, rev, now - began, now)))
         })
         if !there { fail closed() }
         if news is .Some(n) { return n }
@@ -92,13 +92,13 @@ priv fn attend(id: str, user: i64, rev: i64, hub: std.sync.Mutex<circulate.serve
 
 /// Tells an app to do something, and answers how it is once it did, or once that takes too long.
 priv fn order(
-    id: str, d: circulate.api.ScreenAsk, me: circulate.server.auth.Caller, lens: circulate.server.catalog.Lens,
-    hub: std.sync.Mutex<circulate.server.hub.State>,
-) -> circulate.api.Screens
-    needs { sql.Db, std.sys.Clock } fails { circulate.server.auth.Refused, sql.Error }
+    id: str, d: vein.api.ScreenAsk, me: vein.server.auth.Caller, lens: vein.server.catalog.Lens,
+    hub: std.sync.Mutex<vein.server.hub.State>,
+) -> vein.api.Screens
+    needs { sql.Db, std.sys.Clock } fails { vein.server.auth.Refused, sql.Error }
 {
     let user = me.person.id
-    let o = circulate.api.ScreenOrder { ask: d.clone(), from: me.device.clone() }
+    let o = vein.api.ScreenOrder { ask: d.clone(), from: me.device.clone() }
     match d.what {
         "play" | "show" => {
             let (items, at) = lined_up(d, lens)?
@@ -106,24 +106,24 @@ priv fn order(
             o.at = at
         },
         "run" | "hold" | "stop" | "seek" | "skip" | "next" | "previous" | "volume" | "speed" | "join" | "hand" => {},
-        _ => fail circulate.server.auth.no(400, "An app doesn't know how to do that."),
+        _ => fail vein.server.auth.no(400, "An app doesn't know how to do that."),
     }
-    if d.what == "speed" && (d.value < 50 || d.value > 200) { fail circulate.server.auth.no(400, "The speed goes from 50 to 200 percent.") }
-    let began = circulate.server.schema.now()
+    if d.what == "speed" && (d.value < 50 || d.value > 200) { fail vein.server.auth.no(400, "The speed goes from 50 to 200 percent.") }
+    let began = vein.server.schema.now()
     let change = hub.with({ mut s =>
-        circulate.server.screens.settle(mut s.screens, began)
-        match circulate.server.screens.of(s.screens, id, user) { .Some(i) => s.screens[i].tell(o.clone()), .None => 0i64 }
+        vein.server.screens.settle(mut s.screens, began)
+        match vein.server.screens.of(s.screens, id, user) { .Some(i) => s.screens[i].tell(o.clone()), .None => 0i64 }
     })
     if change == 0 { fail closed() }
     loop {
         std.time.sleep(std.time.millis(80))
-        let now = circulate.server.schema.now()
+        let now = vein.server.schema.now()
         let answer = hub.with({ mut s =>
-            let .Some(i) = circulate.server.screens.of(s.screens, id, user) else { return Option<circulate.api.Screens>.None }
+            let .Some(i) = vein.server.screens.of(s.screens, id, user) else { return Option<vein.api.Screens>.None }
             // Loading isn't an outcome yet.
             let told = s.screens[i].known >= change && s.screens[i].shows.state != "waiting"
-            if !told && now - began < ANSWER && !s.stopping { return Option<circulate.api.Screens>.None }
-            .Some(circulate.server.screens.view(mut s.screens, user, "", 0, 0, now))
+            if !told && now - began < ANSWER && !s.stopping { return Option<vein.api.Screens>.None }
+            .Some(vein.server.screens.view(mut s.screens, user, "", 0, 0, now))
         })
         if answer is .Some(a) { return a }
         if now - began > ANSWER { fail closed() }
@@ -131,30 +131,30 @@ priv fn order(
 }
 
 /// What an app should play, and where in that to begin.
-priv fn lined_up(d: circulate.api.ScreenAsk, lens: circulate.server.catalog.Lens) -> (Vec<circulate.api.Card>, i64)
-    needs { sql.Db } fails { circulate.server.auth.Refused, sql.Error }
+priv fn lined_up(d: vein.api.ScreenAsk, lens: vein.server.catalog.Lens) -> (Vec<vein.api.Card>, i64)
+    needs { sql.Db } fails { vein.server.auth.Refused, sql.Error }
 {
     if d.collection > 0 {
-        let c = circulate.server.catalog.collection(lens, d.collection)?
-        if c.items.len() == 0 { fail circulate.server.auth.no(404, "There's nothing in it to play.") }
+        let c = vein.server.catalog.collection(lens, d.collection)?
+        if c.items.len() == 0 { fail vein.server.auth.no(404, "There's nothing in it to play.") }
         // Films go on where someone got to in them; music starts at its beginning.
         let at = if c.music || d.mixed { 0 } else { (c.items.find_index({ i => !i.watched }) ?? 0).to_i64() }
         return (c.items.clone(), at)
     }
     if d.items.len() > 0 {
-        let cards: Vec<circulate.api.Card> = []
+        let cards: Vec<vein.api.Card> = []
         for i in 0..d.items.len() {
-            if i < 500 { cards.push(circulate.server.catalog.card(lens.key, circulate.server.catalog.item(lens, d.items[i])?)) }
+            if i < 500 { cards.push(vein.server.catalog.card(lens.key, vein.server.catalog.item(lens, d.items[i])?)) }
         }
         let at = (cards.find_index({ c => c.id == d.item }) ?? 0).to_i64()
         return (cards, at)
     }
-    let card = circulate.server.catalog.card(lens.key, circulate.server.catalog.item(lens, d.item)?)
-    if d.what == "show" || !circulate.server.catalog.is_music(card.kind) { return ([card], 0) }
+    let card = vein.server.catalog.card(lens.key, vein.server.catalog.item(lens, d.item)?)
+    if d.what == "show" || !vein.server.catalog.is_music(card.kind) { return ([card], 0) }
     // A song comes with the rest of its album.
     let whole = if card.kind == "track" { card.show } else { card.id }
-    let tracks: Vec<circulate.api.Card> = if whole > 0 { circulate.server.catalog.tracks(lens, whole)?.items.clone() } else { [card.clone()] }
-    if tracks.len() == 0 { fail circulate.server.auth.no(404, "There's nothing in it to play.") }
+    let tracks: Vec<vein.api.Card> = if whole > 0 { vein.server.catalog.tracks(lens, whole)?.items.clone() } else { [card.clone()] }
+    if tracks.len() == 0 { fail vein.server.auth.no(404, "There's nothing in it to play.") }
     let at = (tracks.find_index({ t => t.id == card.id }) ?? 0).to_i64()
     (tracks, at)
 }

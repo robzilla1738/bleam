@@ -1,15 +1,15 @@
 /// Artists, albums and tracks.
-namespace circulate.server.catalog
+namespace vein.server.catalog
 
 /// Hearing less than this of a track was passing over it.
 priv const HEARD: i64 = 30_000
 
 /// The page of an artist, an album or a track.
-fn record(lens: Lens, r: Row) -> circulate.api.Detail needs { sql.Db } fails { sql.Error } {
+fn record(lens: Lens, r: Row) -> vein.api.Detail needs { sql.Db } fails { sql.Error } {
     let id = r.id
     let more = sql"SELECT tagline, rating, score, studio, released FROM items WHERE id = $id".query_one<More>()?
     let genres = names(sql"SELECT name FROM genres WHERE item = $id ORDER BY rowid".query_as<Name>()?)
-    let media: Vec<circulate.api.MediaFile> = []
+    let media: Vec<vein.api.MediaFile> = []
     for f in files(id)? { media.push(media_file(f, f.read())) }
     let by = if r.kind == "artist" { id } else if r.kind == "album" { r.show } else { 0 }
     let albums = sql"SELECT ${columns(lens.user)} FROM ${tables(lens.user)} WHERE i.parent = $by AND i.kind = 'album' AND i.id <> $id AND ${visible(lens)}
@@ -23,7 +23,7 @@ fn record(lens: Lens, r: Row) -> circulate.api.Detail needs { sql.Db } fails { s
     let alike = match r.kind { "artist" => guesting(lens, id, r.title)?, "album" => like(lens, id, "album")?, _ => [] }
     if r.kind == "album" { alike.retain({ c => c.show != by }) }
     let sets = around(lens, id)?
-    circulate.api.Detail {
+    vein.api.Detail {
         card: card(lens.key, r), overview: r.overview.clone(), tagline: "", rating: more.rating.clone(), score: 0.0, studio: "",
         released: "", genres, cast: [], crew: [],
         files: media, seasons: [], episodes: [], albums: if by == 0 { [] } else { cards(lens.key, albums) }, tracks: inside,
@@ -31,46 +31,46 @@ fn record(lens: Lens, r: Row) -> circulate.api.Detail needs { sql.Db } fails { s
     }
 }
 
-priv fn on_album(lens: Lens, album: i64) -> Vec<circulate.api.Card> needs { sql.Db } fails { sql.Error } {
+priv fn on_album(lens: Lens, album: i64) -> Vec<vein.api.Card> needs { sql.Db } fails { sql.Error } {
     cards(lens.key, sql"SELECT ${columns(lens.user)} FROM ${tables(lens.user)} WHERE i.parent = $album AND i.kind = 'track' AND ${visible(lens)}
         ORDER BY i.season, i.episode, i.sort_title".query_as<Row>()?)
 }
 
 /// The five tracks by an artist that everyone here together plays most.
-priv fn favourites(lens: Lens, artist: i64) -> Vec<circulate.api.Card> needs { sql.Db } fails { sql.Error } {
+priv fn favourites(lens: Lens, artist: i64) -> Vec<vein.api.Card> needs { sql.Db } fails { sql.Error } {
     let ids = sql"SELECT v.item AS id FROM viewings v JOIN items i ON i.id = v.item JOIN items a ON a.id = i.parent
         WHERE i.kind = 'track' AND a.parent = $artist AND v.watched_ms >= $HEARD AND ${visible(lens)}
-        GROUP BY v.item ORDER BY count(*) DESC, max(v.id) DESC LIMIT 5".query_as<circulate.server.auth.Id>()?
-    let out: Vec<circulate.api.Card> = []
+        GROUP BY v.item ORDER BY count(*) DESC, max(v.id) DESC LIMIT 5".query_as<vein.server.auth.Id>()?
+    let out: Vec<vein.api.Card> = []
     for r in ids { out.push(one(lens, r.id)?) }
     out
 }
 
 /// Albums by others with a track by this artist.
-priv fn guesting(lens: Lens, artist: i64, name: str) -> Vec<circulate.api.Card> needs { sql.Db } fails { sql.Error } {
+priv fn guesting(lens: Lens, artist: i64, name: str) -> Vec<vein.api.Card> needs { sql.Db } fails { sql.Error } {
     cards(lens.key, sql"SELECT ${columns(lens.user)} FROM ${tables(lens.user)} WHERE i.kind = 'album' AND i.parent <> $artist AND ${visible(lens)}
         AND EXISTS (SELECT 1 FROM items t WHERE t.parent = i.id AND t.kind = 'track' AND t.artist = $name) ORDER BY i.year DESC, i.sort_title LIMIT 24".query_as<Row>()?)
 }
 
 /// Everything that plays in an artist, an album or a track, in order.
-pub fn tracks(lens: Lens, id: i64) -> circulate.api.Page needs { sql.Db } fails { circulate.server.auth.Refused, sql.Error } {
+pub fn tracks(lens: Lens, id: i64) -> vein.api.Page needs { sql.Db } fails { vein.server.auth.Refused, sql.Error } {
     let r = item(lens, id)?
-    let items: Vec<circulate.api.Card> = match r.kind {
+    let items: Vec<vein.api.Card> = match r.kind {
         "track" => [card(lens.key, r)],
         "album" => on_album(lens, id)?,
         "artist" => cards(lens.key, sql"SELECT ${columns(lens.user)} FROM ${tables(lens.user)} WHERE i.kind = 'track' AND s.parent = $id AND ${visible(lens)}
             ORDER BY s.year, s.id, i.season, i.episode, i.sort_title LIMIT 2000".query_as<Row>()?),
-        _ => fail circulate.server.auth.no(400, "That isn't music."),
+        _ => fail vein.server.auth.no(400, "That isn't music."),
     }
-    circulate.api.Page { total: items.len().to_i64(), items, genres: [] }
+    vein.api.Page { total: items.len().to_i64(), items, genres: [] }
 }
 
 /// The albums this person heard last.
-fn lately(lens: Lens) -> Vec<circulate.api.Card> needs { sql.Db } fails { sql.Error } {
+fn lately(lens: Lens) -> Vec<vein.api.Card> needs { sql.Db } fails { sql.Error } {
     let ids = sql"SELECT i.parent AS id FROM viewings v JOIN items i ON i.id = v.item
         WHERE v.user = ${lens.user} AND i.kind = 'track' AND v.watched_ms >= $HEARD AND ${visible(lens)}
-        GROUP BY i.parent ORDER BY max(v.id) DESC LIMIT 20".query_as<circulate.server.auth.Id>()?
-    let out: Vec<circulate.api.Card> = []
+        GROUP BY i.parent ORDER BY max(v.id) DESC LIMIT 20".query_as<vein.server.auth.Id>()?
+    let out: Vec<vein.api.Card> = []
     for r in ids { out.push(one(lens, r.id)?) }
     out
 }

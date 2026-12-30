@@ -1,8 +1,8 @@
 /// Collections and playlists: their covers, their pages, and playing one through.
-namespace circulate.app
+namespace vein.app
 
 /// What a collection holds, in a few words.
-priv fn holds(c: circulate.api.Collection) -> str {
+priv fn holds(c: vein.api.Collection) -> str {
     if c.count == 0 { return "Nothing yet" }
     let films = true
     for x in c.items { if x.kind != "movie" { films = false } }
@@ -20,7 +20,7 @@ priv fn holds(c: circulate.api.Collection) -> str {
 priv const DECK: f32 = 0.10
 
 /// A collection's first posters, one behind the other.
-priv fn deck(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Collection, width: f32) {
+priv fn deck(mut v: stage.Ui<Msg>, a: App, l: Look, c: vein.api.Collection, width: f32) {
     v.stack(stage.Style { w: .Px(width), h: .Px(width * (1.5 + DECK)), radius: CORNER }) { mut v =>
         if c.items.len() == 0 {
             v.row(stage.Style {
@@ -48,13 +48,13 @@ priv fn deck(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Collection,
             }) { _ => }
         }
         v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), bottom: .Some(0.0) }) }) { mut v =>
-            poster(mut v, a, l, circulate.api.Card { watched: false, unwatched: 0, ..c.items[0].clone() }, width)
+            poster(mut v, a, l, vein.api.Card { watched: false, unwatched: 0, ..c.items[0].clone() }, width)
         }
     }
 }
 
 /// A playlist of music is a cover with its own name above, like a cassette's card.
-priv fn sleeve(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Collection, width: f32) {
+priv fn sleeve(mut v: stage.Ui<Msg>, a: App, l: Look, c: vein.api.Collection, width: f32) {
     let o = art(l, c.items[0])
     v.col(stage.Style { w: .Px(width), h: .Px(width * 1.5), radius: CORNER, clip: true, fill: .Flat(o.tint), shadow: .Soft }) { mut v =>
         v.col(stage.Style { grow: 1.0, pad: stage.all(width * 0.08), justify: .End }) { mut v =>
@@ -65,8 +65,8 @@ priv fn sleeve(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Collectio
 }
 
 /// The covers of the first four albums in a playlist, or one when there aren't as many.
-priv fn mosaic(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Collection, width: f32) {
-    let some: Vec<circulate.api.Card> = []
+priv fn mosaic(mut v: stage.Ui<Msg>, a: App, l: Look, c: vein.api.Collection, width: f32) {
+    let some: Vec<vein.api.Card> = []
     for x in c.items { if some.len() < 4 && !some.any({ y => y.show == x.show }) { some.push(x.clone()) } }
     if some.len() < 4 {
         cover(mut v, a, l, some[0], width)
@@ -78,7 +78,7 @@ priv fn mosaic(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Collectio
     }
 }
 
-priv fn deck_tile(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Collection, width: f32, focus: bool = false) {
+priv fn deck_tile(mut v: stage.Ui<Msg>, a: App, l: Look, c: vein.api.Collection, width: f32, focus: bool = false) {
     v.keyed("c${c.id}")
     v.tap_col(stage.Tap { send: .Go(.Collection(c.id)), label: c.title.clone(), focus }, stage.Style {
         w: .Px(width), gap: (if l.form is .Tv { 15.0f32 } else { 10.0f32 }) * l.k, hover: .Lift,
@@ -108,14 +108,14 @@ priv fn new_tile(mut v: stage.Ui<Msg>, l: Look, width: f32, focus: bool) {
 }
 
 /// The collections of one kind.
-pub fn App.of_kind(a: App, kind: str) -> Vec<circulate.api.Collection> {
-    let out: Vec<circulate.api.Collection> = []
+pub fn App.of_kind(a: App, kind: str) -> Vec<vein.api.Collection> {
+    let out: Vec<vein.api.Collection> = []
     for c in a.collections { if c.kind == kind { out.push(c.clone()) } }
     out
 }
 
 /// A heading and a row of covers. Someone's own row also has a tile that starts a new playlist, and takes focus.
-pub fn decks(mut v: stage.Ui<Msg>, a: App, l: Look, title: str, some: Vec<circulate.api.Collection>, all: Option<Msg>, own: bool = false) {
+pub fn decks(mut v: stage.Ui<Msg>, a: App, l: Look, title: str, some: Vec<vein.api.Collection>, all: Option<Msg>, own: bool = false) {
     row_of(mut v, a, l, title, "decks-$title", all) { mut v =>
         for i in 0..some.len() { deck_tile(mut v, a, l, some[i], l.poster, own && i == 0) }
         if own { new_tile(mut v, l, l.poster, some.len() == 0) }
@@ -162,12 +162,12 @@ pub fn collection(mut v: stage.Ui<Msg>, a: App, l: Look, id: i64) {
 }
 
 /// The first title with a picture lights the page.
-pub fn cover_card(c: circulate.api.Collection) -> Option<circulate.api.Card> {
+pub fn cover_card(c: vein.api.Collection) -> Option<vein.api.Card> {
     for x in c.items { if x.wide != "" || c.music { return .Some(x.clone()) } }
     if c.items.len() > 0 { .Some(c.items[0].clone()) } else { .None }
 }
 
-priv fn heading(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Collection) {
+priv fn heading(mut v: stage.Ui<Msg>, a: App, l: Look, c: vein.api.Collection) {
     if c.music && c.items.len() > 0 {
         let size: f32 = match l.form { .Phone => l.w * 0.46, .Tv => 380.0, .Wide => (l.w * 0.21).clamp(180.0, 290.0) }
         bill(mut v, l, size, { mut v => mosaic(mut v, a, l, c, size) }) { mut v =>
@@ -190,7 +190,7 @@ priv fn heading(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Collecti
 }
 
 /// What it is, what it is called and how much is in it.
-priv fn naming(mut v: stage.Ui<Msg>, l: Look, c: circulate.api.Collection) {
+priv fn naming(mut v: stage.Ui<Msg>, l: Look, c: vein.api.Collection) {
     v.col(stage.Style { gap: 12.0 * l.k, align: .Start }) { mut v =>
         stamped(mut v, l, if c.kind == "playlist" { "Playlist" } else { "Collection" })
         let size: f32 = match l.form { .Phone => 56.0, .Tv => 92.0, .Wide => (l.w * 0.076).clamp(66.0, 124.0) }
@@ -200,7 +200,7 @@ priv fn naming(mut v: stage.Ui<Msg>, l: Look, c: circulate.api.Collection) {
 }
 
 /// What can be done with it, and what it is about.
-priv fn handles(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Collection) {
+priv fn handles(mut v: stage.Ui<Msg>, a: App, l: Look, c: vein.api.Collection) {
     v.col(stage.Style { gap: 20.0 * l.k }) { mut v =>
         v.row(stage.Style { gap: 10.0 * l.k, align: .Center, wrap: true }) { mut v =>
             if c.items.len() > 0 {
@@ -223,7 +223,7 @@ priv fn handles(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Collecti
 }
 
 /// Titles one under the other, in the order they play.
-priv fn running_order(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Collection) {
+priv fn running_order(mut v: stage.Ui<Msg>, a: App, l: Look, c: vein.api.Collection) {
     let phone = l.form is .Phone
     let picture: f32 = if !phone { 148.0 } else if a.arranging { 72.0 } else { 112.0 }
     let side = l.gutter - 10.0 * l.k
@@ -279,7 +279,7 @@ priv fn running_order(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Co
 }
 
 /// Whether someone is partway through.
-priv fn begun(c: circulate.api.Collection) -> bool {
+priv fn begun(c: vein.api.Collection) -> bool {
     let some = false
     let all = true
     for x in c.items { if x.watched || x.position > 0 { some = true }; if !x.watched { all = false } }
@@ -289,7 +289,7 @@ priv fn begun(c: circulate.api.Collection) -> bool {
 // Panels ------------------------------------------------------------------------------------------
 
 /// Where to put a title: into playlists, and for the owner into collections. Music goes with music.
-pub fn gather_panel(mut v: stage.Ui<Msg>, a: App, l: Look, card: circulate.api.Card) {
+pub fn gather_panel(mut v: stage.Ui<Msg>, a: App, l: Look, card: vein.api.Card) {
     let id = card.id
     let music = is_music(card.kind)
     let within: Vec<i64> = match a.title(id) { .Some(x) => x.within.clone(), .None => [] }
@@ -348,13 +348,13 @@ pub fn collection_panel(mut v: stage.Ui<Msg>, a: App, l: Look, id: i64) {
 
 // Playing one through -----------------------------------------------------------------------------
 
-pub fn App.collection(a: App, id: i64) -> Option<circulate.api.Collection> {
+pub fn App.collection(a: App, id: i64) -> Option<vein.api.Collection> {
     for c in a.opened { if c.id == id { return .Some(c.clone()) } }
     .None
 }
 
 /// `items` in an order made from `seed`: every order is as likely as any other.
-pub fn shuffled(items: Vec<circulate.api.Card>, seed: i64) -> Vec<circulate.api.Card> {
+pub fn shuffled(items: Vec<vein.api.Card>, seed: i64) -> Vec<vein.api.Card> {
     let out = items.clone()
     let state = seed.to_u64() ^ 0x9e37_79b9_7f4a_7c15
     let left = out.len()
@@ -372,29 +372,29 @@ pub fn shuffled(items: Vec<circulate.api.Card>, seed: i64) -> Vec<circulate.api.
 }
 
 /// Where playing a collection through begins: at what someone is partway through, or at the first title they haven't seen.
-pub fn first_of(items: Vec<circulate.api.Card>) -> u64 {
+pub fn first_of(items: Vec<vein.api.Card>) -> u64 {
     for i in 0..items.len() { if !items[i].watched { return i } }
     0
 }
 
 /// Whether `playing` is what the queue's `c` stands for. A show stands for each of its episodes.
-fn stands_for(c: circulate.api.Card, playing: circulate.api.Card) -> bool {
+fn stands_for(c: vein.api.Card, playing: vein.api.Card) -> bool {
     c.id == playing.id || (c.kind == "show" && playing.show == c.id)
 }
 
 /// What comes after `info`: the next in the queue, once a show in it has gone through its episodes.
-fn App.after(a: App, info: circulate.api.PlayInfo) -> Option<circulate.api.Card> {
+fn App.after(a: App, info: vein.api.PlayInfo) -> Option<vein.api.Card> {
     if a.queue.len() == 0 || (a.queue[a.turn].kind == "show" && info.next is .Some(_)) { return info.next.clone() }
     if a.turn + 1 < a.queue.len() { .Some(a.queue[a.turn + 1].clone()) } else { .None }
 }
 
-/// Plays a collection from one of its titles on, or all of it in no order. `start` is as for [[circulate.app.Opening]].
-fn App.play_through(mut a: App, mut fx: Vec<Effect>, c: circulate.api.Collection, at: u64, mixed: bool, start: i64) {
+/// Plays a collection from one of its titles on, or all of it in no order. `start` is as for [[vein.app.Opening]].
+fn App.play_through(mut a: App, mut fx: Vec<Effect>, c: vein.api.Collection, at: u64, mixed: bool, start: i64) {
     a.play_queue(mut fx, c.items, at, mixed, start)
 }
 
 /// Plays `items` one after the other, from place `at` on. The first begins at `start`, or at -1 where it was left.
-fn App.play_queue(mut a: App, mut fx: Vec<Effect>, items: Vec<circulate.api.Card>, at: u64, mixed: bool, start: i64) {
+fn App.play_queue(mut a: App, mut fx: Vec<Effect>, items: Vec<vein.api.Card>, at: u64, mixed: bool, start: i64) {
     if items.len() > 0 && is_music(items[0].kind) {
         a.hear(mut fx, items, at, mixed, "", start)
         return
@@ -416,12 +416,12 @@ fn App.shift(mut a: App, mut fx: Vec<Effect>, id: i64, item: i64, by: i64) {
     a.opened[n].items[to.to_u64()] = held
     let order: Vec<i64> = []
     for x in a.opened[n].items { order.push(x.id) }
-    a.ask(mut fx, .Collection(id), "POST", "/api/collections/$id/order", std.json.encode(circulate.api.Order { items: order }))
+    a.ask(mut fx, .Collection(id), "POST", "/api/collections/$id/order", std.json.encode(vein.api.Order { items: order }))
 }
 
 /// Puts a title in a collection or takes it out, at once here and then on the server.
 fn App.put_in(mut a: App, mut fx: Vec<Effect>, id: i64, item: i64, on: bool) {
     for d in mut a.titles { if d.card.id == item { if on { d.within.push(id) } else { d.within.retain({ w => w != id }) } } }
     for c in mut a.opened { if c.id == id && !on { c.items.retain({ x => x.id != item }) } }
-    a.ask(mut fx, .Collected(id, item), "POST", "/api/collections/$id/items", std.json.encode(circulate.api.Member { item, on }))
+    a.ask(mut fx, .Collected(id, item), "POST", "/api/collections/$id/items", std.json.encode(vein.api.Member { item, on }))
 }

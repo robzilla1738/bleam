@@ -1,5 +1,5 @@
 /// The music that is on: its own page, and the bar that stays while someone looks around.
-namespace circulate.app
+namespace vein.app
 
 /// The page of the track that is on.
 pub fn now(mut v: stage.Ui<Msg>, a: App, l: Look) {
@@ -116,7 +116,7 @@ priv fn on_tv(mut v: stage.Ui<Msg>, a: App, l: Look) {
 }
 
 /// A track's name and who plays it.
-priv fn title_of(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, size: f32) {
+priv fn title_of(mut v: stage.Ui<Msg>, a: App, l: Look, c: vein.api.Card, size: f32) {
     let p = a.playing[0]
     v.text(c.title, stage.Type { lines: if size > 30.0 { 2 } else { 1 }, ..l.display(size) })
     if p.phase is .Broken { v.text(p.error, stage.Type { lines: 2, ..tinted(l.small(), ALARM) }) }
@@ -217,7 +217,7 @@ priv fn verses(mut v: stage.Ui<Msg>, a: App, l: Look) {
     if w.lines.len() == 0 {
         v.col(stage.Style { pad: stage.sides(10.0, 40.0), gap: 6.0 }) { mut v =>
             v.text("No words for this song", l.heading())
-            v.text("Circulate shows the ones in a file's tags, or in a .lrc file next to it.", l.body(), stage.Style { max_w: 380.0 })
+            v.text("Vein shows the ones in a file's tags, or in a .lrc file next to it.", l.body(), stage.Style { max_w: 380.0 })
         }
         return
     }

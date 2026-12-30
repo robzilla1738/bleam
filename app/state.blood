@@ -1,9 +1,9 @@
 /// The whole app as data: what it knows, what can happen, and what it asks its host to do.
 ///
-/// Nothing here touches the network or the screen. A host feeds in [[circulate.app.Msg]] values, carries
-/// out the [[circulate.app.Effect]] values that come back, and shows what `view` builds. The web page, the
+/// Nothing here touches the network or the screen. A host feeds in [[vein.app.Msg]] values, carries
+/// out the [[vein.app.Effect]] values that come back, and shows what `view` builds. The web page, the
 /// iPhone app and the Apple TV app are three hosts for this one app.
-namespace circulate.app
+namespace vein.app
 
 @derive(Eq, Show, Copy)
 pub enum Device { Web, Phone, Tv }
@@ -27,7 +27,7 @@ pub struct Env {
     pub touch: bool = false
     /// Plays through the system's own player instead of the one drawn here.
     pub native_player: bool = false
-    pub caps: circulate.api.Caps
+    pub caps: vein.api.Caps
     /// The address this page came from; empty in the installed apps.
     pub origin: str = ""
     pub path: str = "/"
@@ -130,16 +130,16 @@ pub enum Sheet {
     Reset(i64)
     More(i64)
     /// Which playlists and collections a title goes in.
-    Gather(circulate.api.Card)
+    Gather(vein.api.Card)
     /// What can be done with a track, and its place in the queue if it was chosen there.
-    Track { card: circulate.api.Card, turn: Option<u64> }
+    Track { card: vein.api.Card, turn: Option<u64> }
     /// A new playlist, or a collection's name.
     Collection(i64)
     /// A room someone was sent a link to.
     Room(str)
     /// Another app, and which of them should play a title.
     Far(str)
-    PlayOn(circulate.api.Card)
+    PlayOn(vein.api.Card)
     /// Which of them should go on with the music that is on here.
     Send
     /// How to connect an agent, a key for one that needs it, and that key once it was made.
@@ -165,7 +165,7 @@ pub struct Grid {
     pub sort: str = "title"
     pub genre: str = ""
     pub unwatched: bool = false
-    pub items: Vec<circulate.api.Card> = []
+    pub items: Vec<vein.api.Card> = []
     pub total: i64 = -1
     pub genres: Vec<str> = []
     pub busy: bool = false
@@ -184,7 +184,7 @@ pub struct Cue { pub from: i64, pub to: i64, pub text: str }
 /// The player: what is on, where it is, and what its controls show.
 @derive(Eq, Show)
 pub struct Playing {
-    pub info: circulate.api.PlayInfo
+    pub info: vein.api.PlayInfo
     pub phase: Phase = .Loading
     pub position: i64 = 0
     pub buffered: i64 = 0
@@ -217,10 +217,10 @@ pub struct Playing {
 @derive(Eq, Show)
 pub struct Opening {
     /// The queue it is part of, and its place there.
-    pub queue: Vec<circulate.api.Card> = []
+    pub queue: Vec<vein.api.Card> = []
     pub turn: u64 = 0
     /// That queue before it was mixed.
-    pub straight: Vec<circulate.api.Card> = []
+    pub straight: Vec<vein.api.Card> = []
     /// Where to start, or -1 for the place the server remembers.
     pub start: i64 = -1
     /// It goes on from what is playing now: the same title again, or the next one.
@@ -285,11 +285,11 @@ pub struct Request { pub id: u32, pub want: Want, pub sent: i64 }
 pub struct App {
     pub env: Env
     pub saved: Saved
-    pub info: Option<circulate.api.ServerInfo>
+    pub info: Option<vein.api.ServerInfo>
     /// Servers on this network, while someone is choosing one, and whether the host is listening for them.
     pub nearby: Vec<Near>
     pub browsing: bool
-    pub me: Option<circulate.api.User>
+    pub me: Option<vein.api.User>
     /// Where the viewer is, and the pages behind it.
     pub pages: Vec<Page>
     pub forms: Forms
@@ -304,55 +304,55 @@ pub struct App {
     /// Nobody sees this app right now.
     pub away: bool
     /// The rooms that are open.
-    pub rooms: Load<circulate.api.Rooms>
+    pub rooms: Load<vein.api.Rooms>
     /// What plays one after the other, and which of it is on. Empty when only one film was chosen.
-    pub queue: Vec<circulate.api.Card>
+    pub queue: Vec<vein.api.Card>
     pub turn: u64
     /// The queue as it was before it was mixed, or empty.
-    pub straight: Vec<circulate.api.Card>
+    pub straight: Vec<vein.api.Card>
     pub loops: Loop
     /// The next track, once it was asked for.
-    pub ahead: Option<Load<circulate.api.PlayInfo>>
+    pub ahead: Option<Load<vein.api.PlayInfo>>
     /// The words of the track that is on, and what shows next to it.
-    pub words: Load<circulate.api.Lyrics>
+    pub words: Load<vein.api.Lyrics>
     pub side: Side
     /// Set between pressing Play and hearing what to play.
     pub opening: Option<Opening>
     /// The page has moved from its top. The host keeps this true to its scroll view.
     pub scrolled: bool
 
-    pub home: Load<circulate.api.Home>
+    pub home: Load<vein.api.Home>
     /// Which title the home page's banner shows.
     pub hero: u64
     pub hero_since: i64
-    pub libraries: Vec<circulate.api.Library>
+    pub libraries: Vec<vein.api.Library>
     pub grids: Vec<Grid>
-    pub titles: Vec<circulate.api.Detail>
+    pub titles: Vec<vein.api.Detail>
     pub title_error: str
-    pub results: Load<circulate.api.Results>
-    pub list: Load<circulate.api.Page>
+    pub results: Load<vein.api.Results>
+    pub list: Load<vein.api.Page>
     /// Every collection and playlist, with its first few titles.
-    pub collections: Vec<circulate.api.Collection>
+    pub collections: Vec<vein.api.Collection>
     /// Those whose pages were opened, with all their titles.
-    pub opened: Vec<circulate.api.Collection>
-    pub history: Load<circulate.api.History>
+    pub opened: Vec<vein.api.Collection>
+    pub history: Load<vein.api.History>
     /// The titles of the collection on screen are being put in order.
     pub arranging: bool
-    pub shared: Load<circulate.api.Shared>
-    pub welcome: Load<circulate.api.Welcome>
-    pub pair: Option<circulate.api.Link>
+    pub shared: Load<vein.api.Shared>
+    pub welcome: Load<vein.api.Welcome>
+    pub pair: Option<vein.api.Link>
 
-    pub activity: Option<circulate.api.Activity>
-    pub people: Vec<circulate.api.User>
-    pub invites: Vec<circulate.api.Invite>
-    pub shares: Vec<circulate.api.Share>
-    pub settings: Option<circulate.api.Settings>
-    pub devices: Vec<circulate.api.Device>
-    pub agents: Vec<circulate.api.Agent>
+    pub activity: Option<vein.api.Activity>
+    pub people: Vec<vein.api.User>
+    pub invites: Vec<vein.api.Invite>
+    pub shares: Vec<vein.api.Share>
+    pub settings: Option<vein.api.Settings>
+    pub devices: Vec<vein.api.Device>
+    pub agents: Vec<vein.api.Agent>
     /// The agent at the door, and what it was told.
-    pub knock: Load<circulate.api.Knock>
+    pub knock: Load<vein.api.Knock>
     pub answered: Option<bool>
-    pub folder: Option<circulate.api.Folder>
+    pub folder: Option<vein.api.Folder>
 
     pub requests: Vec<Request>
     pub next_request: u32
@@ -470,7 +470,7 @@ pub enum Msg {
     Pull(Menu)
     Captions(i64)
     CaptionSize(i64)
-    /// How Circulate is coloured: see [[Saved]].
+    /// How Vein is coloured: see [[Saved]].
     Accent(str)
     Audio(i64)
     Speed(i64)
@@ -488,7 +488,7 @@ pub enum Msg {
 
     // Someone's other devices.
     /// Tells another app what to do.
-    Tell(str, circulate.api.ScreenAsk)
+    Tell(str, vein.api.ScreenAsk)
     /// Goes to a place in what another app plays.
     Drag(str, f32, stage.Touch)
     /// Plays on in another app what is on here.

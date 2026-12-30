@@ -1,4 +1,4 @@
-// The part of Circulate a browser insists on: it carries out the app's commands and reports what happens.
+// The part of Vein a browser insists on: it carries out the app's commands and reports what happens.
 // Everything else, layout and styling included, is Blood. See web/web.blood for the other side.
 const TAP = 1, TYPE = 2, SUBMIT = 3, SLIDE = 4, SCROLL = 5, KEY = 6, REPLY = 7, TICK = 8, RESIZE = 9,
   WENT = 10, MOVED = 11, AT = 12, STATE = 13, FULL = 14, PULLED = 15, SEEN = 16
@@ -45,7 +45,7 @@ function tell(kind, id = 0, x = 0, y = 0, text = '') {
   // Commands can set off events of their own; those wait until the app has finished speaking.
   if (inside) { later.push([kind, id, x, y, text]); return }
   inside = true
-  const again = lend(text, (p, n) => wasm.circulate_event(app, kind, id, x, y, p, n))
+  const again = lend(text, (p, n) => wasm.vein_event(app, kind, id, x, y, p, n))
   inside = false
   if (again) draw()
   if (later.length) tell(...later.shift())
@@ -56,7 +56,7 @@ function draw() {
   requestAnimationFrame(() => {
     drawing = false
     inside = true
-    wasm.circulate_draw(app)
+    wasm.vein_draw(app)
     inside = false
     if (tv && !els.has(+document.activeElement?.dataset?.id)) tell(KEY, 0, 0, 0, 'Focus')
     if (later.length) tell(...later.shift())
@@ -152,7 +152,7 @@ const run = {
       .then(async r => [r.status, await r.text()]).catch(() => [0, ''])
       .then(([status, text]) => tell(REPLY, +id, status, 0, text))
   },
-  save([key, value]) { try { localStorage.setItem('circulate.' + key, value) } catch {} },
+  save([key, value]) { try { localStorage.setItem('vein.' + key, value) } catch {} },
   path([path, push]) { if (path !== location.pathname) history[push === '1' ? 'pushState' : 'replaceState'](null, '', path + location.search) },
   copy([text]) {
     // A plain http address, common on a home network, has no clipboard; select and copy instead.
@@ -384,9 +384,9 @@ function name() {
   return on ? `${browser} on ${on}` : browser
 }
 const page = {
-  circulate_now: () => Date.now(),
-  circulate_run(p, n) { for (const r of read(p, n).split('\x1e')) if (r) { const f = r.split('\x1f'); run[f[0]](f.slice(1)) } },
-  circulate_measure(p, n, limit) {
+  vein_now: () => Date.now(),
+  vein_run(p, n) { for (const r of read(p, n).split('\x1e')) if (r) { const f = r.split('\x1f'); run[f[0]](f.slice(1)) } },
+  vein_measure(p, n, limit) {
     const text = read(p, n), key = limit + text
     let size = sizes.get(key)
     if (size === undefined) {
@@ -402,20 +402,20 @@ const page = {
   },
 }
 const [{ instance }] = await Promise.all([
-  WebAssembly.instantiateStreaming(fetch('/circulate.wasm'), { env: page }),
+  WebAssembly.instantiateStreaming(fetch('/vein.wasm'), { env: page }),
   document.fonts.load('850 40px Archivo'), document.fonts.load('400 14px OpenMono'), document.fonts.load('700 14px OpenMono'),
 ])
 wasm = instance.exports
 wasm.__wasm_call_ctors?.()
 if (tv) document.documentElement.classList.add('tv')
-const [width, height] = measure(), kept = k => { try { return localStorage.getItem('circulate.' + k) ?? '' } catch { return '' } }
+const [width, height] = measure(), kept = k => { try { return localStorage.getItem('vein.' + k) ?? '' } catch { return '' } }
 const inset = side => { const d = $('div'); d.style.cssText = `position:fixed;height:env(safe-area-inset-${side})`; document.body.append(d); const n = d.offsetHeight; d.remove(); return n }
 const settings = {
   width, height, top: inset('top'), bottom: inset('bottom'), scale: devicePixelRatio * zoom, touch: matchMedia('(pointer: coarse)').matches ? 1 : 0, tv: tv ? 1 : 0, name: name(),
   origin: location.origin, path: location.pathname, now: Date.now(), ...caps(), token: kept('token'), quality: kept('quality') || 0, volume: kept('volume') || 100, captions: kept('captions'), accent: kept('accent'), caption_size: kept('caption_size') || 100,
 }
 inside = true
-app = lend(Object.entries(settings).map(([k, v]) => `${k}=${String(v).replace(/\n/g, ' ')}`).join('\n'), (p, n) => wasm.circulate_start(p, n))
+app = lend(Object.entries(settings).map(([k, v]) => `${k}=${String(v).replace(/\n/g, ' ')}`).join('\n'), (p, n) => wasm.vein_start(p, n))
 inside = false
 root.setAttribute('role', 'application')
 if (later.length) tell(...later.shift())

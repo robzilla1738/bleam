@@ -1,20 +1,20 @@
-/// The `circulate` command.
-namespace circulate.server
+/// The `vein` command.
+namespace vein.server
 
 priv const HELP: str = """
-    Circulate, your own films, shows and music on every screen.
+    Vein, your own films, shows and music on every screen.
 
-    circulate serve [--data DIR] [--web DIR] [--host IP] [--port N]
+    vein serve [--data DIR] [--web DIR] [--host IP] [--port N]
         Run the server. The first person to open it becomes its owner.
-    circulate demo DIR
+    vein demo DIR
         Make a small library of generated films, shows and music to try things with.
-    circulate mcp --server ADDRESS [--key KEY]
-        Connect an agent that starts its servers itself. The key can also be in CIRCULATE_KEY.
-    circulate password NAME [--data DIR]
+    vein mcp --server ADDRESS [--key KEY]
+        Connect an agent that starts its servers itself. The key can also be in VEIN_KEY.
+    vein password NAME [--data DIR]
         Give someone a new password.
-    circulate inspect FILE
-        Show what Circulate finds in a media file.
-    circulate version
+    vein inspect FILE
+        Show what Vein finds in a media file.
+    vein version
     """
 
 pub fn main() {
@@ -30,7 +30,7 @@ pub fn main() {
             "demo" => demo(args),
             "inspect" => inspect(args),
             "version" | "--version" => {
-                say("circulate ${circulate.api.VERSION}")
+                say("vein ${vein.api.VERSION}")
                 0
             },
             "help" | "--help" | "-h" => {
@@ -60,8 +60,8 @@ pub fn option(args: Vec<str>, name: str, or: str) -> str {
 priv fn data_dir(args: Vec<str>) -> str needs { std.sys.Env, std.sys.Fs } {
     let home = std.sys.Env.var("HOME") ?? "."
     let mac = std.sys.Fs.exists("$home/Library/Application Support") ?? false
-    let usual = if mac { "$home/Library/Application Support/Circulate" } else { "$home/.local/share/circulate" }
-    let dir = option(args, "--data", std.sys.Env.var("CIRCULATE_DATA") ?? usual)
+    let usual = if mac { "$home/Library/Application Support/Vein" } else { "$home/.local/share/vein" }
+    let dir = option(args, "--data", std.sys.Env.var("VEIN_DATA") ?? usual)
     std.sys.Fs.resolve(dir) ?? dir
 }
 
@@ -72,20 +72,20 @@ priv fn bridge(args: Vec<str>) -> u8
         std.tasks.Tasks, tls.Tls,
     }
 {
-    let server = option(args, "--server", std.sys.Env.var("CIRCULATE_SERVER") ?? "")
-    let key = option(args, "--key", std.sys.Env.var("CIRCULATE_KEY") ?? "")
+    let server = option(args, "--server", std.sys.Env.var("VEIN_SERVER") ?? "")
+    let key = option(args, "--key", std.sys.Env.var("VEIN_KEY") ?? "")
     if server == "" || key == "" {
         std.sys.Stdio.eprintln(
-            "Say which server, and give the key you made there: circulate mcp --server http://192.168.1.20:8420 --key circulate_...",
+            "Say which server, and give the key you made there: vein mcp --server http://192.168.1.20:8420 --key vein_...",
         )
         return 2
     }
-    let b = circulate.server.bridge.Bridge { address: circulate.server.bridge.door_of(server), key }
+    let b = vein.server.bridge.Bridge { address: vein.server.bridge.door_of(server), key }
     // Someone typed where to go, and at home that is a private address without a certificate.
     provide {
         http.Client.Reactor(http.ClientReactorConfig { allow_http: true, allow_private_ips: true, ..http.ClientReactorConfig.default() }),
     } {
-        circulate.server.bridge.run(mut b) catch { std.sys.IoError { .. } => return 1 }
+        vein.server.bridge.run(mut b) catch { std.sys.IoError { .. } => return 1 }
     }
     0
 }
@@ -94,7 +94,7 @@ priv fn bridge(args: Vec<str>) -> u8
 priv fn supervise(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Process, std.sys.Signals, std.sys.Stdio } {
     let own = std.sys.Process.self_path() catch {
         _ => {
-            std.sys.Stdio.eprintln("Circulate can't find its own program file.")
+            std.sys.Stdio.eprintln("Vein can't find its own program file.")
             return 1
         },
     }
@@ -119,7 +119,7 @@ priv fn supervise(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Process, 
         child.abort()
         // The worker leaves with 0 or 1 when it means to; anything else is a crash.
         if ended is .Some(e) { if e is .Code(c) { if c == 0 || c == 1 { return c } } }
-        std.sys.Stdio.eprintln("Circulate stopped unexpectedly and is starting again.")
+        std.sys.Stdio.eprintln("Vein stopped unexpectedly and is starting again.")
         std.time.sleep(std.time.millis(1_000))
     }
 }
@@ -131,54 +131,54 @@ priv fn work(args: Vec<str>) -> u8
     }
 {
     let data = data_dir(args)
-    let own = std.sys.Process.self_path() ?? "circulate"
-    let beside = "${circulate.server.names.folder(own)}/web"
-    let port = std.num.parse_u64(option(args, "--port", std.sys.Env.var("CIRCULATE_PORT") ?? "8420")) ?? 0
+    let own = std.sys.Process.self_path() ?? "vein"
+    let beside = "${vein.server.names.folder(own)}/web"
+    let port = std.num.parse_u64(option(args, "--port", std.sys.Env.var("VEIN_PORT") ?? "8420")) ?? 0
     if port == 0 || port > 65_535 {
         std.sys.Stdio.eprintln("--port needs a number from 1 to 65535.")
         return 1
     }
-    let o = circulate.server.serve.Options {
+    let o = vein.server.serve.Options {
         data: data.clone(), web: option(args, "--web", beside), host: option(args, "--host", "0.0.0.0"), port: port.to_u16(),
     }
     std.sys.Fs.make_dir_all(data) catch {
         _ => {
-            std.sys.Stdio.eprintln("Circulate can't write to $data.")
+            std.sys.Stdio.eprintln("Vein can't write to $data.")
             return 1
         },
     }
     started(o) catch {
-        circulate.server.auth.Refused { message, .. } => std.sys.Stdio.eprintln(message),
+        vein.server.auth.Refused { message, .. } => std.sys.Stdio.eprintln(message),
         std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln(
-            "Circulate couldn't start on port $port ($kind). Another program may be using it; try --port.",
+            "Vein couldn't start on port $port ($kind). Another program may be using it; try --port.",
         ),
-        _ => std.sys.Stdio.eprintln("Circulate's database couldn't be opened. Is another Circulate running with the same data folder?"),
+        _ => std.sys.Stdio.eprintln("Vein's database couldn't be opened. Is another Vein running with the same data folder?"),
     }
     1
 }
 
-priv fn started(o: circulate.server.serve.Options) needs {
+priv fn started(o: vein.server.serve.Options) needs {
     http.Client, std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks
-} fails { circulate.server.auth.Refused, sql.Error, std.sys.IoError } {
-    provide { sql.sqlite.Open("${o.data}/circulate.db", readers: 4) } {
-        let _ = sql.migrate(circulate.server.schema.migrations())?
-        circulate.server.serve.run(o)?
+} fails { vein.server.auth.Refused, sql.Error, std.sys.IoError } {
+    provide { sql.sqlite.Open("${o.data}/vein.db", readers: 4) } {
+        let _ = sql.migrate(vein.server.schema.migrations())?
+        vein.server.serve.run(o)?
     }
 }
 
 priv fn password(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Stdio } {
     if args.len() < 2 {
-        std.sys.Stdio.eprintln("Whose password? circulate password NAME")
+        std.sys.Stdio.eprintln("Whose password? vein password NAME")
         return 2
     }
-    let key = circulate.server.auth.name_key(args[1])
+    let key = vein.server.auth.name_key(args[1])
     let data = data_dir(args)
-    if !(std.sys.Fs.exists("$data/circulate.db") ?? false) {
-        std.sys.Stdio.eprintln("There's no Circulate server in $data.")
+    if !(std.sys.Fs.exists("$data/vein.db") ?? false) {
+        std.sys.Stdio.eprintln("There's no Vein server in $data.")
         return 1
     }
     let fresh = reset(data, key) catch {
-        circulate.server.auth.Refused { message, .. } => {
+        vein.server.auth.Refused { message, .. } => {
             std.sys.Stdio.eprintln(message)
             return 1
         },
@@ -192,13 +192,13 @@ priv fn password(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.s
 }
 
 priv fn reset(data: str, key: str) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Random } fails {
-    circulate.server.auth.Refused, sql.Error
+    vein.server.auth.Refused, sql.Error
 } {
-    let fresh = circulate.server.auth.code(12)?
-    let hashed = circulate.server.auth.hash_password(fresh)?
-    provide { sql.sqlite.Open("$data/circulate.db", readers: 1) } {
-        let who = sql"UPDATE users SET password = $hashed WHERE name_key = $key RETURNING id".returning_opt<circulate.server.auth.Id>()?
-        let .Some(id) = who else { fail circulate.server.auth.no(404, "Nobody by that name has an account.") }
+    let fresh = vein.server.auth.code(12)?
+    let hashed = vein.server.auth.hash_password(fresh)?
+    provide { sql.sqlite.Open("$data/vein.db", readers: 1) } {
+        let who = sql"UPDATE users SET password = $hashed WHERE name_key = $key RETURNING id".returning_opt<vein.server.auth.Id>()?
+        let .Some(id) = who else { fail vein.server.auth.no(404, "Nobody by that name has an account.") }
         let _ = sql"DELETE FROM sessions WHERE user = ${id.id}".exec()?
     }
     fresh
@@ -206,20 +206,20 @@ priv fn reset(data: str, key: str) -> str needs { std.sys.Clock, std.sys.Fs, std
 
 priv fn demo(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
     if args.len() < 2 || args[1].starts_with("--") {
-        std.sys.Stdio.eprintln("Where should the demo library go? circulate demo DIR")
+        std.sys.Stdio.eprintln("Where should the demo library go? vein demo DIR")
         return 2
     }
     let root = args[1].clone()
     std.sys.Fs.make_dir_all(root) catch {
         _ => {
-            std.sys.Stdio.eprintln("Circulate can't write to $root.")
+            std.sys.Stdio.eprintln("Vein can't write to $root.")
             return 1
         },
     }
     root = std.sys.Fs.resolve(root) ?? root
     let minutes = std.num.parse_i64(option(args, "--minutes", "0")) ?? 0
     say("Making films, shows and music in $root. This takes a few minutes.")
-    circulate.server.demo.make(root, minutes, { t => say("  $t") }) catch {
+    vein.server.demo.make(root, minutes, { t => say("  $t") }) catch {
         _ => {
             std.sys.Stdio.eprintln("The demo library couldn't be written.")
             return 1
@@ -231,16 +231,16 @@ priv fn demo(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.
 
 priv fn inspect(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     if args.len() < 2 {
-        std.sys.Stdio.eprintln("Which file? circulate inspect FILE")
+        std.sys.Stdio.eprintln("Which file? vein inspect FILE")
         return 2
     }
-    let p = circulate.server.probe.read(args[1]) catch {
-        circulate.server.probe.Unreadable { why } => {
+    let p = vein.server.probe.read(args[1]) catch {
+        vein.server.probe.Unreadable { why } => {
             std.sys.Stdio.eprintln(why)
             return 1
         },
     }
-    let keys = circulate.server.keyframes.read(args[1]) ?? []
+    let keys = vein.server.keyframes.read(args[1]) ?? []
     say(std.json.encode_pretty(p))
     let first = if keys.len() > 8 { keys[0..8].to_vec() } else { keys.clone() }
     say("${keys.len()} keyframes, starting ${first}")

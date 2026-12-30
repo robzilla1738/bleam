@@ -20,29 +20,29 @@
 		46B0B2CC1FA2F450B6ED085E /* package.blood */ = {isa = PBXFileReference; lastKnownFileType = text; path = package.blood; sourceTree = "<group>"; };
 		AF7955FB4DF1C5C90BC33DC7 /* ios Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = "Assets (ios)"; path = res/ios/Assets.xcassets; sourceTree = "<group>"; };
 		0E3AEAF599510ABA089EF972 /* iphone.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = iphone.plist; path = res/iphone.plist; sourceTree = "<group>"; };
-		2B0C553658CFFE3523049CD5 /* Circulate.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Circulate.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		35A112CF37C5A627977471D6 /* Circulate assets in Resources */ = {isa = PBXBuildFile; fileRef = AF7955FB4DF1C5C90BC33DC7 /* ios Assets.xcassets */; };
-		07EBCCC45A3F913C72F226D3 /* Circulate font in Resources */ = {isa = PBXBuildFile; fileRef = C7EC68E62CB895571B1ECC39 /* Archivo.ttf */; };
-		9E541613C277F7E462B47DA7 /* Circulate OpenMono-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = D77460D6E3E1661BE7B189F1 /* OpenMono-Regular.ttf */; };
-		015E538E4FAF99B45B9E4970 /* Circulate OpenMono-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = B3D07BFA996A1923E167F073 /* OpenMono-Bold.ttf */; };
-		16F80B9169CD77FE1C084D05 /* Circulate OpenMono-license.txt in Resources */ = {isa = PBXBuildFile; fileRef = 14BE8C14E5C6C3D2D6311274 /* OpenMono-license.txt */; };
-		3A32CCC6B81E30D18CF5A638 /* Circulate grain@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = 0857872A8C7D0EFC1823CBC5 /* grain@2x.png */; };
-		FBD777E302B6863BAADFE2E0 /* Circulate license in Resources */ = {isa = PBXBuildFile; fileRef = 392DF5368F6D1BFFD6CD7F85 /* Archivo-license.txt */; };
-		1EFA03177B13BD26A005B78F /* Circulate Resources */ = {
+		2B0C553658CFFE3523049CD5 /* Vein.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Vein.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		35A112CF37C5A627977471D6 /* Vein assets in Resources */ = {isa = PBXBuildFile; fileRef = AF7955FB4DF1C5C90BC33DC7 /* ios Assets.xcassets */; };
+		07EBCCC45A3F913C72F226D3 /* Vein font in Resources */ = {isa = PBXBuildFile; fileRef = C7EC68E62CB895571B1ECC39 /* Archivo.ttf */; };
+		9E541613C277F7E462B47DA7 /* Vein OpenMono-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = D77460D6E3E1661BE7B189F1 /* OpenMono-Regular.ttf */; };
+		015E538E4FAF99B45B9E4970 /* Vein OpenMono-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = B3D07BFA996A1923E167F073 /* OpenMono-Bold.ttf */; };
+		16F80B9169CD77FE1C084D05 /* Vein OpenMono-license.txt in Resources */ = {isa = PBXBuildFile; fileRef = 14BE8C14E5C6C3D2D6311274 /* OpenMono-license.txt */; };
+		3A32CCC6B81E30D18CF5A638 /* Vein grain@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = 0857872A8C7D0EFC1823CBC5 /* grain@2x.png */; };
+		FBD777E302B6863BAADFE2E0 /* Vein license in Resources */ = {isa = PBXBuildFile; fileRef = 392DF5368F6D1BFFD6CD7F85 /* Archivo-license.txt */; };
+		1EFA03177B13BD26A005B78F /* Vein Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				35A112CF37C5A627977471D6 /* Circulate assets in Resources */,
-				07EBCCC45A3F913C72F226D3 /* Circulate font in Resources */,
-				9E541613C277F7E462B47DA7 /* Circulate OpenMono-Regular.ttf in Resources */,
-				015E538E4FAF99B45B9E4970 /* Circulate OpenMono-Bold.ttf in Resources */,
-				16F80B9169CD77FE1C084D05 /* Circulate OpenMono-license.txt in Resources */,
-				3A32CCC6B81E30D18CF5A638 /* Circulate grain@2x.png in Resources */,
-				FBD777E302B6863BAADFE2E0 /* Circulate license in Resources */,
+				35A112CF37C5A627977471D6 /* Vein assets in Resources */,
+				07EBCCC45A3F913C72F226D3 /* Vein font in Resources */,
+				9E541613C277F7E462B47DA7 /* Vein OpenMono-Regular.ttf in Resources */,
+				015E538E4FAF99B45B9E4970 /* Vein OpenMono-Bold.ttf in Resources */,
+				16F80B9169CD77FE1C084D05 /* Vein OpenMono-license.txt in Resources */,
+				3A32CCC6B81E30D18CF5A638 /* Vein grain@2x.png in Resources */,
+				FBD777E302B6863BAADFE2E0 /* Vein license in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		9328BBB3F66F24286497FFB8 /* Circulate Build the Blood code */ = {
+		9328BBB3F66F24286497FFB8 /* Vein Build the Blood code */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
@@ -58,7 +58,7 @@
 			shellPath = /bin/sh;
 			shellScript = "exec \"$SRCROOT/../scripts/apple.sh\" --xcode\n";
 		};
-		A5C6028A7FEF0DB1EBAA9B62 /* Circulate Debug */ = {
+		A5C6028A7FEF0DB1EBAA9B62 /* Vein Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ARCHS = arm64;
@@ -72,8 +72,8 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 17.4;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = app.circulate.client;
-				PRODUCT_NAME = Circulate;
+				PRODUCT_BUNDLE_IDENTIFIER = app.vein.client;
+				PRODUCT_NAME = Vein;
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
@@ -81,7 +81,7 @@
 			};
 			name = Debug;
 		};
-		3E6C118846E87BA116593254 /* Circulate Release */ = {
+		3E6C118846E87BA116593254 /* Vein Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ARCHS = arm64;
@@ -95,8 +95,8 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 17.4;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = app.circulate.client;
-				PRODUCT_NAME = Circulate;
+				PRODUCT_BUNDLE_IDENTIFIER = app.vein.client;
+				PRODUCT_NAME = Vein;
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
@@ -104,56 +104,56 @@
 			};
 			name = Release;
 		};
-		35B0386A897F89ECAF3D798D /* Circulate configurations */ = {
+		35B0386A897F89ECAF3D798D /* Vein configurations */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				A5C6028A7FEF0DB1EBAA9B62 /* Circulate Debug */,
-				3E6C118846E87BA116593254 /* Circulate Release */,
+				A5C6028A7FEF0DB1EBAA9B62 /* Vein Debug */,
+				3E6C118846E87BA116593254 /* Vein Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		EC2BA8A8F5865666A30137BC /* Circulate */ = {
+		EC2BA8A8F5865666A30137BC /* Vein */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 35B0386A897F89ECAF3D798D /* Circulate configurations */;
+			buildConfigurationList = 35B0386A897F89ECAF3D798D /* Vein configurations */;
 			buildPhases = (
-				9328BBB3F66F24286497FFB8 /* Circulate Build the Blood code */,
-				1EFA03177B13BD26A005B78F /* Circulate Resources */,
+				9328BBB3F66F24286497FFB8 /* Vein Build the Blood code */,
+				1EFA03177B13BD26A005B78F /* Vein Resources */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 			);
-			name = "Circulate";
-			productName = Circulate;
-			productReference = 2B0C553658CFFE3523049CD5 /* Circulate.app */;
+			name = "Vein";
+			productName = Vein;
+			productReference = 2B0C553658CFFE3523049CD5 /* Vein.app */;
 			productType = "com.apple.product-type.application";
 		};
 		126D4C4433C4FFA900B7207A /* tv Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = "Assets (tv)"; path = res/tv/Assets.xcassets; sourceTree = "<group>"; };
 		F2D0EBEDC3A2DAF080EC981B /* tv.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = tv.plist; path = res/tv.plist; sourceTree = "<group>"; };
-		171FBDB43A5BDE1E5DDF1E85 /* Circulate TV.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Circulate.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		B1A18A583A9A257DA776BA4E /* Circulate TV assets in Resources */ = {isa = PBXBuildFile; fileRef = 126D4C4433C4FFA900B7207A /* tv Assets.xcassets */; };
-		D0CA5E78CE7616F1C300FE14 /* Circulate TV font in Resources */ = {isa = PBXBuildFile; fileRef = C7EC68E62CB895571B1ECC39 /* Archivo.ttf */; };
-		7F0FB5A9035E654FB0A0C50A /* Circulate TV OpenMono-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = D77460D6E3E1661BE7B189F1 /* OpenMono-Regular.ttf */; };
-		745CE1C8936900BD424729D0 /* Circulate TV OpenMono-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = B3D07BFA996A1923E167F073 /* OpenMono-Bold.ttf */; };
-		0E7D7CF465B8F0A8769C1626 /* Circulate TV OpenMono-license.txt in Resources */ = {isa = PBXBuildFile; fileRef = 14BE8C14E5C6C3D2D6311274 /* OpenMono-license.txt */; };
-		06C900F28D417CFBBD7570AD /* Circulate TV grain@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = 0857872A8C7D0EFC1823CBC5 /* grain@2x.png */; };
-		8AA7360871629CFD66CC82AE /* Circulate TV license in Resources */ = {isa = PBXBuildFile; fileRef = 392DF5368F6D1BFFD6CD7F85 /* Archivo-license.txt */; };
-		1EAF2CBC63A18C6E51ED4F98 /* Circulate TV Resources */ = {
+		171FBDB43A5BDE1E5DDF1E85 /* Vein TV.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Vein.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B1A18A583A9A257DA776BA4E /* Vein TV assets in Resources */ = {isa = PBXBuildFile; fileRef = 126D4C4433C4FFA900B7207A /* tv Assets.xcassets */; };
+		D0CA5E78CE7616F1C300FE14 /* Vein TV font in Resources */ = {isa = PBXBuildFile; fileRef = C7EC68E62CB895571B1ECC39 /* Archivo.ttf */; };
+		7F0FB5A9035E654FB0A0C50A /* Vein TV OpenMono-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = D77460D6E3E1661BE7B189F1 /* OpenMono-Regular.ttf */; };
+		745CE1C8936900BD424729D0 /* Vein TV OpenMono-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = B3D07BFA996A1923E167F073 /* OpenMono-Bold.ttf */; };
+		0E7D7CF465B8F0A8769C1626 /* Vein TV OpenMono-license.txt in Resources */ = {isa = PBXBuildFile; fileRef = 14BE8C14E5C6C3D2D6311274 /* OpenMono-license.txt */; };
+		06C900F28D417CFBBD7570AD /* Vein TV grain@2x.png in Resources */ = {isa = PBXBuildFile; fileRef = 0857872A8C7D0EFC1823CBC5 /* grain@2x.png */; };
+		8AA7360871629CFD66CC82AE /* Vein TV license in Resources */ = {isa = PBXBuildFile; fileRef = 392DF5368F6D1BFFD6CD7F85 /* Archivo-license.txt */; };
+		1EAF2CBC63A18C6E51ED4F98 /* Vein TV Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				B1A18A583A9A257DA776BA4E /* Circulate TV assets in Resources */,
-				D0CA5E78CE7616F1C300FE14 /* Circulate TV font in Resources */,
-				7F0FB5A9035E654FB0A0C50A /* Circulate TV OpenMono-Regular.ttf in Resources */,
-				745CE1C8936900BD424729D0 /* Circulate TV OpenMono-Bold.ttf in Resources */,
-				0E7D7CF465B8F0A8769C1626 /* Circulate TV OpenMono-license.txt in Resources */,
-				06C900F28D417CFBBD7570AD /* Circulate TV grain@2x.png in Resources */,
-				8AA7360871629CFD66CC82AE /* Circulate TV license in Resources */,
+				B1A18A583A9A257DA776BA4E /* Vein TV assets in Resources */,
+				D0CA5E78CE7616F1C300FE14 /* Vein TV font in Resources */,
+				7F0FB5A9035E654FB0A0C50A /* Vein TV OpenMono-Regular.ttf in Resources */,
+				745CE1C8936900BD424729D0 /* Vein TV OpenMono-Bold.ttf in Resources */,
+				0E7D7CF465B8F0A8769C1626 /* Vein TV OpenMono-license.txt in Resources */,
+				06C900F28D417CFBBD7570AD /* Vein TV grain@2x.png in Resources */,
+				8AA7360871629CFD66CC82AE /* Vein TV license in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		AC722145FF5E4BB2FEF25ED6 /* Circulate TV Build the Blood code */ = {
+		AC722145FF5E4BB2FEF25ED6 /* Vein TV Build the Blood code */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
@@ -169,7 +169,7 @@
 			shellPath = /bin/sh;
 			shellScript = "exec \"$SRCROOT/../scripts/apple.sh\" --xcode\n";
 		};
-		97A19120759F6B1CFF94B7A6 /* Circulate TV Debug */ = {
+		97A19120759F6B1CFF94B7A6 /* Vein TV Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ARCHS = arm64;
@@ -182,8 +182,8 @@
 				INFOPLIST_FILE = res/tv.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = app.circulate.client;
-				PRODUCT_NAME = Circulate;
+				PRODUCT_BUNDLE_IDENTIFIER = app.vein.client;
+				PRODUCT_NAME = Vein;
 				SDKROOT = appletvos;
 				SUPPORTED_PLATFORMS = "appletvos appletvsimulator";
 				TARGETED_DEVICE_FAMILY = 3;
@@ -191,7 +191,7 @@
 			};
 			name = Debug;
 		};
-		AF1680F66999A9D4CFF0ACBC /* Circulate TV Release */ = {
+		AF1680F66999A9D4CFF0ACBC /* Vein TV Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ARCHS = arm64;
@@ -204,8 +204,8 @@
 				INFOPLIST_FILE = res/tv.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = app.circulate.client;
-				PRODUCT_NAME = Circulate;
+				PRODUCT_BUNDLE_IDENTIFIER = app.vein.client;
+				PRODUCT_NAME = Vein;
 				SDKROOT = appletvos;
 				SUPPORTED_PLATFORMS = "appletvos appletvsimulator";
 				TARGETED_DEVICE_FAMILY = 3;
@@ -213,36 +213,36 @@
 			};
 			name = Release;
 		};
-		8D973568075405F93DA39F2C /* Circulate TV configurations */ = {
+		8D973568075405F93DA39F2C /* Vein TV configurations */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				97A19120759F6B1CFF94B7A6 /* Circulate TV Debug */,
-				AF1680F66999A9D4CFF0ACBC /* Circulate TV Release */,
+				97A19120759F6B1CFF94B7A6 /* Vein TV Debug */,
+				AF1680F66999A9D4CFF0ACBC /* Vein TV Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		83B1103940D2403C4FDF5C4D /* Circulate TV */ = {
+		83B1103940D2403C4FDF5C4D /* Vein TV */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 8D973568075405F93DA39F2C /* Circulate TV configurations */;
+			buildConfigurationList = 8D973568075405F93DA39F2C /* Vein TV configurations */;
 			buildPhases = (
-				AC722145FF5E4BB2FEF25ED6 /* Circulate TV Build the Blood code */,
-				1EAF2CBC63A18C6E51ED4F98 /* Circulate TV Resources */,
+				AC722145FF5E4BB2FEF25ED6 /* Vein TV Build the Blood code */,
+				1EAF2CBC63A18C6E51ED4F98 /* Vein TV Resources */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 			);
-			name = "Circulate TV";
-			productName = Circulate;
-			productReference = 171FBDB43A5BDE1E5DDF1E85 /* Circulate TV.app */;
+			name = "Vein TV";
+			productName = Vein;
+			productReference = 171FBDB43A5BDE1E5DDF1E85 /* Vein TV.app */;
 			productType = "com.apple.product-type.application";
 		};
 		FE0A091FDBFB3E9C31B7A1BD /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				2B0C553658CFFE3523049CD5 /* Circulate.app */,
-				171FBDB43A5BDE1E5DDF1E85 /* Circulate TV.app */,
+				2B0C553658CFFE3523049CD5 /* Vein.app */,
+				171FBDB43A5BDE1E5DDF1E85 /* Vein TV.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -327,8 +327,8 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				EC2BA8A8F5865666A30137BC /* Circulate */,
-				83B1103940D2403C4FDF5C4D /* Circulate TV */,
+				EC2BA8A8F5865666A30137BC /* Vein */,
+				83B1103940D2403C4FDF5C4D /* Vein TV */,
 			);
 		};
 	};

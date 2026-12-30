@@ -1,5 +1,5 @@
 /// Builds the ffmpeg command for one run and says which encoder this machine should use.
-namespace circulate.server.convert
+namespace vein.server.convert
 
 /// What this machine's ffmpeg offers.
 @derive(Eq, Show, std.Json)
@@ -39,7 +39,7 @@ priv fn runs(args: Vec<str>) -> bool needs { std.sys.Process } {
 
 /// The arguments for a run that starts at `from` milliseconds and writes into `folder`.
 pub fn arguments(
-    plan: circulate.server.decide.Plan, p: circulate.server.media.Probe, path: str, from: i64, folder: str, tools: Tools,
+    plan: vein.server.decide.Plan, p: vein.server.media.Probe, path: str, from: i64, folder: str, tools: Tools,
 ) -> Vec<str> {
     let a: Vec<str> = []
     say(mut a, "-hide_banner -v error -nostdin -y")
@@ -50,12 +50,12 @@ pub fn arguments(
         // Converted sound would otherwise start at the exact moment and leave the picture silent before it.
         if plan.copy_video { a.push("-noaccurate_seek") }
         a.push("-ss")
-        a.push(circulate.server.hls.seconds(start))
+        a.push(vein.server.hls.seconds(start))
     }
     a.push("-i")
     a.push("file:$path")
     say(mut a, "-copyts -start_at_zero -avoid_negative_ts disabled -map_metadata -1 -map_chapters -1 -sn -dn")
-    let v = p.video() ?? circulate.server.media.Stream { index: 0, kind: "video", codec: "" }
+    let v = p.video() ?? vein.server.media.Stream { index: 0, kind: "video", codec: "" }
     say(mut a, "-map 0:${v.index}")
     if plan.audio_index >= 0 { say(mut a, "-map 0:${plan.audio_index}") }
 
@@ -72,7 +72,7 @@ pub fn arguments(
         filters.push("format=yuv420p")
         a.push("-vf")
         a.push(std.text.join(filters, ","))
-        let rate = circulate.server.decide.bitrate(plan.height)
+        let rate = vein.server.decide.bitrate(plan.height)
         let level = if plan.height > 1_080 { "5.1" } else { "4.1" }
         if plan.video == "vp9" {
             say(mut a, "-c:v libvpx-vp9 -deadline realtime -cpu-used 7 -row-mt 1 -tile-columns 2 -lag-in-frames 0 -b:v ${rate}k -maxrate ${rate * 3 / 2}k -bufsize ${rate * 2}k -g 600")
@@ -85,7 +85,7 @@ pub fn arguments(
             )
         }
         a.push("-force_key_frames")
-        a.push("expr:gte(t,n_forced*${circulate.server.hls.TARGET / 1_000})")
+        a.push("expr:gte(t,n_forced*${vein.server.hls.TARGET / 1_000})")
     }
     if plan.audio != "" {
         if plan.copy_audio { say(mut a, "-c:a copy") }
@@ -105,14 +105,14 @@ pub fn arguments(
 priv fn say(mut a: Vec<str>, words: str) { for w in words.split(" ") { a.push(w.clone()) } }
 
 /// The codecs a plan's segments carry, as players expect them named.
-pub fn codecs(plan: circulate.server.decide.Plan, p: circulate.server.media.Probe) -> str {
-    let v = p.video() ?? circulate.server.media.Stream { index: 0, kind: "video", codec: "h264" }
-    let video = if plan.copy_video { circulate.server.media.codec_string(v) }
+pub fn codecs(plan: vein.server.decide.Plan, p: vein.server.media.Probe) -> str {
+    let v = p.video() ?? vein.server.media.Stream { index: 0, kind: "video", codec: "h264" }
+    let video = if plan.copy_video { vein.server.media.codec_string(v) }
         else if plan.video == "vp9" { "vp09.00.41.08" }
         else if plan.height > 1_080 { "avc1.640033" } else { "avc1.640029" }
     if plan.audio == "" { return video }
     let sound = if plan.copy_audio {
-        circulate.server.media.codec_string(p.stream(plan.audio_index) ?? circulate.server.media.Stream {
+        vein.server.media.codec_string(p.stream(plan.audio_index) ?? vein.server.media.Stream {
             index: 0, kind: "audio", codec: plan.audio.clone(),
         })
     } else if plan.audio == "opus" { "opus" } else { "mp4a.40.2" }

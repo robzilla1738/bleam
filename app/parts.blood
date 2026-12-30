@@ -1,14 +1,14 @@
 /// The pieces every page is made of.
-namespace circulate.app
+namespace vein.app
 
-/// Circulate's black.
+/// Vein's black.
 pub const DARK: stage.Color = stage.Color { argb: 0xff0a_0a0a }
 
 /// The mark next to the name.
 pub fn wordmark(mut v: stage.Ui<Msg>, l: Look, size: f32) {
     v.row(stage.Style { gap: size * 0.22, align: .Center, ghost: true }) { mut v =>
-        v.icon("circulate", size * 0.92, l.tint)
-        v.text("Circulate", stage.Type { size, weight: 900, stretch: 62, leading: 1.0, track: 4.0, color: l.tint, caps: true })
+        v.icon("vein", size * 0.92, l.tint)
+        v.text("Vein", stage.Type { size, weight: 900, stretch: 62, leading: 1.0, track: 4.0, color: l.tint, caps: true })
     }
 }
 
@@ -145,18 +145,18 @@ pub fn pending(mut v: stage.Ui<Msg>, l: Look) {
 // Tiles -------------------------------------------------------------------------------------------
 
 /// The colours a card's own artwork is made with here.
-pub fn art(l: Look, c: circulate.api.Card) -> Look {
+pub fn art(l: Look, c: vein.api.Card) -> Look {
     if c.tint == 0 { l } else { Look { tint: stage.hex(c.tint), glow: stage.hex(c.glow), ..l } }
 }
 
 /// The look of what is about a card.
-pub fn of(l: Look, c: circulate.api.Card) -> Look {
+pub fn of(l: Look, c: vein.api.Card) -> Look {
     if c.tint == 0 { return l }
     Look { tint: if l.follows { stage.hex(c.tint) } else { l.tint }, glow: stage.hex(c.glow), ..l }
 }
 
 /// A title's poster. One without a poster gets one made here: its picture, with the title set large.
-pub fn poster(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, width: f32) {
+pub fn poster(mut v: stage.Ui<Msg>, a: App, l: Look, c: vein.api.Card, width: f32) {
     let o = of(l, c)
     v.stack(stage.Style {
         w: .Px(width), ratio: 0.6667, radius: CORNER, clip: true,
@@ -241,7 +241,7 @@ pub fn lines_of(title: str) -> Vec<str> {
 }
 
 /// Watched, or how many episodes are left.
-priv fn badge(mut v: stage.Ui<Msg>, l: Look, c: circulate.api.Card) {
+priv fn badge(mut v: stage.Ui<Msg>, l: Look, c: vein.api.Card) {
     let pin: Option<stage.Pin> = .Some(stage.Pin { top: .Some(7.0 * l.k), right: .Some(7.0 * l.k) })
     let size = 22.0 * l.k
     if c.watched {
@@ -260,7 +260,7 @@ priv fn badge(mut v: stage.Ui<Msg>, l: Look, c: circulate.api.Card) {
 pub fn Look.name(l: Look) -> stage.Type { stage.Type { size: 13.0 * l.k, ..l.strong() } }
 
 /// A poster that opens its title, with its name below.
-pub fn poster_tile(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, width: f32, focus: bool = false) {
+pub fn poster_tile(mut v: stage.Ui<Msg>, a: App, l: Look, c: vein.api.Card, width: f32, focus: bool = false) {
     v.keyed("t${c.id}")
     v.tap_col(stage.Tap { send: .Go(.Title(c.id)), label: c.title.clone(), focus }, stage.Style {
         w: .Px(width), gap: (if l.form is .Tv { 15.0f32 } else { 10.0f32 }) * l.k, hover: .Lift,
@@ -277,7 +277,7 @@ pub fn poster_tile(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card,
 }
 
 /// A 16:9 picture that opens or plays its title, for things in progress and episodes.
-priv fn wide_tile(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, width: f32, plays: bool, focus: bool = false) {
+priv fn wide_tile(mut v: stage.Ui<Msg>, a: App, l: Look, c: vein.api.Card, width: f32, plays: bool, focus: bool = false) {
     let o = of(l, c)
     v.keyed("t${c.id}")
     v.tap_col(
@@ -296,7 +296,7 @@ priv fn wide_tile(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, 
 }
 
 /// The line under a wide tile: which episode, and what is left of it.
-priv fn under(c: circulate.api.Card) -> str {
+priv fn under(c: vein.api.Card) -> str {
     let left = if c.position > 0 && c.duration > 0 {
         "${length(c.duration - c.position)} left"
     } else if c.duration > 0 {
@@ -308,7 +308,7 @@ priv fn under(c: circulate.api.Card) -> str {
 }
 
 /// A 16:9 picture with its progress. Music has its cover, as tall as the pictures around it.
-pub fn frame(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, width: f32, plays: bool) {
+pub fn frame(mut v: stage.Ui<Msg>, a: App, l: Look, c: vein.api.Card, width: f32, plays: bool) {
     if is_music(c.kind) {
         v.row(stage.Style { w: .Px(width), justify: .Center }) { mut v => cover(mut v, a, l, c, width / 1.7778) }
         return
@@ -365,7 +365,7 @@ pub fn row_of(mut v: stage.Ui<Msg>, a: App, l: Look, title: str, key: str, all: 
 }
 
 /// A shelf of titles.
-pub fn shelf(mut v: stage.Ui<Msg>, a: App, l: Look, s: circulate.api.Shelf, all: Option<Msg>, focus: bool = false) {
+pub fn shelf(mut v: stage.Ui<Msg>, a: App, l: Look, s: vein.api.Shelf, all: Option<Msg>, focus: bool = false) {
     if s.style == "track" {
         v.keyed("shelf-${s.id}")
         v.col(stage.Style { gap: 12.0 * l.k }) { mut v =>

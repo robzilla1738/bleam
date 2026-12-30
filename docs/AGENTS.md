@@ -1,13 +1,13 @@
 # Letting an agent in
 
-An agent, such as Claude, can use Circulate for you: find something for a rainy evening and put it on the living room TV, make a playlist, invite a friend, or add a folder of films and correct what was read wrong. Circulate speaks the [Model Context Protocol](https://modelcontextprotocol.io), which most agents know.
+An agent, such as Claude, can use Vein for you: find something for a rainy evening and put it on the living room TV, make a playlist, invite a friend, or add a folder of films and correct what was read wrong. Vein speaks the [Model Context Protocol](https://modelcontextprotocol.io), which most agents know.
 
 ## Connect one
 
-**By address.** Open your own page in Circulate, choose *Connect an agent*, and copy the address, such as `http://192.168.1.20:8420/mcp`. Add it to your agent as an MCP server. The agent sends you back to Circulate, where you say how far it may go. In Claude Code:
+**By address.** Open your own page in Vein, choose *Connect an agent*, and copy the address, such as `http://192.168.1.20:8420/mcp`. Add it to your agent as an MCP server. The agent sends you back to Vein, where you say how far it may go. In Claude Code:
 
 ```sh
-claude mcp add --transport http circulate http://192.168.1.20:8420/mcp
+claude mcp add --transport http vein http://192.168.1.20:8420/mcp
 ```
 
 An agent that runs in the cloud can only reach an address that is open to the internet, and most insist on HTTPS. [Reaching it from outside](HOSTING.md#reaching-it-from-outside) says how to get one.
@@ -15,18 +15,18 @@ An agent that runs in the cloud can only reach an address that is open to the in
 **With a key.** If your agent asks for a key or a header, choose *It needs a key*. The key goes in a header:
 
 ```sh
-claude mcp add --transport http circulate http://192.168.1.20:8420/mcp --header "Authorization: Bearer circulate_…"
+claude mcp add --transport http vein http://192.168.1.20:8420/mcp --header "Authorization: Bearer vein_…"
 ```
 
-**As a program.** Some agents only start programs on the same computer. `circulate mcp` is one, and passes everything on to your server. It needs a key:
+**As a program.** Some agents only start programs on the same computer. `vein mcp` is one, and passes everything on to your server. It needs a key:
 
 ```json
 {
   "mcpServers": {
-    "circulate": {
-      "command": "/opt/circulate/circulate",
+    "vein": {
+      "command": "/opt/vein/vein",
       "args": ["mcp", "--server", "http://192.168.1.20:8420"],
-      "env": { "CIRCULATE_KEY": "circulate_…" }
+      "env": { "VEIN_KEY": "vein_…" }
     }
   }
 }
@@ -46,7 +46,7 @@ Removing it on your page ends its access at once. Changing your password removes
 
 ## Playing on your devices
 
-An agent can start something on any device where Circulate is open and you are signed in. A browser only starts a film by itself once someone has clicked in it. Until then the film waits, and the agent hears that it does.
+An agent can start something on any device where Vein is open and you are signed in. A browser only starts a film by itself once someone has clicked in it. Until then the film waits, and the agent hears that it does.
 
 The same works without an agent: whatever plays on one of your devices shows on the others, with a remote for it, and *Play on another device* on a title's page starts it there.
 

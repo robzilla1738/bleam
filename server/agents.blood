@@ -2,7 +2,7 @@
 ///
 /// The tools are a second front door to the same rooms. Each one becomes the request an app would make, in
 /// routes/agents.blood, so what someone may see and change is decided in one place.
-namespace circulate.server.agents
+namespace vein.server.agents
 
 /// How far an agent's key goes. Each step includes the ones before it.
 @derive(Eq, Show, Copy)
@@ -70,11 +70,11 @@ priv fn one_of(
 
 /// What every agent is told when it connects.
 pub const GUIDE: str = """
-    Circulate is a media server: films, shows, music and home videos in libraries, for the people its owner invites.
+    Vein is a media server: films, shows, music and home videos in libraries, for the people its owner invites.
     You act for one person and see what they see. Start with server_status: it says who that is and what you may do.
     Everything has a number: titles, libraries, playlists and people. Find a title's with search or browse_library.
     A show holds seasons, a season holds episodes; an artist holds albums, an album holds tracks.
-    To play something, list_players says which of your person's devices have Circulate open, and play_on starts it there.
+    To play something, list_players says which of your person's devices have Vein open, and play_on starts it there.
     Lengths and positions read as h:mm:ss. Dates are UTC.
     Before you remove something, stop someone's playback, or let anyone in, make sure your person asked for exactly that.
     """
@@ -123,7 +123,7 @@ priv fn looking() -> Vec<Tool> {
         look("list_devices", "Signed-in devices", "The apps and browsers your person is signed in on.", []),
         look(
             "list_players", "Open players",
-            "The devices with Circulate open and your person signed in: what plays on them, where it is, and their volume. One without an item plays nothing. Only these can be told what to play.",
+            "The devices with Vein open and your person signed in: what plays on them, where it is, and their volume. One without an item plays nothing. Only these can be told what to play.",
             [],
         ),
         look("list_rooms", "Watching together", "Films people are watching together right now, who is there, and how far they are.", []),
@@ -219,7 +219,7 @@ priv fn managing() -> Vec<Tool> {
             [may("library", .Id, "The library's number. Without it: all of them.")]),
         tool(
             "remove_library", "Remove a library",
-            "Removes a library from Circulate, with what people watched in it. Its files stay on the disk.", .Manage, .Removes,
+            "Removes a library from Vein, with what people watched in it. Its files stay on the disk.", .Manage, .Removes,
             [library.clone()],
         ),
         tool("edit_title", "Edit a title", "Corrects a title's name, year, description or age mark. Later scans leave the correction alone.", .Manage, .Changes, [
@@ -309,7 +309,7 @@ pub fn Tool.schema(t: Tool) -> str {
 pub struct Given { priv value: std.json.Value }
 
 /// Reads a call's arguments. What is wrong with them is said so that an agent can put it right.
-pub fn Tool.read(t: Tool, raw: str) -> Given fails { circulate.server.auth.Refused } {
+pub fn Tool.read(t: Tool, raw: str) -> Given fails { vein.server.auth.Refused } {
     let value = std.json.Value.parse(raw) catch { _ => fail wrong("The arguments aren't valid JSON.") }
     if value is .Object { keys, .. } {
         for i in 0..keys.len() {
@@ -327,7 +327,7 @@ pub fn Tool.read(t: Tool, raw: str) -> Given fails { circulate.server.auth.Refus
     Given { value }
 }
 
-priv fn wrong(text: str) -> circulate.server.auth.Refused { circulate.server.auth.no(400, text) }
+priv fn wrong(text: str) -> vein.server.auth.Refused { vein.server.auth.no(400, text) }
 
 priv fn Tool.takes(t: Tool) -> str {
     let names: Vec<str> = []

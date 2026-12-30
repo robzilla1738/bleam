@@ -1,5 +1,5 @@
 /// The database: one SQLite file in the data folder.
-namespace circulate.server.schema
+namespace vein.server.schema
 
 pub fn migrations() -> Vec<sql.Migration> {
     [

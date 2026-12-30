@@ -1,4 +1,4 @@
-namespace circulate.server.keyframes
+namespace vein.server.keyframes
 
 
 priv fn boxed(kind: str, move body: std.bytes.Bytes) -> std.bytes.Bytes {

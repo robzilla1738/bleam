@@ -1,8 +1,8 @@
-namespace circulate.server.auth
+namespace vein.server.auth
 
 test "accounts: sign in, sessions and access" {
     provide { std.sys.Clock.Live, std.sys.Random.Live, sql.sqlite.Memory } {
-        let _ = sql.migrate(circulate.server.schema.migrations())?
+        let _ = sql.migrate(vein.server.schema.migrations())?
         let _ = sql"INSERT INTO libraries(id, name, kind, paths, created_at) VALUES(7, 'Films', 'movies', '[]', 0), (8, 'Private', 'movies', '[]', 0)".exec()?
         let owner = create_user(" Ada ", "correct horse", true)?
         let guest = create_user("Bo", "battery staple", false)?

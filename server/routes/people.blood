@@ -1,37 +1,37 @@
 /// Accounts, signing in a TV, and invitations.
-namespace circulate.server.routes
+namespace vein.server.routes
 
 @derive(sql.Row, Copy)
 priv struct Count { n: i64 }
 
 priv fn server_name() -> str needs { sql.Db } fails { sql.Error } {
-    let name = circulate.server.schema.setting("server_name")?
-    if name == "" { "Circulate" } else { name }
+    let name = vein.server.schema.setting("server_name")?
+    if name == "" { "Vein" } else { name }
 }
 
-priv fn info(site: Site) -> circulate.api.ServerInfo needs { sql.Db } fails { sql.Error } {
+priv fn info(site: Site) -> vein.api.ServerInfo needs { sql.Db } fails { sql.Error } {
     let users = sql"SELECT count(*) AS n FROM users".query_one<Count>()?
-    circulate.api.ServerInfo {
-        name: server_name()?, version: circulate.api.VERSION, needs_setup: users.n == 0, ffmpeg: site.tools.ffmpeg,
-        address: circulate.server.schema.setting("public_url")?,
+    vein.api.ServerInfo {
+        name: server_name()?, version: vein.api.VERSION, needs_setup: users.n == 0, ffmpeg: site.tools.ffmpeg,
+        address: vein.server.schema.setting("public_url")?,
     }
 }
 
 @derive(sql.Row, Copy)
 priv struct Known { created_at: i64, last_seen: i64 }
 
-priv fn user(id: i64) -> circulate.api.User needs { sql.Db } fails { circulate.server.auth.Refused, sql.Error } {
+priv fn user(id: i64) -> vein.api.User needs { sql.Db } fails { vein.server.auth.Refused, sql.Error } {
     let row = sql"SELECT created_at, last_seen FROM users WHERE id = $id".query_opt<Known>()?
-    let .Some(k) = row else { fail circulate.server.auth.no(404, "That person isn't on this server.") }
-    let who = circulate.server.auth.person(id)?
-    circulate.api.User {
+    let .Some(k) = row else { fail vein.server.auth.no(404, "That person isn't on this server.") }
+    let who = vein.server.auth.person(id)?
+    vein.api.User {
         id, name: who.name.clone(), owner: who.owner, hue: who.hue.to_u32(), created_at: k.created_at, last_seen: k.last_seen,
-        libraries: circulate.server.auth.libraries(who)?, can_download: who.can_download, max_age: who.max_age, unrated: who.unrated,
+        libraries: vein.server.auth.libraries(who)?, can_download: who.can_download, max_age: who.max_age, unrated: who.unrated,
     }
 }
 
 /// Sets what someone may see and take along.
-priv fn allow(id: i64, d: circulate.api.AccessDraft) needs { sql.Db } fails { sql.Error } {
+priv fn allow(id: i64, d: vein.api.AccessDraft) needs { sql.Db } fails { sql.Error } {
     let _ = sql"DELETE FROM access WHERE user = $id".exec()?
     for lib in d.libraries {
         let _ = sql"INSERT OR IGNORE INTO access(user, library) SELECT $id, id FROM libraries WHERE id = $lib".exec()?
@@ -39,102 +39,102 @@ priv fn allow(id: i64, d: circulate.api.AccessDraft) needs { sql.Db } fails { sq
     let _ = sql"UPDATE users SET can_download = ${d.can_download}, max_age = ${d.max_age}, unrated = ${d.unrated} WHERE id = $id".exec()?
 }
 
-priv fn session(id: i64, device: str, site: Site) -> circulate.api.Session
-    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error }
+priv fn session(id: i64, device: str, site: Site) -> vein.api.Session
+    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { vein.server.auth.Refused, sql.Error }
 {
-    circulate.api.Session { token: circulate.server.auth.open_session(id, device)?, user: user(id)?, server: info(site)? }
+    vein.api.Session { token: vein.server.auth.open_session(id, device)?, user: user(id)?, server: info(site)? }
 }
 
-priv fn setup(ask: circulate.server.wire.Ask, site: Site) -> circulate.server.wire.Answer
-    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error }
+priv fn setup(ask: vein.server.wire.Ask, site: Site) -> vein.server.wire.Answer
+    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { vein.server.auth.Refused, sql.Error }
 {
-    let d = body<circulate.api.Setup>(ask)?
-    if !info(site)?.needs_setup { fail circulate.server.auth.no(409, "This server already has an owner.") }
-    let who = circulate.server.auth.create_user(d.name, d.password, true)?
+    let d = body<vein.api.Setup>(ask)?
+    if !info(site)?.needs_setup { fail vein.server.auth.no(409, "This server already has an owner.") }
+    let who = vein.server.auth.create_user(d.name, d.password, true)?
     // Two people may race through setup. The first account is the owner; a second one is undone.
     let owners = sql"SELECT count(*) AS n FROM users WHERE owner = 1 AND id < ${who.id}".query_one<Count>()?
     if owners.n > 0 {
         let _ = sql"DELETE FROM users WHERE id = ${who.id}".exec()?
-        fail circulate.server.auth.no(409, "This server already has an owner.")
+        fail vein.server.auth.no(409, "This server already has an owner.")
     }
-    circulate.server.schema.set_setting("server_name", if d.server_name.trim() == "" { "Circulate" } else { d.server_name.trim() })?
-    circulate.server.wire.json(session(who.id, d.device, site)?)
+    vein.server.schema.set_setting("server_name", if d.server_name.trim() == "" { "Vein" } else { d.server_name.trim() })?
+    vein.server.wire.json(session(who.id, d.device, site)?)
 }
 
-priv fn sign_in(ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.server.wire.Answer
-    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error }
+priv fn sign_in(ask: vein.server.wire.Ask, site: Site, hub: std.sync.Mutex<vein.server.hub.State>) -> vein.server.wire.Answer
+    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { vein.server.auth.Refused, sql.Error }
 {
-    let c = body<circulate.api.Credentials>(ask)?
-    let key = circulate.server.auth.name_key(c.name)
-    let now = circulate.server.schema.now()
+    let c = body<vein.api.Credentials>(ask)?
+    let key = vein.server.auth.name_key(c.name)
+    let now = vein.server.schema.now()
     if hub.with({ mut s => s.blocked(key, now) }) {
-        fail circulate.server.auth.no(429, "Too many wrong passwords. Wait fifteen minutes, then try again.")
+        fail vein.server.auth.no(429, "Too many wrong passwords. Wait fifteen minutes, then try again.")
     }
-    let who = circulate.server.auth.sign_in(c.name, c.password) catch {
-        circulate.server.auth.Refused { status, message } => {
+    let who = vein.server.auth.sign_in(c.name, c.password) catch {
+        vein.server.auth.Refused { status, message } => {
             hub.with({ mut s => s.failed(key, now) })
-            fail circulate.server.auth.no(status, message)
+            fail vein.server.auth.no(status, message)
         },
         e => fail e,
     }
     hub.with({ mut s => s.succeeded(key) })
-    circulate.server.wire.json(session(who.id, c.device, site)?)
+    vein.server.wire.json(session(who.id, c.device, site)?)
 }
 
-priv fn set_password(id: i64, password: str) needs { sql.Db, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error } {
-    if password.char_count() < circulate.server.auth.MIN_PASSWORD {
-        fail circulate.server.auth.no(400, "Use a password of at least ${circulate.server.auth.MIN_PASSWORD} characters.")
+priv fn set_password(id: i64, password: str) needs { sql.Db, std.sys.Random } fails { vein.server.auth.Refused, sql.Error } {
+    if password.char_count() < vein.server.auth.MIN_PASSWORD {
+        fail vein.server.auth.no(400, "Use a password of at least ${vein.server.auth.MIN_PASSWORD} characters.")
     }
-    let hashed = circulate.server.auth.hash_password(password)?
+    let hashed = vein.server.auth.hash_password(password)?
     let _ = sql"UPDATE users SET password = $hashed WHERE id = $id".exec()?
 }
 
 priv fn change_password(
-    ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller, hub: std.sync.Mutex<circulate.server.hub.State>,
-) -> circulate.server.wire.Answer
-    needs { sql.Db, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error }
+    ask: vein.server.wire.Ask, me: vein.server.auth.Caller, hub: std.sync.Mutex<vein.server.hub.State>,
+) -> vein.server.wire.Answer
+    needs { sql.Db, std.sys.Random } fails { vein.server.auth.Refused, sql.Error }
 {
-    let d = body<circulate.api.PasswordChange>(ask)?
+    let d = body<vein.api.PasswordChange>(ask)?
     let stored = sql"SELECT password FROM users WHERE id = ${me.person.id}".scalar_opt<str>()? ?? ""
-    if !circulate.server.auth.check_password(d.current, stored) { fail circulate.server.auth.no(403, "Your current password isn't right.") }
+    if !vein.server.auth.check_password(d.current, stored) { fail vein.server.auth.no(403, "Your current password isn't right.") }
     set_password(me.person.id, d.password)?
     let _ = sql"DELETE FROM sessions WHERE user = ${me.person.id} AND id <> ${me.session}".exec()?
     signed_out(me.person.id, hub)?
-    circulate.server.wire.done()
+    vein.server.wire.done()
 }
 
 @derive(sql.Row)
 priv struct DeviceRow { id: i64, device: str, seen_at: i64 }
 
-priv fn devices(me: circulate.server.auth.Caller) -> circulate.server.wire.Answer needs { sql.Db } fails { sql.Error } {
-    let out: Vec<circulate.api.Device> = []
+priv fn devices(me: vein.server.auth.Caller) -> vein.server.wire.Answer needs { sql.Db } fails { sql.Error } {
+    let out: Vec<vein.api.Device> = []
     for r in sql"SELECT id, device, seen_at FROM sessions WHERE user = ${me.person.id} AND agent = '' ORDER BY seen_at DESC".query_as<DeviceRow>()? {
-        out.push(circulate.api.Device { id: r.id, name: r.device.clone(), seen_at: r.seen_at, current: r.id == me.session })
+        out.push(vein.api.Device { id: r.id, name: r.device.clone(), seen_at: r.seen_at, current: r.id == me.session })
     }
-    circulate.server.wire.json(circulate.api.Devices { devices: out })
+    vein.server.wire.json(vein.api.Devices { devices: out })
 }
 
-priv fn link(ask: circulate.server.wire.Ask, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.server.wire.Answer
-    needs { std.sys.Clock, std.sys.Random } fails { circulate.server.auth.Refused }
+priv fn link(ask: vein.server.wire.Ask, hub: std.sync.Mutex<vein.server.hub.State>) -> vein.server.wire.Answer
+    needs { std.sys.Clock, std.sys.Random } fails { vein.server.auth.Refused }
 {
-    let d = body<circulate.api.LinkDraft>(ask)?
-    let code = circulate.server.auth.code(6)?
-    let secret = circulate.server.auth.token()?
-    let now = circulate.server.schema.now()
-    let waiting = circulate.server.hub.Pending {
+    let d = body<vein.api.LinkDraft>(ask)?
+    let code = vein.server.auth.code(6)?
+    let secret = vein.server.auth.token()?
+    let now = vein.server.schema.now()
+    let waiting = vein.server.hub.Pending {
         code: code.clone(), secret: secret.clone(), device: d.device.clone(), created_at: now, user: 0,
     }
     let full = hub.with({ mut s =>
         if s.pending.len() >= 200 { true } else { s.pending.push(waiting.clone()); false }
     })
-    if full { fail circulate.server.auth.no(429, "Too many devices are signing in. Try again in a few minutes.") }
-    circulate.server.wire.json(circulate.api.Link { code, secret })
+    if full { fail vein.server.auth.no(429, "Too many devices are signing in. Try again in a few minutes.") }
+    vein.server.wire.json(vein.api.Link { code, secret })
 }
 
 priv fn link_state(
-    ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>,
-) -> circulate.server.wire.Answer
-    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error }
+    ask: vein.server.wire.Ask, site: Site, hub: std.sync.Mutex<vein.server.hub.State>,
+) -> vein.server.wire.Answer
+    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { vein.server.auth.Refused, sql.Error }
 {
     let code = seg(ask, 2)
     let secret = ask.param("secret")
@@ -151,14 +151,14 @@ priv fn link_state(
             .None => Option<(i64, str)>.None,
         }
     })
-    let .Some(state) = found else { fail circulate.server.auth.no(404, "That code has expired.") }
-    if state.0 == 0 { return circulate.server.wire.json(circulate.api.LinkState { approved: false, session: .None }) }
-    circulate.server.wire.json(circulate.api.LinkState { approved: true, session: .Some(session(state.0, state.1, site)?) })
+    let .Some(state) = found else { fail vein.server.auth.no(404, "That code has expired.") }
+    if state.0 == 0 { return vein.server.wire.json(vein.api.LinkState { approved: false, session: .None }) }
+    vein.server.wire.json(vein.api.LinkState { approved: true, session: .Some(session(state.0, state.1, site)?) })
 }
 
 priv fn approve(
-    ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller, hub: std.sync.Mutex<circulate.server.hub.State>,
-) -> circulate.server.wire.Answer fails { circulate.server.auth.Refused } {
+    ask: vein.server.wire.Ask, me: vein.server.auth.Caller, hub: std.sync.Mutex<vein.server.hub.State>,
+) -> vein.server.wire.Answer fails { vein.server.auth.Refused } {
     let code = std.text.ascii_upper_str(seg(ask, 2)).clone()
     let who = me.person.id
     let name = hub.with({ mut s =>
@@ -168,28 +168,28 @@ priv fn approve(
         }
         out
     })
-    if name == "" { fail circulate.server.auth.no(404, "That code isn't waiting for approval. Codes last ten minutes.") }
-    circulate.server.wire.json(circulate.api.LinkDraft { device: name })
+    if name == "" { fail vein.server.auth.no(404, "That code isn't waiting for approval. Codes last ten minutes.") }
+    vein.server.wire.json(vein.api.LinkDraft { device: name })
 }
 
 @derive(sql.Row)
 priv struct InviteRow { code: str, note: str, libraries: str, max_age: i64, unrated: bool, created_at: i64, expires_at: i64, used_by: str }
 
-priv fn invite(r: InviteRow) -> circulate.api.Invite {
-    circulate.api.Invite {
+priv fn invite(r: InviteRow) -> vein.api.Invite {
+    vein.api.Invite {
         code: r.code.clone(), note: r.note.clone(), libraries: std.json.decode<Vec<i64>>(r.libraries) ?? [], max_age: r.max_age,
         unrated: r.unrated,
         created_at: r.created_at, expires_at: r.expires_at, used_by: r.used_by.clone(),
     }
 }
 
-priv fn invites(ask: circulate.server.wire.Ask) -> circulate.server.wire.Answer
-    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error }
+priv fn invites(ask: vein.server.wire.Ask) -> vein.server.wire.Answer
+    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { vein.server.auth.Refused, sql.Error }
 {
-    let now = circulate.server.schema.now()
+    let now = vein.server.schema.now()
     if ask.method is .Post {
-        let d = body<circulate.api.InviteDraft>(ask)?
-        let code = circulate.server.auth.code(10)?
+        let d = body<vein.api.InviteDraft>(ask)?
+        let code = vein.server.auth.code(10)?
         let libs = std.json.encode(d.libraries)
         let days = if d.days < 1 { 7 } else if d.days > 90 { 90 } else { d.days }
         let _ = sql"INSERT INTO invites(code, note, libraries, max_age, unrated, created_at, expires_at)
@@ -199,18 +199,18 @@ priv fn invites(ask: circulate.server.wire.Ask) -> circulate.server.wire.Answer
         let code = seg(ask, 2)
         let _ = sql"DELETE FROM invites WHERE code = $code".exec()?
     }
-    let out: Vec<circulate.api.Invite> = []
+    let out: Vec<vein.api.Invite> = []
     for r in sql"SELECT code, note, libraries, max_age, unrated, created_at, expires_at, used_by FROM invites ORDER BY created_at DESC, rowid DESC LIMIT 100".query_as<InviteRow>()? {
         out.push(invite(r))
     }
-    circulate.server.wire.json(circulate.api.Invites { invites: out })
+    vein.server.wire.json(vein.api.Invites { invites: out })
 }
 
-priv fn open_invite(code: str) -> circulate.api.Invite needs { sql.Db, std.sys.Clock } fails { circulate.server.auth.Refused, sql.Error } {
+priv fn open_invite(code: str) -> vein.api.Invite needs { sql.Db, std.sys.Clock } fails { vein.server.auth.Refused, sql.Error } {
     let clean = std.text.ascii_upper_str(code.trim()).clone()
-    let now = circulate.server.schema.now()
+    let now = vein.server.schema.now()
     let row = sql"SELECT code, note, libraries, max_age, unrated, created_at, expires_at, used_by FROM invites WHERE code = $clean AND used_by = '' AND expires_at > $now".query_opt<InviteRow>()?
-    let .Some(r) = row else { fail circulate.server.auth.no(404, "This invitation was used or has expired. Ask for a new one.") }
+    let .Some(r) = row else { fail vein.server.auth.no(404, "This invitation was used or has expired. Ask for a new one.") }
     invite(r)
 }
 
@@ -218,33 +218,33 @@ priv fn owner_name() -> str needs { sql.Db } fails {
     sql.Error
 } { sql"SELECT name FROM users WHERE owner = 1 ORDER BY id LIMIT 1".scalar_opt<str>()? ?? "" }
 
-priv fn welcome(ask: circulate.server.wire.Ask) -> circulate.server.wire.Answer needs { sql.Db, std.sys.Clock } fails {
-    circulate.server.auth.Refused, sql.Error
+priv fn welcome(ask: vein.server.wire.Ask) -> vein.server.wire.Answer needs { sql.Db, std.sys.Clock } fails {
+    vein.server.auth.Refused, sql.Error
 } {
     let i = open_invite(seg(ask, 2))?
     let names: Vec<str> = []
     for lib in i.libraries { if sql"SELECT name FROM libraries WHERE id = $lib".scalar_opt<str>()? is .Some(n) { names.push(n.clone()) } }
-    circulate.server.wire.json(circulate.api.Welcome {
+    vein.server.wire.json(vein.api.Welcome {
         server: server_name()?, from: owner_name()?, note: i.note.clone(), libraries: names,
     })
 }
 
-priv fn join(ask: circulate.server.wire.Ask, site: Site) -> circulate.server.wire.Answer
-    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error }
+priv fn join(ask: vein.server.wire.Ask, site: Site) -> vein.server.wire.Answer
+    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { vein.server.auth.Refused, sql.Error }
 {
-    let d = body<circulate.api.Join>(ask)?
+    let d = body<vein.api.Join>(ask)?
     let i = open_invite(d.code)?
-    let name = circulate.server.auth.check_name(d.name)?
+    let name = vein.server.auth.check_name(d.name)?
     // Claim the invitation first, so it can't be used twice at once.
-    let claimed = sql"UPDATE invites SET used_by = $name WHERE code = ${i.code} AND used_by = '' RETURNING rowid AS id".returning_opt<circulate.server.auth.Id>()?
-    if claimed is .None { fail circulate.server.auth.no(404, "This invitation was used or has expired. Ask for a new one.") }
-    let who = circulate.server.auth.create_user(name, d.password, false) catch {
-        circulate.server.auth.Refused { status, message } => {
+    let claimed = sql"UPDATE invites SET used_by = $name WHERE code = ${i.code} AND used_by = '' RETURNING rowid AS id".returning_opt<vein.server.auth.Id>()?
+    if claimed is .None { fail vein.server.auth.no(404, "This invitation was used or has expired. Ask for a new one.") }
+    let who = vein.server.auth.create_user(name, d.password, false) catch {
+        vein.server.auth.Refused { status, message } => {
             let _ = sql"UPDATE invites SET used_by = '' WHERE code = ${i.code}".exec()?
-            fail circulate.server.auth.no(status, message)
+            fail vein.server.auth.no(status, message)
         },
         e => fail e,
     }
-    allow(who.id, circulate.api.AccessDraft { libraries: i.libraries, can_download: false, max_age: i.max_age, unrated: i.unrated })?
-    circulate.server.wire.json(session(who.id, d.device, site)?)
+    allow(who.id, vein.api.AccessDraft { libraries: i.libraries, can_download: false, max_age: i.max_age, unrated: i.unrated })?
+    vein.server.wire.json(session(who.id, d.device, site)?)
 }

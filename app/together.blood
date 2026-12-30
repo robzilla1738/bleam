@@ -3,12 +3,12 @@
 ///
 /// What someone does shows here at once and is sent to the server, whose answer settles it. Everyone else
 /// hears of it through a request the server keeps until there is something to say.
-namespace circulate.app
+namespace vein.app
 
 /// The room this player is in, as far as it knows.
 @derive(Eq, Show)
 pub struct Together {
-    pub room: circulate.api.Room
+    pub room: vein.api.Room
     /// The permission to act in it.
     pub key: str
     /// When `room` was as it says, by this device's clock.
@@ -61,13 +61,13 @@ pub fn Together.place(t: Together, now: i64) -> i64 {
 /// Opens a room for a film. When it is on already, everyone starts from where it is.
 fn App.open_room(mut a: App, mut fx: Vec<Effect>, item: i64, position: i64) {
     let going = a.on() && a.playing[0].phase == .Playing
-    a.ask(mut fx, .Entered, "POST", "/api/together", std.json.encode(circulate.api.RoomDraft { item, position, going }))
+    a.ask(mut fx, .Entered, "POST", "/api/together", std.json.encode(vein.api.RoomDraft { item, position, going }))
 }
 
 fn App.join_room(mut a: App, mut fx: Vec<Effect>, id: str) { a.ask(mut fx, .Entered, "POST", "/api/together/$id/join", "") }
 
 /// The server let this player in.
-fn App.entered(mut a: App, mut fx: Vec<Effect>, j: circulate.api.Joined) {
+fn App.entered(mut a: App, mut fx: Vec<Effect>, j: vein.api.Joined) {
     let room = j.room.clone()
     a.together = [Together { key: j.key.clone(), at: a.env.now, heard: room.rev, room: room.clone() }]
     a.sheet = .None
@@ -127,7 +127,7 @@ fn App.end_room(mut a: App, mut fx: Vec<Effect>) {
 // What the server says ----------------------------------------------------------------------------
 
 /// The room changed, or nothing happened for a while.
-fn App.followed(mut a: App, mut fx: Vec<Effect>, key: str, r: circulate.api.Room, asked: i64) {
+fn App.followed(mut a: App, mut fx: Vec<Effect>, key: str, r: vein.api.Room, asked: i64) {
     if a.together.len() == 0 || a.together[0].key != key { return }
     if a.together[0].heard > 0 { for n in r.news { a.mention(n) } }
     a.together[0].heard = r.rev
@@ -136,12 +136,12 @@ fn App.followed(mut a: App, mut fx: Vec<Effect>, key: str, r: circulate.api.Room
 }
 
 /// The room did what this viewer asked.
-fn App.acted(mut a: App, mut fx: Vec<Effect>, key: str, r: circulate.api.Room, asked: i64) {
+fn App.acted(mut a: App, mut fx: Vec<Effect>, key: str, r: vein.api.Room, asked: i64) {
     if a.together.len() > 0 && a.together[0].key == key { a.learn(mut fx, r, asked) }
 }
 
 /// Takes in how the room is. `asked` is when the request for it left.
-fn App.learn(mut a: App, mut fx: Vec<Effect>, r: circulate.api.Room, asked: i64) {
+fn App.learn(mut a: App, mut fx: Vec<Effect>, r: vein.api.Room, asked: i64) {
     let now = a.env.now
     let t = a.together[0].clone()
     // Until the server has answered everything this viewer did, what they did counts.
@@ -163,7 +163,7 @@ fn App.learn(mut a: App, mut fx: Vec<Effect>, r: circulate.api.Room, asked: i64)
 }
 
 /// Tells what someone else did.
-fn App.mention(mut a: App, n: circulate.api.News) {
+fn App.mention(mut a: App, n: vein.api.News) {
     let what = match n.what {
         "join" => "joined", "leave" => "left", "play" => "pressed play", "pause" => "paused",
         "seek" => "went to ${clock(n.value)}", "speed" => "set the speed to ${speed_name(n.value)}",
@@ -219,16 +219,16 @@ fn App.act_together(mut a: App, mut fx: Vec<Effect>, what: str, value: i64) {
         },
         _ => {},
     }
-    let s = circulate.api.RoomStep { key: a.together[0].key.clone(), what: what.clone(), position: 0 }
+    let s = vein.api.RoomStep { key: a.together[0].key.clone(), what: what.clone(), position: 0 }
     a.tell_room(mut fx, match what {
-        "seek" => circulate.api.RoomStep { position: value, ..s },
-        "speed" => circulate.api.RoomStep { speed: value, ..s },
-        "next" => circulate.api.RoomStep { item: value, after: a.playing[0].info.item.id, ..s },
+        "seek" => vein.api.RoomStep { position: value, ..s },
+        "speed" => vein.api.RoomStep { speed: value, ..s },
+        "next" => vein.api.RoomStep { item: value, after: a.playing[0].info.item.id, ..s },
         _ => s,
     })
 }
 
-fn App.tell_room(mut a: App, mut fx: Vec<Effect>, s: circulate.api.RoomStep) {
+fn App.tell_room(mut a: App, mut fx: Vec<Effect>, s: vein.api.RoomStep) {
     let path = "/api/together/${a.together[0].room.id}"
     let want = Want.Acted(s.key.clone())
     a.ask(mut fx, want, "POST", path, std.json.encode(s))
@@ -239,7 +239,7 @@ fn App.tell_state(mut a: App, mut fx: Vec<Effect>, state: str) {
     if a.together[0].told == state { return }
     a.together[0].told = state.clone()
     let key = a.together[0].key.clone()
-    a.tell_room(mut fx, circulate.api.RoomStep { key, what: state.clone() })
+    a.tell_room(mut fx, vein.api.RoomStep { key, what: state.clone() })
 }
 
 // Staying in step ---------------------------------------------------------------------------------
@@ -362,7 +362,7 @@ fn App.tend_room(mut a: App, mut fx: Vec<Effect>) {
 }
 
 /// Goes on to the next film with everyone.
-fn App.next_together(mut a: App, mut fx: Vec<Effect>, next: circulate.api.Card) {
+fn App.next_together(mut a: App, mut fx: Vec<Effect>, next: vein.api.Card) {
     a.report(mut fx, "ended")
     a.playing[0].phase = .Ended
     a.act_together(mut fx, "next", next.id)
@@ -372,14 +372,14 @@ fn App.next_together(mut a: App, mut fx: Vec<Effect>, next: circulate.api.Card) 
 
 /// `Ada`, `Ada and Bo`, `Ada, Bo and 2 others`: who is in a room, apart from this viewer. `You` when nobody
 /// else is, as when it is open on their TV.
-pub fn company(r: circulate.api.Room) -> str {
+pub fn company(r: vein.api.Room) -> str {
     let names: Vec<str> = []
     for p in r.people { if !p.you { names.push(p.name.clone()) } }
     if names.len() == 0 { "You" } else { listed(names) }
 }
 
 /// What the button that goes into a room says.
-pub fn way_in(r: circulate.api.Room) -> str { let who = company(r); if who == "You" { "Join your room" } else { "Join $who" } }
+pub fn way_in(r: vein.api.Room) -> str { let who = company(r); if who == "You" { "Join your room" } else { "Join $who" } }
 
 fn listed(names: Vec<str>) -> str {
     match names.len() {
@@ -391,7 +391,7 @@ fn listed(names: Vec<str>) -> str {
     }
 }
 
-/// What a player that isn't Circulate's own should say over the film right now, or empty.
+/// What a player that isn't Vein's own should say over the film right now, or empty.
 pub fn notice(a: App) -> str { match a.toast { .Some(t) => t.text.clone(), .None => a.awaited() } }
 
 /// Whom everyone is waiting for, or empty.
@@ -406,7 +406,7 @@ pub fn App.awaited(a: App) -> str {
 fn room_in(path: str) -> str { if path.starts_with("/together/") { path[10..].clone() } else { "" } }
 
 /// An open room showing `item`, or an episode of it.
-pub fn App.room_with(a: App, item: i64) -> Option<circulate.api.Room> {
+pub fn App.room_with(a: App, item: i64) -> Option<vein.api.Room> {
     if a.rooms is .Ready(all) { for r in all.rooms { if r.item.id == item || r.item.show == item { return .Some(r.clone()) } } }
     .None
 }

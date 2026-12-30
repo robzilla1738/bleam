@@ -1,6 +1,6 @@
 /// What a browser needs worked out and nothing it has to be asked for: styles, icons and playlists.
 Package {
-    name: "circulate.page"
+    name: "vein.page"
     caps: []
     deps: [Dep { name: "stage" }]
 }

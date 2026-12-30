@@ -1,4 +1,4 @@
-namespace circulate.server.agents
+namespace vein.server.agents
 
 test "every tool has a name of its own, says what it takes, and is described" {
     let seen: Vec<str> = []
@@ -14,7 +14,7 @@ test "every tool has a name of its own, says what it takes, and is described" {
 
 /// Why a tool wouldn't take these arguments, or empty.
 priv fn Tool.why(t: Tool, raw: str) -> str {
-    let _ = t.read(raw) catch { circulate.server.auth.Refused { message, .. } => return message }
+    let _ = t.read(raw) catch { vein.server.auth.Refused { message, .. } => return message }
     ""
 }
 

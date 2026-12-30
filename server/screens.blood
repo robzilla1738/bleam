@@ -1,6 +1,6 @@
 /// Someone's open apps. Each keeps a request with the server, so that it hears at once when another device or an
 /// agent of the same person wants something of it, and so that all of them know what the others show.
-namespace circulate.server.screens
+namespace vein.server.screens
 
 pub struct Screen {
     pub id: str
@@ -8,7 +8,7 @@ pub struct Screen {
     /// The sign-in it came with.
     pub session: i64
     pub device: str
-    pub shows: circulate.api.Screen
+    pub shows: vein.api.Screen
     /// When it last said what it shows, and when it last asked for news.
     pub said: i64
     pub heard: i64
@@ -17,7 +17,7 @@ pub struct Screen {
     /// The last change it had heard of when it said what it shows.
     pub known: i64 = 0
     /// What it was told to do, and at which `rev`.
-    pub orders: Vec<(i64, circulate.api.ScreenOrder)> = []
+    pub orders: Vec<(i64, vein.api.ScreenOrder)> = []
 }
 
 /// How long an app may be silent between two requests before it counts as closed.
@@ -26,7 +26,7 @@ priv const SILENCE: i64 = 6_000
 /// An app that just opened, with nothing on.
 pub fn open(id: str, user: i64, session: i64, device: str, now: i64) -> Screen {
     Screen {
-        id: id.clone(), user, session, device: device.clone(), shows: circulate.api.Screen { id: id.clone(), device: device.clone() },
+        id: id.clone(), user, session, device: device.clone(), shows: vein.api.Screen { id: id.clone(), device: device.clone() },
         said: now, heard: now,
     }
 }
@@ -61,8 +61,8 @@ priv fn Screen.place(s: Screen, now: i64) -> i64 {
 }
 
 /// Takes in what an app says it shows. `card` is what it has on.
-pub fn Screen.say(mut s: Screen, d: circulate.api.ScreenState, move card: Option<circulate.api.Card>, now: i64) {
-    s.shows = circulate.api.Screen {
+pub fn Screen.say(mut s: Screen, d: vein.api.ScreenState, move card: Option<vein.api.Card>, now: i64) {
+    s.shows = vein.api.Screen {
         id: s.id.clone(), device: s.device.clone(), item: card, state: d.state.clone(), position: d.position, speed: d.speed,
         volume: d.volume, more: d.more,
     }
@@ -71,19 +71,19 @@ pub fn Screen.say(mut s: Screen, d: circulate.api.ScreenState, move card: Option
 }
 
 /// Tells an app to do something, and answers which change that is to it.
-pub fn Screen.tell(mut s: Screen, move o: circulate.api.ScreenOrder) -> i64 {
+pub fn Screen.tell(mut s: Screen, move o: vein.api.ScreenOrder) -> i64 {
     s.rev += 1
     s.orders.push((s.rev, o))
     s.rev
 }
 
 /// Everything `user` has open, as the app `me` sees it: what it was told since `rev` too.
-pub fn view(mut all: Vec<Screen>, user: i64, me: str, rev: i64, held: i64, now: i64) -> circulate.api.Screens {
-    let out = circulate.api.Screens { screens: [], held }
+pub fn view(mut all: Vec<Screen>, user: i64, me: str, rev: i64, held: i64, now: i64) -> vein.api.Screens {
+    let out = vein.api.Screens { screens: [], held }
     for s in mut all {
         if s.user != user { continue }
         let mine = s.id == me
-        out.screens.push(circulate.api.Screen { you: mine, position: s.place(now), ..s.shows.clone() })
+        out.screens.push(vein.api.Screen { you: mine, position: s.place(now), ..s.shows.clone() })
         if mine {
             // It says which orders arrived by asking for later ones.
             s.orders.retain({ o => o.0 > rev })

@@ -1,23 +1,23 @@
-/// Circulate in a browser.
+/// Vein in a browser.
 ///
 /// The page is one element per node of [[stage.Screen]], placed by numbers worked out here. `shim.js`
 /// is the only JavaScript: it carries out commands and passes events in, and decides nothing.
-namespace circulate.web
+namespace vein.web
 
 extern service Page {
     /// Carries out commands: records end with U+001E, their fields are split by U+001F.
-    fn run(commands: [u8]) = "circulate_run";
+    fn run(commands: [u8]) = "vein_run";
     /// The size of text set in a style, as eighths of a pixel: width times 2^26 plus height.
-    fn measure(text: [u8], limit: f64) -> f64 = "circulate_measure";
+    fn measure(text: [u8], limit: f64) -> f64 = "vein_measure";
     /// Milliseconds since 1970.
-    fn now() -> f64 = "circulate_now";
+    fn now() -> f64 = "vein_now";
 }
 
 layer PageText: stage.Measure needs { Page } {
     fn text(text: str, t: stage.Type, limit: f32) -> (f32, f32) {
         // One line is as wide as it wants; it's cut to `limit` when shown.
         let wide = if t.lines == 1 || limit >= stage.ENDLESS { 0.0 } else { limit.to_f64() }
-        let packed = Page.measure(std.bytes.of_str("${circulate.page.type_css(t)}\u{1f}$text"), wide).to_u64()
+        let packed = Page.measure(std.bytes.of_str("${vein.page.type_css(t)}\u{1f}$text"), wide).to_u64()
         let w = (packed >> 26).to_f32() / 8.0
         let h = (packed & 0x3ff_ffff).to_f32() / 8.0
         let most = t.size * t.leading * t.lines.to_f32()
@@ -26,11 +26,11 @@ layer PageText: stage.Measure needs { Page } {
 }
 
 struct State {
-    app: circulate.app.App
-    screen: stage.Screen<circulate.app.Msg>
+    app: vein.app.App
+    screen: stage.Screen<vein.app.Msg>
     /// Commands gathered since the last time they were sent.
     out: str
-    reel: Option<circulate.page.Reel>
+    reel: Option<vein.page.Reel>
     /// What is loading or playing: its address, and a number that tells late answers apart.
     url: str
     mime: str
@@ -68,7 +68,7 @@ fn State.send(mut s: State) needs { Page } {
 /// Request numbers from here up are the reel's own.
 priv const REEL: u32 = 0x8000_0000
 
-fn State.act(mut s: State, fx: Vec<circulate.app.Effect>) {
+fn State.act(mut s: State, fx: Vec<vein.app.Effect>) {
     for f in fx {
         match f {
             .Send { id, method, url, token, body } => s.tell("fetch", ["$id", method.clone(), url.clone(), token.clone(), body.clone()]),
@@ -116,7 +116,7 @@ fn State.act(mut s: State, fx: Vec<circulate.app.Effect>) {
     }
 }
 
-fn State.step(mut s: State, m: circulate.app.Msg) -> bool {
+fn State.step(mut s: State, m: vein.app.Msg) -> bool {
     let fx = s.app.step(m)
     s.act(fx)
     s.app.dirty
@@ -138,13 +138,13 @@ fn State.playlist(mut s: State, id: u32, status: i64, body: str) -> bool {
         ))
     }
     if id % 2 == 0 {
-        let c = circulate.page.codecs(body)
+        let c = vein.page.codecs(body)
         s.mime = "video/mp4; codecs=\"$c\""
         s.tell("fetch", ["${id + 1}", "GET", "${s.url[0..(s.url.rfind("/") ?? 0) + 1]}video.m3u8", "", ""])
         return false
     }
-    let r = circulate.page.reel(s.url, body, s.start)
-    s.tell("open", ["${s.generation}", s.mime.clone(), "${r.starts[r.starts.len() - 1]}", "${circulate.page.EARLY}"])
+    let r = vein.page.reel(s.url, body, s.start)
+    s.tell("open", ["${s.generation}", s.mime.clone(), "${r.starts[r.starts.len() - 1]}", "${vein.page.EARLY}"])
     s.reel = .Some(r)
     false
 }
@@ -205,14 +205,14 @@ fn State.draw(mut s: State) needs { Page } {
                 let i = at.to_u64()
                 let n = s.screen.nodes[i]
                 let kind = match n.kind { .Box => "b", .Text => "t", .Image => "p", .Icon => "i", .Field => "f", .Video => "v" }
-                let text = if n.kind is .Icon { circulate.page.icon(n.text) } else { n.text.clone() }
+                let text = if n.kind is .Icon { vein.page.icon(n.text) } else { n.text.clone() }
                 let hint = if n.kind is .Field { n.name.clone() } else { n.hint.clone() }
                 let extra = if n.kind is .Field { "${entry_name(n.entry)}\u{1d}${n.hint}" } else { "" }
-                let css = "${circulate.page.frame_css(n)}${circulate.page.look_css(n)}"
-                s.out.push("A\u{1f}$id\u{1f}$parent\u{1f}$kind\u{1f}${circulate.page.classes(n)}\u{1f}$css\u{1f}")
+                let css = "${vein.page.frame_css(n)}${vein.page.look_css(n)}"
+                s.out.push("A\u{1f}$id\u{1f}$parent\u{1f}$kind\u{1f}${vein.page.classes(n)}\u{1f}$css\u{1f}")
                 s.out.push("${clean(text)}\u{1f}${clean(hint)}\u{1f}${if n.on { "1" } else { "0" }}\u{1f}$extra\u{1e}")
                 if n.flow is .ScrollX | .ScrollY {
-                    s.out.push("E\u{1f}$id\u{1f}${circulate.page.num(n.content_w)}\u{1f}${circulate.page.num(n.content_h)}\u{1e}")
+                    s.out.push("E\u{1f}$id\u{1f}${vein.page.num(n.content_w)}\u{1f}${vein.page.num(n.content_h)}\u{1e}")
                     restore.push(id)
                 }
                 if n.focus && (n.kind is .Field || s.app.env.device is .Tv || s.app.page() is .Player) { focus = id }
@@ -220,19 +220,19 @@ fn State.draw(mut s: State) needs { Page } {
             .Frame { id, at } => {
                 let n = s.screen.nodes[at.to_u64()]
                 // Light is sized by its box, so it is drawn again with it.
-                if n.style.fill is .Glow { .. } { s.paint(id, at) } else { s.out.push("F\u{1f}$id\u{1f}${circulate.page.frame_css(n)}\u{1e}") }
+                if n.style.fill is .Glow { .. } { s.paint(id, at) } else { s.out.push("F\u{1f}$id\u{1f}${vein.page.frame_css(n)}\u{1e}") }
             },
             .Paint { id, at } => s.paint(id, at),
             .Content { id, at } => {
                 let n = s.screen.nodes[at.to_u64()]
                 s.tell("T", [
-                    "$id", if n.kind is .Icon { circulate.page.icon(n.text) } else { n.text.clone() },
+                    "$id", if n.kind is .Icon { vein.page.icon(n.text) } else { n.text.clone() },
                     if n.kind is .Field { n.name.clone() } else { n.hint.clone() }, n.hint.clone(),
                 ])
             },
             .Extent { id, at } => {
                 let n = s.screen.nodes[at.to_u64()]
-                s.tell("E", ["$id", circulate.page.num(n.content_w), circulate.page.num(n.content_h)])
+                s.tell("E", ["$id", vein.page.num(n.content_w), vein.page.num(n.content_h)])
             },
             .Order { id, at } => {
                 let ids: Vec<str> = ["$id"]
@@ -249,13 +249,13 @@ fn State.draw(mut s: State) needs { Page } {
     for id in restore {
         if s.screen.find(id) is .Some(i) {
             let at = s.screen.offset(s.screen.nodes[i].key)
-            if at.0 != 0.0 || at.1 != 0.0 { s.tell("scroll", ["$id", circulate.page.num(at.0), circulate.page.num(at.1), "0"]) }
+            if at.0 != 0.0 || at.1 != 0.0 { s.tell("scroll", ["$id", vein.page.num(at.0), vein.page.num(at.1), "0"]) }
         }
     }
     if s.app.env.device is .Tv { focus = s.screen.landing(s.spot(), s.app.pages.len(), focus) }
     if focus != 0 { s.focus(focus) }
     if s.center != "" {
-        if s.screen.center(s.center) is .Some(to) { s.tell("scroll", ["${to.0}", "0", circulate.page.num(to.1), "1"]) }
+        if s.screen.center(s.center) is .Some(to) { s.tell("scroll", ["${to.0}", "0", vein.page.num(to.1), "1"]) }
         s.center = ""
     }
     let title = s.app.name_of_page()
@@ -263,7 +263,7 @@ fn State.draw(mut s: State) needs { Page } {
         s.title = title.clone()
         s.tell("title", [title])
     }
-    let cursor = !(s.app.page() is .Player) || !s.app.on() || circulate.app.showing(s.app.playing[0], s.app.env.now)
+    let cursor = !(s.app.page() is .Player) || !s.app.on() || vein.app.showing(s.app.playing[0], s.app.env.now)
     if cursor != s.cursor {
         s.cursor = cursor
         s.tell("cursor", [if cursor { "1" } else { "0" }])
@@ -273,7 +273,7 @@ fn State.draw(mut s: State) needs { Page } {
 
 /// Gives node `id` focus, and remembers it for when this page is seen again.
 fn State.focus(mut s: State, id: u32) {
-    if s.app.env.device is .Tv && s.app.sheet == .None { s.screen.lit(s.spot(), id, circulate.app.BAR) }
+    if s.app.env.device is .Tv && s.app.sheet == .None { s.screen.lit(s.spot(), id, vein.app.BAR) }
     s.tell("focus", ["$id"])
 }
 
@@ -287,7 +287,7 @@ fn entry_name(e: stage.Entry) -> str {
 fn State.paint(mut s: State, id: u32, at: u32) {
     let n = s.screen.nodes[at.to_u64()]
     s.tell("P", [
-        "$id", circulate.page.classes(n), "${circulate.page.frame_css(n)}${circulate.page.look_css(n)}", if n.on { "1" } else { "0" },
+        "$id", vein.page.classes(n), "${vein.page.frame_css(n)}${vein.page.look_css(n)}", if n.on { "1" } else { "0" },
     ])
 }
 
@@ -311,28 +311,28 @@ fn real(t: str) -> f32 { (std.num.parse_f64(t) ?? 0.0).to_f32() }
 fn whole(t: str, other: i64) -> i64 { std.num.parse_i64(t) ?? other }
 
 /// Starts the app with settings given as `name=value` lines. Answers a handle for the other calls, or 0.
-@export("circulate_start")
+@export("vein_start")
 pub fn boot(settings: [u8]) -> u64 needs { Page } {
     let all = std.text.from_utf8_slice(settings) ?? ""
     let tv = setting(all, "tv") == "1"
-    let env = circulate.app.Env {
+    let env = vein.app.Env {
         device: if tv { .Tv } else { .Web }, name: setting(all, "name"), width: real(setting(all, "width")),
         height: real(setting(all, "height")),
         top: real(setting(all, "top")), bottom: real(setting(all, "bottom")), scale: real(setting(all, "scale")),
         touch: setting(all, "touch") == "1",
         origin: setting(all, "origin"), path: setting(all, "path"), now: whole(setting(all, "now"), 0),
-        caps: circulate.api.Caps {
+        caps: vein.api.Caps {
             containers: words(setting(all, "containers")), video: words(setting(all, "video")), audio: words(setting(all, "audio")),
             music: words(setting(all, "music")), hls: setting(all, "hls") == "1", max_height: 0,
         },
     }
-    let saved = circulate.app.Saved {
+    let saved = vein.app.Saved {
         token: setting(all, "token"), quality: whole(setting(all, "quality"), 0), volume: whole(setting(all, "volume"), 100),
         captions: setting(all, "captions"), caption_size: whole(setting(all, "caption_size"), 100), accent: setting(all, "accent"),
     }
-    let begun = circulate.app.start(env, saved)
+    let begun = vein.app.start(env, saved)
     let s = State {
-        app: begun.0.clone(), screen: stage.Screen.new<circulate.app.Msg>(), out: "", reel: .None, url: "", mime: "", start: 0,
+        app: begun.0.clone(), screen: stage.Screen.new<vein.app.Msg>(), out: "", reel: .None, url: "", mime: "", start: 0,
         generation: 0, waiting: -1, title: "", cursor: true, center: "",
     }
     s.act(begun.1)
@@ -341,7 +341,7 @@ pub fn boot(settings: [u8]) -> u64 needs { Page } {
 }
 
 /// Draws whatever changed.
-@export("circulate_draw")
+@export("vein_draw")
 pub fn redraw(h: u64) needs { Page } { let _ = std.hot.try_with_box_mut<State, bool>(h, { mut s => { s.draw(); true } }) }
 
 pub const TAP: u32 = 1
@@ -362,7 +362,7 @@ pub const FULL: u32 = 14
 pub const PULLED: u32 = 15
 
 /// Something happened in the page. Answers whether it needs drawing again.
-@export("circulate_event")
+@export("vein_event")
 pub fn event(h: u64, kind: u32, id: u32, x: f64, y: f64, text: [u8]) -> bool needs { Page } {
     let words = std.text.from_utf8_slice(text) ?? ""
     let now = Page.now().to_i64()
@@ -394,7 +394,7 @@ fn State.happened(mut s: State, kind: u32, id: u32, x: f64, y: f64, text: str) -
         },
         TICK => return s.step(.Tick(x.to_i64())),
         RESIZE => return s.step(.Resize { width: x.to_f32(), height: y.to_f32(), top: s.app.env.top, bottom: s.app.env.bottom }),
-        SEEN => return s.step(if x < 0.0 { circulate.app.Msg.Quit } else { .Seen(x > 0.0) }),
+        SEEN => return s.step(if x < 0.0 { vein.app.Msg.Quit } else { .Seen(x > 0.0) }),
         WENT => return s.step(.Went(text.clone())),
         MOVED => return s.step(.Moved),
         AT => {

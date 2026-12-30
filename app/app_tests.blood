@@ -1,14 +1,14 @@
-namespace circulate.app
+namespace vein.app
 
 fn env() -> Env {
     Env {
         origin: "http://tv", now: 1_000_000,
-        caps: circulate.api.Caps { containers: ["mp4"], video: ["h264"], audio: ["aac"], music: ["flac/flac"], hls: false, max_height: 0 },
+        caps: vein.api.Caps { containers: ["mp4"], video: ["h264"], audio: ["aac"], music: ["flac/flac"], hls: false, max_height: 0 },
     }
 }
 
-fn card(id: i64, title: str) -> circulate.api.Card {
-    circulate.api.Card {
+fn card(id: i64, title: str) -> vein.api.Card {
+    vein.api.Card {
         id, kind: "movie", title: title.clone(), library: 1, show: 0, show_title: "", season: 0, episode: 0, last_episode: 0, overview: "",
         year: 2020,
         poster: "", wide: "", tint: 0, glow: 0, duration: 600_000, position: 0, watched: false, unwatched: 0,
@@ -27,8 +27,8 @@ fn sends(fx: Vec<Effect>, path: str) -> bool {
     false
 }
 
-fn user() -> circulate.api.User {
-    circulate.api.User { id: 1, name: "Ada", owner: true, hue: 3, created_at: 0, last_seen: 0, libraries: [1], can_download: true }
+fn user() -> vein.api.User {
+    vein.api.User { id: 1, name: "Ada", owner: true, hue: 3, created_at: 0, last_seen: 0, libraries: [1], can_download: true }
 }
 
 priv const INFO: str = "{\"name\":\"Attic\",\"version\":\"1\",\"needs_setup\":false,\"ffmpeg\":true}"
@@ -73,14 +73,14 @@ test "pages stack up and come off again" {
     assert a.pages.len() == 2
 }
 
-fn play_info(next: Option<circulate.api.Card>) -> str {
-    std.json.encode(circulate.api.PlayInfo {
+fn play_info(next: Option<vein.api.Card>) -> str {
+    std.json.encode(vein.api.PlayInfo {
         session: "s1", item: card(4, "One"), mode: "direct", reason: "", url: "/play/s1/file", mime: "video/mp4", duration: 600_000,
         start: 90_000,
         quality: 0, qualities: [0], audio: 1, audio_tracks: [], subtitles: [], next: next.clone(),
         chapters: [
-            circulate.api.Chapter { title: "Intro", start: 100_000, end: 140_000 },
-            circulate.api.Chapter { title: "Credits", start: 560_000, end: 600_000 },
+            vein.api.Chapter { title: "Intro", start: 100_000, end: 140_000 },
+            vein.api.Chapter { title: "Credits", start: 560_000, end: 600_000 },
         ],
     })
 }
@@ -108,10 +108,10 @@ test "playing resumes, offers to skip the intro, and moves on to the next one" {
 
 test "pictures for seeking show once their sheet is made" {
     let a = signed_in()
-    let info = std.json.decode<circulate.api.PlayInfo>(play_info(.None))?
-    let strip = circulate.api.Strip { every: 5_000, width: 240, height: 100, columns: 8, rows: 8, url: "/play/s1/strip-", ready: 1 }
+    let info = std.json.decode<vein.api.PlayInfo>(play_info(.None))?
+    let strip = vein.api.Strip { every: 5_000, width: 240, height: 100, columns: 8, rows: 8, url: "/play/s1/strip-", ready: 1 }
     let fx = a.step(.Play(4))
-    let _ = answer(mut a, fx, "/api/play", 200, std.json.encode(circulate.api.PlayInfo { strip: .Some(strip), ..info }))
+    let _ = answer(mut a, fx, "/api/play", 200, std.json.encode(vein.api.PlayInfo { strip: .Some(strip), ..info }))
     // Picture 41 of the first sheet: the sixth row's second.
     assert strip_at(a.playing[0], 206_000) is .Some(Glimpse { sheet: 0, column: 1, row: 5, .. })
     assert strip_at(a.playing[0], 321_000) is .None
@@ -154,8 +154,8 @@ test "the player's menus open at once, and a tap on the picture puts things away
     assert a.dirty && !showing(a.playing[0], a.env.now)
 }
 
-fn many(kind: str, items: Vec<circulate.api.Card>) -> str {
-    std.json.encode(circulate.api.Collection {
+fn many(kind: str, items: Vec<vein.api.Card>) -> str {
+    std.json.encode(vein.api.Collection {
         id: 7, kind: kind.clone(), title: "Friday", overview: "", count: items.len().to_i64(), duration: 0, items: items.clone(),
         mine: true,
     })
@@ -164,15 +164,15 @@ fn many(kind: str, items: Vec<circulate.api.Card>) -> str {
 test "a playlist plays through, from the first title someone hasn't seen" {
     let a = signed_in()
     let opened = a.step(.Go(.Collection(7)))
-    let seen = circulate.api.Card { watched: true, ..card(1, "One") }
+    let seen = vein.api.Card { watched: true, ..card(1, "One") }
     let _ = answer(mut a, opened, "/api/collections/7", 200, many("playlist", [seen, card(4, "Four"), card(5, "Five")]))
     let fx = a.step(.PlayAll(7, false))
     let loaded = answer(mut a, fx, "/api/play", 200, play_info(.None))
     assert loaded[0] is .Load { .. } && a.turn == 1
-    assert a.playing[0].info.next is .Some(circulate.api.Card { id: 5, .. })
+    assert a.playing[0].info.next is .Some(vein.api.Card { id: 5, .. })
     let ended = a.step(.Video(.Ended))
-    let info = std.json.decode<circulate.api.PlayInfo>(play_info(.Some(card(9, "The server's idea"))))?
-    let _ = answer(mut a, ended, "/api/play", 200, std.json.encode(circulate.api.PlayInfo { item: card(5, "Five"), ..info }))
+    let info = std.json.decode<vein.api.PlayInfo>(play_info(.Some(card(9, "The server's idea"))))?
+    let _ = answer(mut a, ended, "/api/play", 200, std.json.encode(vein.api.PlayInfo { item: card(5, "Five"), ..info }))
     assert a.turn == 2 && a.playing[0].info.next is .None
     let left = a.step(.Video(.Ended))
     assert left.contains(Effect.Unload) && a.queue.len() == 0 && a.page() == .Collection(7)
@@ -182,23 +182,23 @@ test "a show in a collection plays its own episodes before what follows it" {
     let a = signed_in()
     let opened = a.step(.Go(.Collection(7)))
     let _ = answer(mut a, opened, "/api/collections/7", 200, many(
-        "collection", [circulate.api.Card { kind: "show", ..card(20, "Show") }, card(5, "Five")],
+        "collection", [vein.api.Card { kind: "show", ..card(20, "Show") }, card(5, "Five")],
     ))
     let fx = a.step(.PlayAll(7, false))
-    let info = std.json.decode<circulate.api.PlayInfo>(play_info(.None))?
-    let first = circulate.api.Card { kind: "episode", show: 20, ..card(21, "One") }
-    let second = circulate.api.Card { kind: "episode", show: 20, ..card(22, "Two") }
+    let info = std.json.decode<vein.api.PlayInfo>(play_info(.None))?
+    let first = vein.api.Card { kind: "episode", show: 20, ..card(21, "One") }
+    let second = vein.api.Card { kind: "episode", show: 20, ..card(22, "Two") }
     let _ = answer(mut a, fx, "/api/play", 200, std.json.encode(
-        circulate.api.PlayInfo { item: first, next: .Some(second.clone()), ..info.clone() },
+        vein.api.PlayInfo { item: first, next: .Some(second.clone()), ..info.clone() },
     ))
-    assert a.playing[0].info.next is .Some(circulate.api.Card { id: 22, .. })
+    assert a.playing[0].info.next is .Some(vein.api.Card { id: 22, .. })
     let on = a.step(.Next)
-    let _ = answer(mut a, on, "/api/play", 200, std.json.encode(circulate.api.PlayInfo { item: second, ..info }))
-    assert a.turn == 0 && a.playing[0].info.next is .Some(circulate.api.Card { id: 5, .. })
+    let _ = answer(mut a, on, "/api/play", 200, std.json.encode(vein.api.PlayInfo { item: second, ..info }))
+    assert a.turn == 0 && a.playing[0].info.next is .Some(vein.api.Card { id: 5, .. })
 }
 
 test "a random order keeps every title, and differs from time to time" {
-    let items: Vec<circulate.api.Card> = []
+    let items: Vec<vein.api.Card> = []
     for i in 0i64..30 { items.push(card(i, "T")) }
     let one = shuffled(items, 1_700_000_000_000)
     let two = shuffled(items, 1_700_000_000_001)
@@ -251,7 +251,7 @@ test "a sign-in never travels to another server" {
 test "a grid adds pages and starts over when the order changes" {
     let a = signed_in()
     let fx = a.step(.Go(.Library(1)))
-    let page = std.json.encode(circulate.api.Page { items: [card(1, "A"), card(2, "B")], total: 3, genres: ["Drama"] })
+    let page = std.json.encode(vein.api.Page { items: [card(1, "A"), card(2, "B")], total: 3, genres: ["Drama"] })
     for f in fx {
         if f is .Send { id, url, .. } {
             if url.contains("/libraries/1/items") { let _ = a.step(.Reply { id, status: 200, body: page.clone() }) }
@@ -343,13 +343,13 @@ test "history grows as it is read, and an entry leaves at once" {
     let entry = viewing_of(9)
     let first = a.step(.Go(.History))
     let _ = answer(mut a, first, "/api/history", 200, std.json.encode(
-        circulate.api.History { entries: [entry.clone(), viewing_of(7)], more: true },
+        vein.api.History { entries: [entry.clone(), viewing_of(7)], more: true },
     ))
     let more = a.step(.Earlier)
     // Asked for once, however often the end of the page comes into sight.
     assert sends(more, "/api/history?before=7") && a.step(.Earlier).len() == 0
     let _ = answer(mut a, more, "/api/history?before=7", 200, std.json.encode(
-        circulate.api.History { entries: [viewing_of(3)], more: false },
+        vein.api.History { entries: [viewing_of(3)], more: false },
     ))
     assert past(a) == [9, 7, 3] && a.step(.Earlier).len() == 0
     let drop = a.step(.Sure(.DropViewing(7)))
@@ -359,8 +359,8 @@ test "history grows as it is read, and an entry leaves at once" {
     assert sends(back, "/api/history")
 }
 
-priv fn viewing_of(id: i64) -> circulate.api.Viewing {
-    circulate.api.Viewing { id, item: card(id, "Film $id"), device: "TV", at: 900_000, watched: 300_000 }
+priv fn viewing_of(id: i64) -> vein.api.Viewing {
+    vein.api.Viewing { id, item: card(id, "Film $id"), device: "TV", at: 900_000, watched: 300_000 }
 }
 
 priv fn past(a: App) -> Vec<i64> {
@@ -372,8 +372,8 @@ priv fn past(a: App) -> Vec<i64> {
 test "an age limit is shown as it is and sent as chosen" {
     let a = signed_in()
     let fx = a.step(.Go(.Server(.People)))
-    let bo = circulate.api.User { id: 2, name: "Bo", owner: false, max_age: 13, unrated: true, ..user() }
-    let _ = answer(mut a, fx, "/api/people", 200, std.json.encode(circulate.api.People { people: [user(), bo] }))
+    let bo = vein.api.User { id: 2, name: "Bo", owner: false, max_age: 13, unrated: true, ..user() }
+    let _ = answer(mut a, fx, "/api/people", 200, std.json.encode(vein.api.People { people: [user(), bo] }))
     let _ = a.step(.Open(.Access(2)))
     assert a.forms.max_age == 13 && a.forms.unrated
     let _ = a.step(.MaxAge(7))
@@ -392,7 +392,7 @@ test "an agent asks to come in, and its person says how far" {
     let _ = app.step(.Type(.Name, "Ada"))
     let sent = app.step(.Submit)
     let come = answer(mut app, sent, "/api/sign-in", 200, std.json.encode(
-        circulate.api.Session { token: "t", user: user(), server: std.json.decode<circulate.api.ServerInfo>(INFO)? },
+        vein.api.Session { token: "t", user: user(), server: std.json.decode<vein.api.ServerInfo>(INFO)? },
     ))
     assert app.page() == .Allow("QUESTION") && !inside(app.page())
     let _ = answer(mut app, come, "/api/agents/knock/QUESTION", 200, "{\"name\":\"Claude\",\"goes_to\":\"claude.ai\",\"reach\":\"use\"}")
@@ -414,8 +414,8 @@ test "a key for an agent shows once" {
     let _ = a.step(.Open(.NewKey))
     let _ = a.step(.Type(.Note, "Helper"))
     let fx = a.step(.Submit)
-    let _ = answer(mut a, fx, "/api/agents", 200, "{\"key\":\"circulate_1\"}")
-    assert a.sheet == .Key("circulate_1") && a.agents_address() == "http://tv/mcp"
+    let _ = answer(mut a, fx, "/api/agents", 200, "{\"key\":\"vein_1\"}")
+    assert a.sheet == .Key("vein_1") && a.agents_address() == "http://tv/mcp"
     let _ = a.step(.Close)
     assert a.sheet == .None
 }

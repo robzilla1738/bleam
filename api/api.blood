@@ -1,10 +1,10 @@
-/// The JSON contract between the Circulate server and its clients.
+/// The JSON contract between the Vein server and its clients.
 ///
 /// Both sides compile against these types, so a field can't drift between them.
 /// Times are Unix milliseconds. Durations and positions are milliseconds.
 /// A title's `kind` is `movie`, `show`, `season`, `episode`, `video`, `artist`, `album` or `track`; a library's is
 /// `movies`, `shows`, `videos` or `music`.
-namespace circulate.api
+namespace vein.api
 
 pub const VERSION: str = "0.1.0"
 

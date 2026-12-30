@@ -1,5 +1,5 @@
 /// The player: the picture, and the controls that come up over it.
-namespace circulate.app
+namespace vein.app
 
 pub fn player(mut v: stage.Ui<Msg>, a: App, page: Look) {
     // The picture may run under a phone's camera; the controls don't.
@@ -62,7 +62,7 @@ pub fn player(mut v: stage.Ui<Msg>, a: App, page: Look) {
     }
 }
 
-/// Subtitles, set by Circulate so they look the same everywhere and move out of the controls' way.
+/// Subtitles, set by Vein so they look the same everywhere and move out of the controls' way.
 priv fn captions(mut v: stage.Ui<Msg>, l: Look, p: Playing, shown: bool, percent: i64) {
     let words = if p.captions >= 0 && p.drag < 0 { caption(p) } else { "" }
     if words == "" { return }
@@ -276,7 +276,7 @@ priv fn glimpse(mut v: stage.Ui<Msg>, a: App, l: Look, p: Playing, there: i64, w
     }
 }
 
-pub struct Glimpse { pub strip: circulate.api.Strip, pub sheet: i64, pub column: i64, pub row: i64 }
+pub struct Glimpse { pub strip: vein.api.Strip, pub sheet: i64, pub column: i64, pub row: i64 }
 
 /// Which small picture shows the film at `there`, once its sheet has been made.
 pub fn strip_at(p: Playing, there: i64) -> Option<Glimpse> {

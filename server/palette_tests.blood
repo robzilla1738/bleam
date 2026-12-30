@@ -1,4 +1,4 @@
-namespace circulate.server.palette
+namespace vein.server.palette
 
 priv fn field(r: u8, g: u8, b: u8, n: u64) -> Vec<u8> {
     let out: Vec<u8> = []

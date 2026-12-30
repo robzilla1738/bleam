@@ -1,6 +1,6 @@
 /// Someone's other devices. Every open app keeps a wire to the server: it says what it shows, hears what the
 /// others show, and does what they or an agent ask of it. So a phone can start a film on the TV and pause it.
-namespace circulate.app
+namespace vein.app
 
 pub struct Wire {
     /// This app's name on the server, or empty while it isn't connected.
@@ -8,10 +8,10 @@ pub struct Wire {
     /// The last change it heard of.
     pub rev: i64 = 0
     /// The other apps, and when they were as they say, by this device's clock.
-    pub others: Vec<circulate.api.Screen> = []
+    pub others: Vec<vein.api.Screen> = []
     pub at: i64 = 0
     /// What the server was last told this app shows, and when.
-    pub said: circulate.api.ScreenState = circulate.api.ScreenState {}
+    pub said: vein.api.ScreenState = vein.api.ScreenState {}
     pub said_at: i64 = 0
     /// When to try again, or 0.
     pub again: i64 = 0
@@ -23,15 +23,15 @@ pub struct Wire {
 priv const PATIENCE: i64 = 5_000
 
 /// The other apps of whoever is signed in.
-pub fn App.others(a: App) -> Vec<circulate.api.Screen> { if a.wire.len() > 0 { a.wire[0].others.clone() } else { [] } }
+pub fn App.others(a: App) -> Vec<vein.api.Screen> { if a.wire.len() > 0 { a.wire[0].others.clone() } else { [] } }
 
-pub fn App.other(a: App, id: str) -> Option<circulate.api.Screen> { a.others().find({ s => s.id == id }) }
+pub fn App.other(a: App, id: str) -> Option<vein.api.Screen> { a.others().find({ s => s.id == id }) }
 
 /// Another app that shows something, to be shown here while nothing is on.
-pub fn App.elsewhere(a: App) -> Option<circulate.api.Screen> { a.others().find({ s => s.item is .Some(_) && s.state != "failed" }) }
+pub fn App.elsewhere(a: App) -> Option<vein.api.Screen> { a.others().find({ s => s.item is .Some(_) && s.state != "failed" }) }
 
 /// Where another app is in what it plays.
-pub fn App.place_there(a: App, s: circulate.api.Screen) -> i64 {
+pub fn App.place_there(a: App, s: vein.api.Screen) -> i64 {
     if a.wire[0].drag >= 0 { return a.wire[0].drag }
     let at = if s.state == "playing" { s.position + (a.env.now - a.wire[0].at) * s.speed / 100 } else { s.position }
     let end = match s.item { .Some(c) => c.duration, .None => 0i64 }
@@ -80,12 +80,12 @@ fn App.hang_up(mut a: App, mut fx: Vec<Effect>) {
 }
 
 /// What this app shows. What a guest watches through a link is nobody's own.
-priv fn App.shown(a: App) -> circulate.api.ScreenState {
+priv fn App.shown(a: App) -> vein.api.ScreenState {
     let volume = a.saved.volume
     let rev = a.wire[0].rev
     // Something is about to play here, or to end because it goes on elsewhere.
     let busy = a.opening is .Some(_) || a.requests.any({ r => r.want is .Entered | .Handed(_) })
-    if !a.on() || a.playing[0].shared != "" { return circulate.api.ScreenState { state: if busy { "waiting" } else { "" }, volume, rev } }
+    if !a.on() || a.playing[0].shared != "" { return vein.api.ScreenState { state: if busy { "waiting" } else { "" }, volume, rev } }
     let p = a.playing[0]
     let state = if busy {
         "waiting"
@@ -93,13 +93,13 @@ priv fn App.shown(a: App) -> circulate.api.ScreenState {
         match p.phase { .Playing => "playing", .Paused | .Ended => "paused", .Loading | .Waiting => "waiting", .Broken => "failed" }
     }
     let more = if a.tuned() { a.following(true) is .Some(_) } else { p.info.next is .Some(_) }
-    circulate.api.ScreenState {
+    vein.api.ScreenState {
         item: p.info.item.id, state, position: p.position, speed: p.speed, volume: if p.muted { 0 } else { volume }, more, rev,
     }
 }
 
 /// Whether `s` is more than time passing since `last`, which was so at `at`.
-priv fn changed(last: circulate.api.ScreenState, at: i64, s: circulate.api.ScreenState, now: i64) -> bool {
+priv fn changed(last: vein.api.ScreenState, at: i64, s: vein.api.ScreenState, now: i64) -> bool {
     if last.item != s.item || last.state != s.state || last.speed != s.speed || last.volume != s.volume || last.more != s.more {
         return true
     }
@@ -116,7 +116,7 @@ priv fn App.listen(mut a: App, mut fx: Vec<Effect>) {
 }
 
 /// The server gave this app its wire.
-fn App.connected(mut a: App, mut fx: Vec<Effect>, s: circulate.api.Screens) {
+fn App.connected(mut a: App, mut fx: Vec<Effect>, s: vein.api.Screens) {
     let .Some(me) = s.screens.find({ x => x.you }) else { return }
     a.wire = [Wire { id: me.id.clone(), rev: s.rev }]
     a.know(s, a.env.now)
@@ -124,7 +124,7 @@ fn App.connected(mut a: App, mut fx: Vec<Effect>, s: circulate.api.Screens) {
 }
 
 /// Something came in: what other apps show now, and what this one should do.
-fn App.heard(mut a: App, mut fx: Vec<Effect>, id: str, s: circulate.api.Screens, asked: i64) {
+fn App.heard(mut a: App, mut fx: Vec<Effect>, id: str, s: vein.api.Screens, asked: i64) {
     if a.wire.len() == 0 || a.wire[0].id != id { return }
     a.wire[0].rev = s.rev
     a.know(s, asked)
@@ -137,18 +137,18 @@ fn App.heard(mut a: App, mut fx: Vec<Effect>, id: str, s: circulate.api.Screens,
 }
 
 /// Takes in what the other apps show. `asked` is when the request for it left.
-fn App.know(mut a: App, s: circulate.api.Screens, asked: i64) {
+fn App.know(mut a: App, s: vein.api.Screens, asked: i64) {
     if a.wire.len() == 0 { return }
     // The answer was half the way under way. The time the server kept the request doesn't count.
     let away = a.env.now - asked - s.held
     a.wire[0].at = a.env.now - (if away > 0 { away / 2 } else { 0 })
     let old = a.others()
     let me = a.wire[0].id.clone()
-    let others: Vec<circulate.api.Screen> = []
+    let others: Vec<vein.api.Screen> = []
     for x in s.screens {
         if x.id == me { continue }
         // What this app just asked of it is on its way there.
-        let ours = if a.waiting_for(.Told(x.id.clone())) { old.find({ o => o.id == x.id }) } else { Option<circulate.api.Screen>.None }
+        let ours = if a.waiting_for(.Told(x.id.clone())) { old.find({ o => o.id == x.id }) } else { Option<vein.api.Screen>.None }
         others.push(ours ?? x.clone())
     }
     a.wire[0].others = others
@@ -169,7 +169,7 @@ fn App.wire_failed(mut a: App, want: Want, status: i64) {
             }
         },
         // It is said again once the wire works.
-        .Said => a.wire[0].said = circulate.api.ScreenState { item: -1 },
+        .Said => a.wire[0].said = vein.api.ScreenState { item: -1 },
         _ => {},
     }
 }
@@ -177,7 +177,7 @@ fn App.wire_failed(mut a: App, want: Want, status: i64) {
 // Being told --------------------------------------------------------------------------------------
 
 /// Does what another device or an agent asks.
-priv fn App.obey(mut a: App, mut fx: Vec<Effect>, o: circulate.api.ScreenOrder) {
+priv fn App.obey(mut a: App, mut fx: Vec<Effect>, o: vein.api.ScreenOrder) {
     let d = o.ask
     let going = a.on() && a.playing[0].phase is .Playing | .Waiting | .Loading
     match d.what {
@@ -209,7 +209,7 @@ priv fn App.obey(mut a: App, mut fx: Vec<Effect>, o: circulate.api.ScreenOrder) 
 // Telling others ----------------------------------------------------------------------------------
 
 /// Tells another app to do something. It shows here at once, and the answer settles it.
-fn App.tell(mut a: App, mut fx: Vec<Effect>, id: str, d: circulate.api.ScreenAsk) {
+fn App.tell(mut a: App, mut fx: Vec<Effect>, id: str, d: vein.api.ScreenAsk) {
     let .Some(i) = a.wire[0].others.find_index({ s => s.id == id }) else { return }
     let s = a.wire[0].others[i].clone()
     let at = a.place_there(s)
@@ -239,7 +239,7 @@ fn App.hand(mut a: App, mut fx: Vec<Effect>, to: str) {
     let ids: Vec<i64> = []
     if a.queue.len() <= 500 { for c in a.queue { ids.push(c.id) } }
     if ids.len() == 0 { ids.push(p.info.item.id) }
-    let d = circulate.api.ScreenAsk { what: "play", item: p.info.item.id, items: ids, position: p.position }
+    let d = vein.api.ScreenAsk { what: "play", item: p.info.item.id, items: ids, position: p.position }
     a.playing[0].menu = .None
     a.ask(mut fx, .Handed(to.clone()), "POST", "/api/screens/$to", std.json.encode(d))
 }
@@ -256,5 +256,5 @@ fn App.drag_there(mut a: App, mut fx: Vec<Effect>, id: str, at: f32, how: stage.
     let .Some(c) = s.item else { return }
     let to = (at.to_f64() * c.duration.to_f64()).to_i64()
     a.wire[0].drag = if how is .Held { to } else { -1 }
-    if how is .Released { a.tell(mut fx, id, circulate.api.ScreenAsk { what: "seek", position: to }) }
+    if how is .Released { a.tell(mut fx, id, vein.api.ScreenAsk { what: "seek", position: to }) }
 }

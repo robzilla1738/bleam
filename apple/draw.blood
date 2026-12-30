@@ -1,5 +1,5 @@
 /// Nodes as UIKit views: one view each, placed by numbers the app worked out.
-namespace circulate.apple
+namespace vein.apple
 
 /// What a view's tag says besides its node: the node's number is in the lower half.
 priv const LIVE: i64 = 1 << 32
@@ -14,13 +14,13 @@ fn Spot.box(s: Spot) -> objc.CgRect { objc.CgRect.new(s.x, s.y, s.w, s.h) }
 
 /// Room a label gets above and below its box. A label leaves out a last line that doesn't fit to the pixel, and
 /// letters set tight reach outside their line. What a label shows stays in its middle, so the room changes nothing else.
-fn tail(n: stage.Node<circulate.app.Msg>) -> f32 {
+fn tail(n: stage.Node<vein.app.Msg>) -> f32 {
     if !(n.kind is .Text) { return 0.0 }
     let t = n.text_type
     if t.lines != 1 { t.size * t.leading * 0.5 } else if t.leading < 1.25 { t.size * 0.2 } else { 0.0 }
 }
 
-fn spot(n: stage.Node<circulate.app.Msg>, scale: f64) -> Spot {
+fn spot(n: stage.Node<vein.app.Msg>, scale: f64) -> Spot {
     let more = tail(n)
     let x = (n.x.to_f64() * scale).round() / scale
     let y = ((n.y - more).to_f64() * scale).round() / scale
@@ -50,7 +50,7 @@ fn ease(ms: u32, move b: objc.OnceBlock<fn() -> ()>) needs { Ui, objc.BlockRunti
 @derive(Copy)
 struct Suit { style: stage.Style, kind: stage.Kind, flow: stage.Flow, width: f32, height: f32 }
 
-fn suit(n: stage.Node<circulate.app.Msg>) -> Suit { Suit { style: n.style, kind: n.kind, flow: n.flow, width: n.width, height: n.height } }
+fn suit(n: stage.Node<vein.app.Msg>) -> Suit { Suit { style: n.style, kind: n.kind, flow: n.flow, width: n.width, height: n.height } }
 
 /// Everything about a box but its place. `outer` is the node's view and `inner` holds its children.
 fn dress(outer: Obj, inner: Obj, n: Suit, animate: bool) needs { Ui } {
@@ -251,10 +251,10 @@ fn grow(v: Obj, k: f64, ms: u32) needs { Ui, objc.BlockRuntime } {
 /// Draws an icon into a view from its outline.
 fn trace(v: Obj, name: str, size: f64, c: stage.Color) needs { Ui } {
     let l = Ui.layer(v)
-    let d = circulate.page.icon(name)
+    let d = vein.page.icon(name)
     let k = size / 24.0
     let p = Ui.path(Ui.path_cls())
-    for s in circulate.page.outline(d[2..]) {
+    for s in vein.page.outline(d[2..]) {
         match s {
             .Move(x, y) => Ui.move_to(p, objc.CgPoint.new(x * k, y * k)),
             .Line(x, y) => Ui.line_to(p, objc.CgPoint.new(x * k, y * k)),
@@ -291,12 +291,12 @@ fn spin(l: Obj) needs { Ui } {
 // Making views ------------------------------------------------------------------------------------
 
 /// The view for a new node, and the one its children go in.
-fn State.build(mut s: State, n: stage.Node<circulate.app.Msg>, host: Obj) -> (Obj, Obj) needs { Ui, objc.Runtime } {
+fn State.build(mut s: State, n: stage.Node<vein.app.Msg>, host: Obj) -> (Obj, Obj) needs { Ui, objc.Runtime } {
     let tv = s.app.env.device is .Tv
     match n.kind {
         .Box => {
             if n.flow is .ScrollX | .ScrollY {
-                let v = make(class_named(c"CirculateScroll") ?? Ui.scroll_cls())
+                let v = make(class_named(c"VeinScroll") ?? Ui.scroll_cls())
                 let down = n.flow is .ScrollY
                 Ui.set_bar_x(v, false)
                 Ui.set_bar_y(v, false)
@@ -310,7 +310,7 @@ fn State.build(mut s: State, n: stage.Node<circulate.app.Msg>, host: Obj) -> (Ob
                 }
                 return (v, v)
             }
-            let c = class_named(c"CirculateBox") ?? Ui.control_cls()
+            let c = class_named(c"VeinBox") ?? Ui.control_cls()
             let v = make(c)
             let inner = v
             if n.style.layered() {
@@ -362,7 +362,7 @@ fn State.build(mut s: State, n: stage.Node<circulate.app.Msg>, host: Obj) -> (Ob
                 if class_named(c"AVRoutePickerView") is .Some(c) {
                     let v = make(c)
                     Ui.set_path(v, color(n.text_type.color), ns("tintColor"))
-                    Ui.set_path(v, color(circulate.app.look(s.app).tint), ns("activeTintColor"))
+                    Ui.set_path(v, color(vein.app.look(s.app).tint), ns("activeTintColor"))
                     return (v, v)
                 }
             }
@@ -371,13 +371,13 @@ fn State.build(mut s: State, n: stage.Node<circulate.app.Msg>, host: Obj) -> (Ob
             (v, v)
         },
         .Field => {
-            let v = make(if n.entry is .Long { Ui.long_cls() } else { class_named(c"CirculateField") ?? Ui.field_cls() })
+            let v = make(if n.entry is .Long { Ui.long_cls() } else { class_named(c"VeinField") ?? Ui.field_cls() })
             Ui.set_delegate(v, .Some(host))
             if !(n.entry is .Long) { Ui.target(v, host, sel(c"typed:"), 1 << 17) }
             (v, v)
         },
         .Video => {
-            let v = make(class_named(c"CirculateFilm") ?? Ui.view_cls())
+            let v = make(class_named(c"VeinFilm") ?? Ui.view_cls())
             Ui.set_touchable(v, false)
             Ui.set_ground(v, .Some(color(stage.hex(0))))
             (v, v)
@@ -386,7 +386,7 @@ fn State.build(mut s: State, n: stage.Node<circulate.app.Msg>, host: Obj) -> (Ob
 }
 
 /// Says what a view is: whose it is, whether it can be pressed, and what assistive technology calls it.
-fn mark(v: Obj, n: stage.Node<circulate.app.Msg>) needs { Ui } {
+fn mark(v: Obj, n: stage.Node<vein.app.Msg>) needs { Ui } {
     let live = n.tap is .Some(_) || n.slide is .Some(_) || n.kind is .Field || n.flow is .ScrollX | .ScrollY
     let ghost = n.style.ghost && !live
     let bits: i64 = (if live { LIVE } else { 0i64 })
@@ -410,7 +410,7 @@ fn mark(v: Obj, n: stage.Node<circulate.app.Msg>) needs { Ui } {
 }
 
 /// Gives a view its colours, letters and behaviour.
-fn State.paint(mut s: State, v: Obj, inner: Obj, n: stage.Node<circulate.app.Msg>) needs { Ui } {
+fn State.paint(mut s: State, v: Obj, inner: Obj, n: stage.Node<vein.app.Msg>) needs { Ui } {
     mark(v, n)
     match n.kind {
         .Box | .Image | .Video => dress(v, inner, suit(n), false),
@@ -428,7 +428,7 @@ fn State.paint(mut s: State, v: Obj, inner: Obj, n: stage.Node<circulate.app.Msg
     }
 }
 
-fn State.field(mut s: State, v: Obj, n: stage.Node<circulate.app.Msg>) needs { Ui } {
+fn State.field(mut s: State, v: Obj, n: stage.Node<vein.app.Msg>) needs { Ui } {
     let t = n.text_type
     let f = s.shelf.font(t)
     Ui.set_font(v, f)
@@ -463,7 +463,7 @@ fn State.field(mut s: State, v: Obj, n: stage.Node<circulate.app.Msg>) needs { U
 }
 
 /// A node's text, picture or value.
-fn State.fill(mut s: State, v: Obj, n: stage.Node<circulate.app.Msg>, fresh: bool) needs { Ui, objc.Runtime, objc.BlockRuntime } {
+fn State.fill(mut s: State, v: Obj, n: stage.Node<vein.app.Msg>, fresh: bool) needs { Ui, objc.Runtime, objc.BlockRuntime } {
     match n.kind {
         .Text => if !fresh { Ui.set_styled(v, styled(n.text, n.text_type, s.shelf.font(n.text_type), true)) },
         .Icon => if !fresh && n.text != "airplay" { trace(v, n.text, n.text_type.size.to_f64(), n.text_type.color) },

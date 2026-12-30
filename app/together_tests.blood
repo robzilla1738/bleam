@@ -1,13 +1,13 @@
 /// Watching together, from one player's side.
-namespace circulate.app
+namespace vein.app
 
-fn watcher(name: str, state: str, you: bool) -> circulate.api.Watcher {
-    circulate.api.Watcher { name: name.clone(), hue: 3, state: state.clone(), you }
+fn watcher(name: str, state: str, you: bool) -> vein.api.Watcher {
+    vein.api.Watcher { name: name.clone(), hue: 3, state: state.clone(), you }
 }
 
 /// A room showing film 4, where Bo already is.
-fn some_room(rev: i64, position: i64, running: bool) -> circulate.api.Room {
-    circulate.api.Room {
+fn some_room(rev: i64, position: i64, running: bool) -> vein.api.Room {
+    vein.api.Room {
         id: "ROOM", item: card(4, "One"), going: running, running, position, speed: 100, rev,
         people: [watcher("Bo", "ready", false), watcher("Ada", "ready", true)],
     }
@@ -18,7 +18,7 @@ fn joined(position: i64, running: bool) -> App {
     let a = signed_in()
     let fx = a.step(.Join("ROOM"))
     let came = answer(mut a, fx, "/api/together/ROOM/join", 200, std.json.encode(
-        circulate.api.Joined { key: "k", room: some_room(1, position, running) },
+        vein.api.Joined { key: "k", room: some_room(1, position, running) },
     ))
     let opened = answer(mut a, came, "/api/play", 200, play_info(.Some(card(5, "Two"))))
     // In a room that stands still it loads without starting.
@@ -44,7 +44,7 @@ fn told(fx: Vec<Effect>, what: str) -> bool {
 }
 
 /// The room's next answer, as the request that waits for it gets it.
-fn hears(mut a: App, r: circulate.api.Room) -> Vec<Effect> {
+fn hears(mut a: App, r: vein.api.Room) -> Vec<Effect> {
     for x in a.requests { if x.want is .Followed(_) { return a.step(.Reply { id: x.id, status: 200, body: std.json.encode(r) }) } }
     assert "nobody follows the room" == ""
     []
@@ -72,8 +72,8 @@ test "what this viewer does happens at once and is told, and what others do is h
     assert !old.contains(Effect.Run)
     let settled = answer(mut a, held, "/api/together/ROOM", 200, std.json.encode(some_room(3, 100_000, false)))
     assert !settled.contains(Effect.Run)
-    let news: Vec<circulate.api.News> = [circulate.api.News { who: "Bo", what: "play", value: 0 }]
-    let go = hears(mut a, circulate.api.Room { news, ..some_room(4, 100_000, true) })
+    let news: Vec<vein.api.News> = [vein.api.News { who: "Bo", what: "play", value: 0 }]
+    let go = hears(mut a, vein.api.Room { news, ..some_room(4, 100_000, true) })
     assert go.contains(Effect.Run) && (a.toast is .Some(Toast { text: "Bo pressed play", .. }))
 }
 
@@ -93,7 +93,7 @@ test "a jump takes everyone, and a player on its own can't drag the others back"
 
 test "it waits for someone who has to catch up, and says for whom" {
     let a = joined(100_000, true)
-    let waits = circulate.api.Room {
+    let waits = vein.api.Room {
         going: true, people: [watcher("Bo", "waiting", false), watcher("Ada", "ready", true)], ..some_room(2, 100_400, false),
     }
     let held = hears(mut a, waits)
@@ -107,7 +107,7 @@ test "the next episode comes for everyone" {
     let next = a.step(.Next)
     assert told(next, "next") && !sends(next, "/api/play")
     let moved = answer(mut a, next, "/api/together/ROOM", 200, std.json.encode(
-        circulate.api.Room { item: card(5, "Two"), ..some_room(2, 0, false) },
+        vein.api.Room { item: card(5, "Two"), ..some_room(2, 0, false) },
     ))
     assert sends(moved, "/api/play")
 }
@@ -119,7 +119,7 @@ test "a player that was away comes back in, and one whose room closed plays on a
     let away = a.step(.Reply { id, status: 409, body: "{\"error\":\"You left this room.\"}" })
     assert sends(away, "/api/together/ROOM/join")
     let _ = answer(mut a, away, "/api/together/ROOM/join", 200, std.json.encode(
-        circulate.api.Joined { key: "k2", room: some_room(7, 101_000, true) },
+        vein.api.Joined { key: "k2", room: some_room(7, 101_000, true) },
     ))
     assert a.together[0].key == "k2"
     for x in a.requests { if x.want is .Followed(_) { id = x.id } }
@@ -132,7 +132,7 @@ test "leaving tells the server, and a room without others is called one's own" {
     let left = a.step(.Part)
     assert left[0] is .Send { method: "DELETE", .. }
     assert a.together.len() == 0 && a.on()
-    let mine = circulate.api.Room { people: [watcher("Ada", "ready", true)], ..some_room(1, 0, false) }
+    let mine = vein.api.Room { people: [watcher("Ada", "ready", true)], ..some_room(1, 0, false) }
     assert way_in(mine) == "Join your room" && way_in(some_room(1, 0, false)) == "Join Bo"
     assert listed(["Ada", "Bo", "Cy", "Di"]) == "Ada, Bo and 2 others"
 }

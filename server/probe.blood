@@ -1,5 +1,5 @@
 /// Asks ffprobe what a file contains.
-namespace circulate.server.probe
+namespace vein.server.probe
 
 /// Tag names come in any case: `ARTIST` in a FLAC file, `artist` in an MP3.
 priv fn tag(tags: Map<str, str>, name: str) -> str {
@@ -57,7 +57,7 @@ priv struct Raw {
 pub struct Unreadable { pub why: str }
 
 /// Probes the file at `path`.
-pub fn read(path: str) -> circulate.server.media.Probe needs { std.sys.Process } fails { Unreadable } {
+pub fn read(path: str) -> vein.server.media.Probe needs { std.sys.Process } fails { Unreadable } {
     let cmd = std.sys.command("ffprobe")
     for a in ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", "-show_chapters", "-i"] { cmd.args.push(a.clone()) }
     // `file:` keeps a name such as `http:x.mkv` from being read as an address.
@@ -67,7 +67,7 @@ pub fn read(path: str) -> circulate.server.media.Probe needs { std.sys.Process }
         std.sys.Nonzero { .. } => fail Unreadable { why: "ffprobe can't read it" },
         std.sys.IoError { .. } => fail Unreadable { why: "ffprobe isn't installed" },
     }
-    parse(out.stdout, circulate.server.names.extension(path))?
+    parse(out.stdout, vein.server.names.extension(path))?
 }
 
 /// The words a music file carries, or nothing. Taggers name them `lyrics`, `lyrics-eng` or `unsyncedlyrics`.
@@ -90,10 +90,10 @@ pub fn lyrics(path: str) -> str needs { std.sys.Process } {
     ""
 }
 
-/// Turns ffprobe's JSON into a [[circulate.server.media.Probe]].
-pub fn parse(json: str, extension: str) -> circulate.server.media.Probe fails { Unreadable } {
+/// Turns ffprobe's JSON into a [[vein.server.media.Probe]].
+pub fn parse(json: str, extension: str) -> vein.server.media.Probe fails { Unreadable } {
     let raw: Raw = std.json.decode(json) catch { std.json.Bad { .. } => fail Unreadable { why: "ffprobe's answer makes no sense" } }
-    let streams: Vec<circulate.server.media.Stream> = []
+    let streams: Vec<vein.server.media.Stream> = []
     for s in raw.streams {
         let kind: str = match s.codec_type {
             "video" => if s.disposition.attached_pic == 1 { "picture" } else { "video" },
@@ -102,7 +102,7 @@ pub fn parse(json: str, extension: str) -> circulate.server.media.Probe fails { 
             _ => continue,
         }
         let deep = s.pix_fmt.contains("10") || s.pix_fmt.contains("12")
-        streams.push(circulate.server.media.Stream {
+        streams.push(vein.server.media.Stream {
             index: s.index, kind, codec: s.codec_name.clone(), profile: s.profile.clone(), level: s.level,
             depth: if deep { 10 } else { 8 }, width: s.width, height: s.height, channels: s.channels,
             language: tag(s.tags, "language"), title: tag(s.tags, "title"),
@@ -110,13 +110,13 @@ pub fn parse(json: str, extension: str) -> circulate.server.media.Probe fails { 
             default: s.disposition.default == 1, forced: s.disposition.forced == 1,
         })
     }
-    let chapters: Vec<circulate.server.media.Chapter> = []
+    let chapters: Vec<vein.server.media.Chapter> = []
     for c in raw.chapters {
         let own = tag(c.tags, "title")
         let title = if own == "" { "Chapter ${chapters.len() + 1}" } else { own }
-        chapters.push(circulate.server.media.Chapter { title, start: ms(c.start_time), end: ms(c.end_time) })
+        chapters.push(vein.server.media.Chapter { title, start: ms(c.start_time), end: ms(c.end_time) })
     }
-    let p = circulate.server.media.Probe {
+    let p = vein.server.media.Probe {
         container: container(raw.format.format_name, extension),
         duration: ms(raw.format.duration),
         bitrate: std.num.parse_i64(raw.format.bit_rate) ?? 0,
@@ -139,7 +139,7 @@ priv fn spoken(raw: Raw) -> Map<str, str> {
     Map.new<str, str>()
 }
 
-priv fn read_tags(t: Map<str, str>) -> circulate.server.media.Tags {
+priv fn read_tags(t: Map<str, str>) -> vein.server.media.Tags {
     // Dates come as `1997`, `1997-05-21` and worse.
     let date = tag(t, "date")
     if date == "" { date = tag(t, "year") }
@@ -155,7 +155,7 @@ priv fn read_tags(t: Map<str, str>) -> circulate.server.media.Tags {
     if disc == 0 { disc = number(tag(t, "discnumber")) }
     let track = number(tag(t, "track"))
     if track == 0 { track = number(tag(t, "tracknumber")) }
-    circulate.server.media.Tags {
+    vein.server.media.Tags {
         title: tag(t, "title"), artist: tag(t, "artist"), album: tag(t, "album"), album_artist: by, track, disc, year, genres,
         compilation: tag(t, "compilation") == "1",
         explicit: tag(t, "itunesadvisory") == "1" || tag(t, "rating") == "1" || tag(t, "rating") == "4",

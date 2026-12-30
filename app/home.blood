@@ -1,19 +1,19 @@
 /// Home, libraries, search and the watch list.
-namespace circulate.app
+namespace vein.app
 
 /// Space the navigation takes at the top and bottom of a page.
 pub fn Look.head(l: Look) -> f32 { match l.form { .Phone => l.top + 56.0, .Wide => l.top + 76.0, .Tv => 128.0 } }
 pub fn Look.foot(l: Look) -> f32 { l.strip + (match l.form { .Phone => l.bottom + 96.0, .Wide => 72.0, .Tv => 88.0 }) }
 
 /// The title in the home page's banner, if it has one.
-pub fn App.featured(a: App) -> Option<circulate.api.Card> {
+pub fn App.featured(a: App) -> Option<vein.api.Card> {
     match a.home {
         .Ready(h) => if h.shelves.len() > 0 && h.shelves[0].id == "hero" && a.hero < h.shelves[0].items.len() {
             .Some(h.shelves[0].items[a.hero].clone())
         } else {
-            Option<circulate.api.Card>.None
+            Option<vein.api.Card>.None
         },
-        _ => Option<circulate.api.Card>.None,
+        _ => Option<vein.api.Card>.None,
     }
 }
 
@@ -66,7 +66,7 @@ priv fn welcome_home(mut v: stage.Ui<Msg>, a: App, l: Look) {
     } else if a.owner() {
         blank(
             mut v, l, "library", "Add your first library",
-            "Point Circulate at a folder of films, shows or home videos. Your files stay where they are.",
+            "Point Vein at a folder of films, shows or home videos. Your files stay where they are.",
             .Some(("Add a library", Msg.Open(.Library(0)))),
         )
     } else {
@@ -75,7 +75,7 @@ priv fn welcome_home(mut v: stage.Ui<Msg>, a: App, l: Look) {
 }
 
 /// The banner: one title's picture lighting the top of the page.
-priv fn hero(mut v: stage.Ui<Msg>, a: App, l: Look, items: Vec<circulate.api.Card>) {
+priv fn hero(mut v: stage.Ui<Msg>, a: App, l: Look, items: Vec<vein.api.Card>) {
     if a.hero >= items.len() { return }
     let c = items[a.hero]
     let tall: f32 = match l.form { .Phone => (l.w * 1.24).min(l.h * 0.72), .Tv => 760.0, .Wide => (l.w * 0.46).min(l.h * 0.80).max(460.0) }
@@ -135,7 +135,7 @@ priv fn hero(mut v: stage.Ui<Msg>, a: App, l: Look, items: Vec<circulate.api.Car
 }
 
 /// A title's picture, melting into the page at its foot and on its reading side.
-pub fn backdrop(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, tall: f32) {
+pub fn backdrop(mut v: stage.Ui<Msg>, a: App, l: Look, c: vein.api.Card, tall: f32) {
     if c.wide != "" { v.image(a.picture(c.wide, l.w), stage.Style { pin: stage.cover(), enter: .Fade }) } else {
         v.stack(stage.Style { pin: stage.cover(), fill: .Glow { x: 0.7, y: 0.2, reach: 0.8, from: l.glow, to: l.paper } }) { _ => }
     }
@@ -166,7 +166,7 @@ pub fn backdrop(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, ta
 }
 
 /// Year, length and the like, on one line.
-pub fn facts(mut v: stage.Ui<Msg>, l: Look, c: circulate.api.Card, d: Option<circulate.api.Detail>) {
+pub fn facts(mut v: stage.Ui<Msg>, l: Look, c: vein.api.Card, d: Option<vein.api.Detail>) {
     v.row(stage.Style { gap: 12.0 * l.k, align: .Center }) { mut v =>
         let t = l.data()
         if c.year > 0 { v.text("${c.year}", t) }
@@ -225,7 +225,7 @@ pub fn grid_of(mut v: stage.Ui<Msg>, l: Look, n: u64, shape: Shape, tile: (mut s
 }
 
 /// Titles in rows.
-priv fn tiles(mut v: stage.Ui<Msg>, a: App, l: Look, items: Vec<circulate.api.Card>, wide: bool, focus: bool = false) {
+priv fn tiles(mut v: stage.Ui<Msg>, a: App, l: Look, items: Vec<vein.api.Card>, wide: bool, focus: bool = false) {
     grid_of(mut v, l, items.len(), if wide { .Wide } else { .Poster }) { mut v, i, width =>
         if wide {
             wide_tile(mut v, a, l, items[i], width, false, focus && i == 0)
@@ -302,7 +302,7 @@ pub fn library(mut v: stage.Ui<Msg>, a: App, l: Look, id: i64) {
                 ))
             } else {
                 blank(
-                    mut v, l, "library", "No titles yet", "Circulate looks through this library's folders every fifteen minutes.",
+                    mut v, l, "library", "No titles yet", "Vein looks through this library's folders every fifteen minutes.",
                     if a.owner() { Option<(str, Msg)>.Some(("Look now", Msg.Scan(id))) } else { Option<(str, Msg)>.None },
                 )
             }
@@ -344,7 +344,7 @@ pub fn browse(mut v: stage.Ui<Msg>, a: App, l: Look) {
 }
 
 /// How much is in a library.
-pub fn holds_of(x: circulate.api.Library) -> str {
+pub fn holds_of(x: vein.api.Library) -> str {
     if x.kind == "music" { count(x.count, "album", "albums") } else { count(x.count, "title", "titles") }
 }
 

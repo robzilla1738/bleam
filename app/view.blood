@@ -1,5 +1,5 @@
 /// The whole screen: the page, the way around it, and whatever is on top.
-namespace circulate.app
+namespace vein.app
 
 /// What the app looks like now.
 pub fn App.view(a: App) -> stage.Ui<Msg> { stage.build<Msg>({ mut v => screen(mut v, a) }) }
@@ -142,7 +142,7 @@ priv fn masthead(mut v: stage.Ui<Msg>, a: App, l: Look, page: Page) {
         v.row(stage.Style {
             pin: stage.cover(), pad: stage.edges(l.top, l.gutter, 0.0, l.gutter), gap: 22.0 * l.k, align: .Center, ghost: true,
         }) { mut v =>
-            v.tap(stage.Tap { send: .Tab(.Home), label: "Circulate, home" }, stage.Style { hover: .Glow, align: .Center }) { mut v =>
+            v.tap(stage.Tap { send: .Tab(.Home), label: "Vein, home" }, stage.Style { hover: .Glow, align: .Center }) { mut v =>
                 wordmark(mut v, l, 31.0 * l.k)
             }
             v.gap(2.0 * l.k)
@@ -282,5 +282,5 @@ pub fn App.name_of_page(a: App) -> str {
         .Shared(_) => match a.shared { .Ready(s) => s.detail.card.title.clone(), _ => "" },
         _ => "",
     }
-    if here == "" { "Circulate" } else { "$here · Circulate" }
+    if here == "" { "Vein" } else { "$here · Vein" }
 }

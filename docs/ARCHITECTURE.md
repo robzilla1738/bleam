@@ -16,7 +16,7 @@
 
 ## The app does no input or output
 
-`circulate.app` is plain data and functions. `step` takes a message, such as a tap, a reply from the server or the film's position, and returns a list of effects for the host to carry out. `view` returns the whole page as a tree. It never asks what time it is or opens a connection, so its tests run a sign-in or a whole evening of episodes in milliseconds.
+`vein.app` is plain data and functions. `step` takes a message, such as a tap, a reply from the server or the film's position, and returns a list of effects for the host to carry out. `view` returns the whole page as a tree. It never asks what time it is or opens a connection, so its tests run a sign-in or a whole evening of episodes in milliseconds.
 
 It has three layouts, chosen from the kind of device and the room it has: a phone with a bar of tabs at its foot, a wide window with a bar along the top, and a TV where everything is reached by moving focus.
 
@@ -32,13 +32,13 @@ On a TV, `stage` also decides which item is nearest in the direction pressed, fo
 
 **Web.** The app is compiled to WebAssembly. `page` turns styles into CSS and icons into SVG. `web/static/shim.js` applies changes to the page, passes events in, and feeds video to the browser in pieces.
 
-**Apple.** `apple` talks to UIKit through the Objective-C runtime from Blood; there is no Swift or Objective-C in it. `sys.blood` lists every class and method it uses. `main.blood` makes the classes UIKit calls. `draw.blood` turns nodes into views, `host.blood` passes events and carries out effects, and `film.blood` plays films and music. An iPhone or iPad shows Circulate's own controls over the film. An Apple TV uses the system's player for films, with Circulate's captions laid over it and its choices added to the player's bar.
+**Apple.** `apple` talks to UIKit through the Objective-C runtime from Blood; there is no Swift or Objective-C in it. `sys.blood` lists every class and method it uses. `main.blood` makes the classes UIKit calls. `draw.blood` turns nodes into views, `host.blood` passes events and carries out effects, and `film.blood` plays films and music. An iPhone or iPad shows Vein's own controls over the film. An Apple TV uses the system's player for films, with Vein's captions laid over it and its choices added to the player's bar.
 
 ## The server
 
-**One program, two processes.** `circulate serve` watches over a worker that does everything, and starts it again if it ever falls over. Stopping the first also stops every ffmpeg the worker started.
+**One program, two processes.** `vein serve` watches over a worker that does everything, and starts it again if it ever falls over. Stopping the first also stops every ffmpeg the worker started.
 
-**Being found** (`nearby`). The server answers multicast DNS questions for `_circulate._tcp` with its name and the address that whoever asks can reach. The Apple apps ask only while someone is choosing a server.
+**Being found** (`nearby`). The server answers multicast DNS questions for `_vein._tcp` with its name and the address that whoever asks can reach. The Apple apps ask only while someone is choosing a server.
 
 **Scanning** (`scan`, `names`, `nfo`, `probe`) turns folders into titles in a SQLite database. A file is recognised by its place, size and date, so a second scan only looks at what changed. `palette` and `paint` choose each title's two colours and draw what's missing.
 

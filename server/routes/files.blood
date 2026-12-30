@@ -1,36 +1,36 @@
 /// Artwork, downloads and the web client.
-namespace circulate.server.routes
+namespace vein.server.routes
 
 /// `/art/{item}/{kind}/{version}/{signature}?w=320`
-priv fn artwork(ask: circulate.server.wire.Ask, site: Site) -> circulate.server.wire.Answer needs { std.sys.Fs, std.sys.Process } fails {
-    circulate.server.auth.Refused
+priv fn artwork(ask: vein.server.wire.Ask, site: Site) -> vein.server.wire.Answer needs { std.sys.Fs, std.sys.Process } fails {
+    vein.server.auth.Refused
 } {
     let id = ask.id(1)
     let kind = seg(ask, 2)
     let version = seg(ask, 3)
     // The signature covers all three, so nothing here can name another file.
-    let want = circulate.server.catalog.signature(site.key, "$id/$kind/$version")
+    let want = vein.server.catalog.signature(site.key, "$id/$kind/$version")
     if !std.crypto.ct_eq(want, seg(ask, 4)) { fail missing() }
-    let path = circulate.server.art.sized(site.data, id, kind, version, ask.number("w", 0))
-    circulate.server.wire.file(path, "image/jpeg", "public, max-age=31536000, immutable")
+    let path = vein.server.art.sized(site.data, id, kind, version, ask.number("w", 0))
+    vein.server.wire.file(path, "image/jpeg", "public, max-age=31536000, immutable")
 }
 
 /// `/download/{file}/{expires}/{signature}`
-priv fn download(ask: circulate.server.wire.Ask, site: Site) -> circulate.server.wire.Answer needs { sql.Db, std.sys.Clock } fails {
-    circulate.server.auth.Refused, sql.Error
+priv fn download(ask: vein.server.wire.Ask, site: Site) -> vein.server.wire.Answer needs { sql.Db, std.sys.Clock } fails {
+    vein.server.auth.Refused, sql.Error
 } {
     let id = ask.id(1)
     let until = ask.id(2)
-    let want = circulate.server.catalog.signature(site.key, "/download/$id/$until")
+    let want = vein.server.catalog.signature(site.key, "/download/$id/$until")
     if !std.crypto.ct_eq(want, seg(ask, 3)) { fail missing() }
-    if until < circulate.server.schema.now() {
-        fail circulate.server.auth.no(410, "This download link has expired. Start the download again.")
+    if until < vein.server.schema.now() {
+        fail vein.server.auth.no(410, "This download link has expired. Start the download again.")
     }
     let path = sql"SELECT path FROM files WHERE id = $id".scalar_opt<str>()? ?? ""
     if path == "" { fail missing() }
     let name = ""
-    std.url.encode_component(mut name, circulate.server.names.base(path))
-    let a = circulate.server.wire.file(path, circulate.server.wire.mime_of(path), "private, no-store")
+    std.url.encode_component(mut name, vein.server.names.base(path))
+    let a = vein.server.wire.file(path, vein.server.wire.mime_of(path), "private, no-store")
     a.headers.push(("Content-Disposition", "attachment; filename*=UTF-8''$name"))
     a
 }
@@ -38,10 +38,10 @@ priv fn download(ask: circulate.server.wire.Ask, site: Site) -> circulate.server
 priv const POLICY: str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 
 /// The web client. Any address that isn't one of its files opens the app itself.
-priv fn page(ask: circulate.server.wire.Ask, site: Site) -> circulate.server.wire.Answer needs { std.sys.Fs } fails {
-    circulate.server.auth.Refused
+priv fn page(ask: vein.server.wire.Ask, site: Site) -> vein.server.wire.Answer needs { std.sys.Fs } fails {
+    vein.server.auth.Refused
 } {
-    if !(ask.method is .Get) && !(ask.method is .Head) { fail circulate.server.auth.no(405, "This address can only be read.") }
+    if !(ask.method is .Get) && !(ask.method is .Head) { fail vein.server.auth.no(405, "This address can only be read.") }
     let path = "${site.web}/index.html"
     let name = "index.html"
     for part in ask.path { if part.starts_with(".") || part.contains("/") || part.contains("\\") || part.contains("\0") { fail missing() } }
@@ -51,18 +51,18 @@ priv fn page(ask: circulate.server.wire.Ask, site: Site) -> circulate.server.wir
     }
     let st = std.sys.Fs.stat(path) catch { _ =>
         fail if name == "index.html" {
-            circulate.server.auth.no(404, "The web client isn't installed next to the server. Pass its folder with --web.")
+            vein.server.auth.no(404, "The web client isn't installed next to the server. Pass its folder with --web.")
         } else {
             missing()
         }
     }
     if !(st.kind is .File) { fail missing() }
     let tag = "\"${std.enc.hex_str(std.bytes.of_str("${st.len}-${st.modified.ns}"))}\""
-    let a = circulate.server.wire.file(path, circulate.server.wire.mime_of(name), "no-cache")
+    let a = vein.server.wire.file(path, vein.server.wire.mime_of(name), "no-cache")
     if name.ends_with(".woff2") { a.cache = "public, max-age=31536000, immutable" }
     if name == "index.html" { a.headers.push(("Content-Security-Policy", POLICY)) }
     a.headers.push(("ETag", tag.clone()))
-    if ask.header("If-None-Match") == tag { return circulate.server.wire.Answer { status: 304, content: .Empty, ..a } }
+    if ask.header("If-None-Match") == tag { return vein.server.wire.Answer { status: 304, content: .Empty, ..a } }
     if ask.header("Accept-Encoding").contains("gzip") && (std.sys.Fs.exists("$path.gz") ?? false) {
         a.content = .File("$path.gz")
         a.headers.push(("Content-Encoding", "gzip"))

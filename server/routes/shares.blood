@@ -1,23 +1,23 @@
 /// Links that play one title without an account.
-namespace circulate.server.routes
+namespace vein.server.routes
 
 @derive(sql.Row)
 priv struct ShareRow { token: str, item: i64, user: i64, created_at: i64, expires_at: i64, views: i64, max_views: i64 }
 
 priv fn shares(
-    ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller, lens: circulate.server.catalog.Lens,
-    hub: std.sync.Mutex<circulate.server.hub.State>,
-) -> circulate.server.wire.Answer
-    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error }
+    ask: vein.server.wire.Ask, me: vein.server.auth.Caller, lens: vein.server.catalog.Lens,
+    hub: std.sync.Mutex<vein.server.hub.State>,
+) -> vein.server.wire.Answer
+    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { vein.server.auth.Refused, sql.Error }
 {
-    let now = circulate.server.schema.now()
+    let now = vein.server.schema.now()
     if ask.method is .Post {
         // Whoever holds a link needs no account, so handing them out is the owner's to decide.
         owner(me)?
-        let d = body<circulate.api.ShareDraft>(ask)?
-        let what = circulate.server.catalog.item(lens, d.item)?
-        if what.kind == "artist" { fail circulate.server.auth.no(400, "Share an album instead: a link holds one title.") }
-        let token = circulate.server.auth.token()?
+        let d = body<vein.api.ShareDraft>(ask)?
+        let what = vein.server.catalog.item(lens, d.item)?
+        if what.kind == "artist" { fail vein.server.auth.no(400, "Share an album instead: a link holds one title.") }
+        let token = vein.server.auth.token()?
         let days = if d.days < 1 { 7 } else if d.days > 365 { 365 } else { d.days }
         let most = if d.max_views < 0 { 0 } else { d.max_views }
         let _ = sql"INSERT INTO shares(token, item, user, created_at, expires_at, max_views) VALUES($token, ${d.item}, ${me.person.id}, $now, ${now + days * DAY}, $most)".exec()?
@@ -27,74 +27,74 @@ priv fn shares(
         let gone = sql"DELETE FROM shares WHERE token = $token AND (user = ${me.person.id} OR ${me.person.owner})".exec()?
         if gone > 0 { hub.with({ mut s => s.halt({ p => p.share == token }) }) }
     }
-    let out: Vec<circulate.api.Share> = []
+    let out: Vec<vein.api.Share> = []
     for r in sql"SELECT token, item, user, created_at, expires_at, views, max_views FROM shares
         WHERE expires_at > $now AND (user = ${me.person.id} OR ${me.person.owner}) ORDER BY created_at DESC, rowid DESC LIMIT 200".query_as<ShareRow>()? {
         // A link to a title this person can no longer open is skipped.
-        let row = circulate.server.catalog.item(lens, r.item) catch { circulate.server.auth.Refused { .. } => continue, e => fail e }
-        out.push(circulate.api.Share {
-            token: r.token.clone(), item: circulate.server.catalog.card(lens.key, row), created_at: r.created_at, expires_at: r.expires_at,
+        let row = vein.server.catalog.item(lens, r.item) catch { vein.server.auth.Refused { .. } => continue, e => fail e }
+        out.push(vein.api.Share {
+            token: r.token.clone(), item: vein.server.catalog.card(lens.key, row), created_at: r.created_at, expires_at: r.expires_at,
             views: r.views, max_views: r.max_views,
         })
     }
-    circulate.server.wire.json(circulate.api.Shares { shares: out })
+    vein.server.wire.json(vein.api.Shares { shares: out })
 }
 
 /// The share behind a link, with a lens that sees only its title.
-priv fn open_share(token: str, item: i64, site: Site) -> (ShareRow, circulate.server.catalog.Lens, i64)
-    needs { sql.Db, std.sys.Clock } fails { circulate.server.auth.Refused, sql.Error }
+priv fn open_share(token: str, item: i64, site: Site) -> (ShareRow, vein.server.catalog.Lens, i64)
+    needs { sql.Db, std.sys.Clock } fails { vein.server.auth.Refused, sql.Error }
 {
-    let now = circulate.server.schema.now()
+    let now = vein.server.schema.now()
     let row = sql"SELECT token, item, user, created_at, expires_at, views, max_views FROM shares WHERE token = $token AND expires_at > $now".query_opt<ShareRow>()?
-    let .Some(r) = row else { fail circulate.server.auth.no(404, "This link has expired or was withdrawn.") }
+    let .Some(r) = row else { fail vein.server.auth.no(404, "This link has expired or was withdrawn.") }
     let want = if item > 0 { item } else { r.item }
     // A shared show covers its seasons and episodes, and nothing else.
-    let lib = sql"SELECT library AS id FROM items WHERE id = $want AND (id = ${r.item} OR parent = ${r.item} OR show = ${r.item})".query_opt<circulate.server.auth.Id>()?
-    let .Some(l) = lib else { fail circulate.server.auth.no(404, "This link doesn't include that title.") }
+    let lib = sql"SELECT library AS id FROM items WHERE id = $want AND (id = ${r.item} OR parent = ${r.item} OR show = ${r.item})".query_opt<vein.server.auth.Id>()?
+    let .Some(l) = lib else { fail vein.server.auth.no(404, "This link doesn't include that title.") }
     // The link shows no more than whoever made it may open today.
-    let from = circulate.server.catalog.lens(circulate.server.auth.person(r.user)?, site.key)?
-    if !from.libraries.contains(l.id) { fail circulate.server.auth.no(404, "This link has expired or was withdrawn.") }
-    (r.clone(), circulate.server.catalog.Lens { user: 0, libraries: [l.id], owner: false, ..from }, want)
+    let from = vein.server.catalog.lens(vein.server.auth.person(r.user)?, site.key)?
+    if !from.libraries.contains(l.id) { fail vein.server.auth.no(404, "This link has expired or was withdrawn.") }
+    (r.clone(), vein.server.catalog.Lens { user: 0, libraries: [l.id], owner: false, ..from }, want)
 }
 
-priv fn shared(ask: circulate.server.wire.Ask, site: Site) -> circulate.server.wire.Answer
-    needs { sql.Db, std.sys.Clock } fails { circulate.server.auth.Refused, sql.Error }
+priv fn shared(ask: vein.server.wire.Ask, site: Site) -> vein.server.wire.Answer
+    needs { sql.Db, std.sys.Clock } fails { vein.server.auth.Refused, sql.Error }
 {
     let s = open_share(seg(ask, 2), ask.number("item", 0), site)?
-    let d = circulate.server.catalog.detail(s.1, s.2)?
+    let d = vein.server.catalog.detail(s.1, s.2)?
     // Other titles aren't part of what was shared, and file names can give things away.
     d.similar = []
     d.albums = []
     d.collections = []
     d.within = []
     d.files = []
-    circulate.server.wire.json(circulate.api.Shared {
-        server: server_name()?, from: circulate.server.auth.person(s.0.user)?.name.clone(), detail: d, expires_at: s.0.expires_at,
+    vein.server.wire.json(vein.api.Shared {
+        server: server_name()?, from: vein.server.auth.person(s.0.user)?.name.clone(), detail: d, expires_at: s.0.expires_at,
     })
 }
 
 priv fn play_shared(
-    ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>,
-) -> circulate.server.wire.Answer
-    needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error }
+    ask: vein.server.wire.Ask, site: Site, hub: std.sync.Mutex<vein.server.hub.State>,
+) -> vein.server.wire.Answer
+    needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random } fails { vein.server.auth.Refused, sql.Error }
 {
-    let r = body<circulate.api.PlayRequest>(ask)?
+    let r = body<vein.api.PlayRequest>(ask)?
     let s = open_share(seg(ask, 2), r.item, site)?
     let token = s.0.token.clone()
     // Counting and checking in one statement keeps a limit exact when two people press Play at once.
     // Going on with a playback this link already opened, in another quality, isn't another play.
     let again = hub.with({ mut s => match s.play(r.instead_of) { .Some(i) => s.plays[i].share == token, .None => false } })
     let more = if again { 0i64 } else { 1i64 }
-    let counted = sql"UPDATE shares SET views = views + $more WHERE token = $token AND ($again OR max_views = 0 OR views < max_views) RETURNING views AS id".returning_opt<circulate.server.auth.Id>()?
-    if counted is .None { fail circulate.server.auth.no(403, "This link has been played as many times as it allows.") }
-    let from = circulate.server.auth.person(s.0.user)?
-    let guest = circulate.server.auth.Person { id: 0, name: "Guest of ${from.name}", owner: false, hue: from.hue, can_download: false }
+    let counted = sql"UPDATE shares SET views = views + $more WHERE token = $token AND ($again OR max_views = 0 OR views < max_views) RETURNING views AS id".returning_opt<vein.server.auth.Id>()?
+    if counted is .None { fail vein.server.auth.no(403, "This link has been played as many times as it allows.") }
+    let from = vein.server.auth.person(s.0.user)?
+    let guest = vein.server.auth.Person { id: 0, name: "Guest of ${from.name}", owner: false, hue: from.hue, can_download: false }
     let info = play(r, s.1, guest, "Shared link", token, site, hub) catch {
-        circulate.server.auth.Refused { status, message } => {
+        vein.server.auth.Refused { status, message } => {
             if !again { let _ = sql"UPDATE shares SET views = views - 1 WHERE token = $token".exec()? }
-            fail circulate.server.auth.no(status, message)
+            fail vein.server.auth.no(status, message)
         },
         e => fail e,
     }
-    circulate.server.wire.json(info)
+    vein.server.wire.json(info)
 }

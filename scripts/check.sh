@@ -17,6 +17,6 @@ if [ "$what" != tests ]; then
     echo "== lint"
     if blood lint . 2>&1 | grep -E "^[a-z/_]+\.blood:[0-9]+" | grep -v "^vendor/"; then bad=1; else echo "ok"; fi
     echo "== unused code"
-    if blood lint --dead --entry circulate.server.main --entry circulate.web --entry circulate.apple . 2>&1 | grep -E "^  (circulate|stage)\."; then bad=1; else echo "ok"; fi
+    if blood lint --dead --entry vein.server.main --entry vein.web --entry vein.apple . 2>&1 | grep -E "^  (vein|stage)\."; then bad=1; else echo "ok"; fi
 fi
 exit "$bad"

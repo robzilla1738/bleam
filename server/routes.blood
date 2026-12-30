@@ -2,7 +2,7 @@
 ///
 /// Four kinds of address work without signing in, because the address itself is the secret:
 /// artwork (signed), playback (a random session), downloads (signed, with an expiry) and share links.
-namespace circulate.server.routes
+namespace vein.server.routes
 
 pub struct Site {
     /// Where the database, artwork and cache live.
@@ -11,7 +11,7 @@ pub struct Site {
     pub web: str
     /// Signs artwork and download addresses.
     pub key: str
-    pub tools: circulate.server.convert.Tools
+    pub tools: vein.server.convert.Tools
     /// Where choosing a library's folder starts.
     pub home: str
 }
@@ -20,35 +20,35 @@ priv const DAY: i64 = 86_400_000
 
 /// Answers one request. Failures become JSON with a sentence a person can act on.
 pub fn respond(
-    ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>,
-    orders: std.sync.Channel<circulate.server.hub.Order>,
-) -> circulate.server.wire.Answer
+    ask: vein.server.wire.Ask, site: Site, hub: std.sync.Mutex<vein.server.hub.State>,
+    orders: std.sync.Channel<vein.server.hub.Order>,
+) -> vein.server.wire.Answer
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio }
 {
     route(ask, site, hub, orders) catch {
-        circulate.server.auth.Refused { status, message } => circulate.server.wire.refuse(status, message),
+        vein.server.auth.Refused { status, message } => vein.server.wire.refuse(status, message),
         e => {
             std.sys.Stdio.eprintln("database: ${e}")
-            circulate.server.wire.refuse(500, "The server's database had a problem. Its log says more.")
+            vein.server.wire.refuse(500, "The server's database had a problem. Its log says more.")
         },
     }
 }
 
-priv fn missing() -> circulate.server.auth.Refused { circulate.server.auth.no(404, "There's nothing at this address.") }
+priv fn missing() -> vein.server.auth.Refused { vein.server.auth.no(404, "There's nothing at this address.") }
 
-priv fn body<T: std.Json>(ask: circulate.server.wire.Ask) -> T fails { circulate.server.auth.Refused } {
-    let text = std.text.from_utf8(ask.body) catch { _ => fail circulate.server.auth.no(400, "The request isn't valid JSON.") }
-    std.json.decode<T>(text) catch { _ => fail circulate.server.auth.no(400, "The request is missing something, or isn't valid JSON.") }
+priv fn body<T: std.Json>(ask: vein.server.wire.Ask) -> T fails { vein.server.auth.Refused } {
+    let text = std.text.from_utf8(ask.body) catch { _ => fail vein.server.auth.no(400, "The request isn't valid JSON.") }
+    std.json.decode<T>(text) catch { _ => fail vein.server.auth.no(400, "The request is missing something, or isn't valid JSON.") }
 }
 
-priv fn seg(ask: circulate.server.wire.Ask, i: u64) -> str { if i < ask.path.len() { ask.path[i].clone() } else { "" } }
+priv fn seg(ask: vein.server.wire.Ask, i: u64) -> str { if i < ask.path.len() { ask.path[i].clone() } else { "" } }
 
 priv fn route(
-    ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>,
-    orders: std.sync.Channel<circulate.server.hub.Order>,
-) -> circulate.server.wire.Answer
+    ask: vein.server.wire.Ask, site: Site, hub: std.sync.Mutex<vein.server.hub.State>,
+    orders: std.sync.Channel<vein.server.hub.Order>,
+) -> vein.server.wire.Answer
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random }
-    fails { circulate.server.auth.Refused, sql.Error }
+    fails { vein.server.auth.Refused, sql.Error }
 {
     match seg(ask, 0) {
         "api" => api(ask, site, hub)?,
@@ -61,15 +61,15 @@ priv fn route(
     }
 }
 
-priv fn api(ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.server.wire.Answer
+priv fn api(ask: vein.server.wire.Ask, site: Site, hub: std.sync.Mutex<vein.server.hub.State>) -> vein.server.wire.Answer
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random }
-    fails { circulate.server.auth.Refused, sql.Error }
+    fails { vein.server.auth.Refused, sql.Error }
 {
     let verb = if ask.method is .Head { "GET" } else { ask.method.name() }
     let what = "$verb ${seg(ask, 1)}"
     // Addresses that work before signing in.
     match what {
-        "GET info" => return circulate.server.wire.json(info(site)?),
+        "GET info" => return vein.server.wire.json(info(site)?),
         "POST setup" => return setup(ask, site)?,
         "POST sign-in" => return sign_in(ask, site, hub)?,
         "GET invite" => return welcome(ask)?,
@@ -81,19 +81,19 @@ priv fn api(ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex<circ
         "POST progress" => return progress(ask, hub)?,
         _ => {},
     }
-    let me = circulate.server.auth.caller(ask.token)?
+    let me = vein.server.auth.caller(ask.token)?
     // An agent has a door of its own, which knows how far its key goes.
-    if me.agent != "" { fail circulate.server.auth.no(403, "This is an agent's key. It works at /mcp.") }
-    signed(ask, me, circulate.server.catalog.lens(me.person, site.key)?, site, hub)?
+    if me.agent != "" { fail vein.server.auth.no(403, "This is an agent's key. It works at /mcp.") }
+    signed(ask, me, vein.server.catalog.lens(me.person, site.key)?, site, hub)?
 }
 
 /// What someone who is signed in can do.
 priv fn signed(
-    ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller, lens: circulate.server.catalog.Lens, site: Site,
-    hub: std.sync.Mutex<circulate.server.hub.State>,
-) -> circulate.server.wire.Answer
+    ask: vein.server.wire.Ask, me: vein.server.auth.Caller, lens: vein.server.catalog.Lens, site: Site,
+    hub: std.sync.Mutex<vein.server.hub.State>,
+) -> vein.server.wire.Answer
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random }
-    fails { circulate.server.auth.Refused, sql.Error }
+    fails { vein.server.auth.Refused, sql.Error }
 {
     let what = "${if ask.method is .Head { "GET" } else { ask.method.name() }} ${seg(ask, 1)}"
     let id = ask.id(2)
@@ -102,45 +102,45 @@ priv fn signed(
         "POST sign-out" => {
             let _ = sql"DELETE FROM sessions WHERE id = ${me.session}".exec()?
             signed_out(me.person.id, hub)?
-            circulate.server.wire.done()
+            vein.server.wire.done()
         },
-        "GET me" => circulate.server.wire.json(user(me.person.id)?),
+        "GET me" => vein.server.wire.json(user(me.person.id)?),
         "POST me" => change_password(ask, me, hub)?,
         "GET devices" => devices(me)?,
         "DELETE devices" => {
             let _ = sql"DELETE FROM sessions WHERE id = $id AND user = ${me.person.id} AND agent = ''".exec()?
             signed_out(me.person.id, hub)?
-            circulate.server.wire.done()
+            vein.server.wire.done()
         },
         "POST link" => approve(ask, me, hub)?,
-        "GET home" => circulate.server.wire.json(circulate.server.catalog.home(lens)?),
-        "GET history" => circulate.server.wire.json(circulate.server.catalog.history(lens, ask.number("before", 0))?),
+        "GET home" => vein.server.wire.json(vein.server.catalog.home(lens)?),
+        "GET history" => vein.server.wire.json(vein.server.catalog.history(lens, ask.number("before", 0))?),
         "DELETE history" => {
             // Only the bare address means all of it.
             if ask.path.len() > 2 && id < 1 { fail missing() }
-            circulate.server.catalog.forget(lens, if ask.path.len() > 2 { id } else { 0 })?
-            circulate.server.wire.done()
+            vein.server.catalog.forget(lens, if ask.path.len() > 2 { id } else { 0 })?
+            vein.server.wire.done()
         },
-        "GET list" => circulate.server.wire.json(circulate.server.catalog.watchlist(lens)?),
+        "GET list" => vein.server.wire.json(vein.server.catalog.watchlist(lens)?),
         "GET collections" => if id > 0 {
-            circulate.server.wire.json(circulate.server.catalog.collection(lens, id)?)
+            vein.server.wire.json(vein.server.catalog.collection(lens, id)?)
         } else {
-            circulate.server.wire.json(circulate.server.catalog.collections(lens)?)
+            vein.server.wire.json(vein.server.catalog.collections(lens)?)
         },
         "POST collections" => change_collection(ask, lens, id, sub)?,
-        "PUT collections" => circulate.server.wire.json(
-            circulate.server.catalog.rename(lens, id, body<circulate.api.CollectionDraft>(ask)?)?,
+        "PUT collections" => vein.server.wire.json(
+            vein.server.catalog.rename(lens, id, body<vein.api.CollectionDraft>(ask)?)?,
         ),
         "DELETE collections" => {
-            circulate.server.catalog.drop_collection(lens, id)?
-            circulate.server.wire.done()
+            vein.server.catalog.drop_collection(lens, id)?
+            vein.server.wire.done()
         },
-        "GET search" => circulate.server.wire.json(circulate.server.catalog.search(lens, ask.param("q"))?),
+        "GET search" => vein.server.wire.json(vein.server.catalog.search(lens, ask.param("q"))?),
         "GET libraries" => if id > 0 && sub == "items" { grid(ask, lens, id)? } else { libraries(lens, hub)? },
         "GET items" => match sub {
-            "" => circulate.server.wire.json(circulate.server.catalog.detail(lens, id)?),
-            "tracks" => circulate.server.wire.json(circulate.server.catalog.tracks(lens, id)?),
-            "lyrics" => circulate.server.wire.json(words(lens, id)?),
+            "" => vein.server.wire.json(vein.server.catalog.detail(lens, id)?),
+            "tracks" => vein.server.wire.json(vein.server.catalog.tracks(lens, id)?),
+            "lyrics" => vein.server.wire.json(words(lens, id)?),
             _ => fail missing(),
         },
         "POST items" => act(ask, me, lens, site, hub, id, sub)?,
@@ -149,8 +149,8 @@ priv fn signed(
             correct(ask, lens, id)?
         },
         "POST play" => {
-            let r = body<circulate.api.PlayRequest>(ask)?
-            circulate.server.wire.json(play(r, lens, me.person, me.device, "", site, hub)?)
+            let r = body<vein.api.PlayRequest>(ask)?
+            vein.server.wire.json(play(r, lens, me.person, me.device, "", site, hub)?)
         },
         "GET agents" | "POST agents" | "DELETE agents" => if seg(ask, 2) == "knock" {
             answer_knock(ask, me, site, hub)?
@@ -168,64 +168,64 @@ priv fn signed(
     }
 }
 
-priv fn owner(me: circulate.server.auth.Caller) fails { circulate.server.auth.Refused } {
-    if !me.person.owner { fail circulate.server.auth.no(403, "Only the server's owner can do that.") }
+priv fn owner(me: vein.server.auth.Caller) fails { vein.server.auth.Refused } {
+    if !me.person.owner { fail vein.server.auth.no(403, "Only the server's owner can do that.") }
 }
 
 /// What only the owner may do.
 priv fn admin(
-    ask: circulate.server.wire.Ask, what: str, me: circulate.server.auth.Caller, lens: circulate.server.catalog.Lens, site: Site,
-    hub: std.sync.Mutex<circulate.server.hub.State>,
-) -> circulate.server.wire.Answer
+    ask: vein.server.wire.Ask, what: str, me: vein.server.auth.Caller, lens: vein.server.catalog.Lens, site: Site,
+    hub: std.sync.Mutex<vein.server.hub.State>,
+) -> vein.server.wire.Answer
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Random }
-    fails { circulate.server.auth.Refused, sql.Error }
+    fails { vein.server.auth.Refused, sql.Error }
 {
     let id = ask.id(2)
     match what {
         "POST libraries" => if id > 0 {
             hub.with({ mut s => s.request_scan(id) })
-            circulate.server.wire.done()
+            vein.server.wire.done()
         } else { save_library(ask, 0, me, site, hub)? },
         "PUT libraries" => save_library(ask, id, me, site, hub)?,
         "DELETE libraries" => {
             let _ = sql"DELETE FROM libraries WHERE id = $id".exec()?
-            circulate.server.wire.done()
+            vein.server.wire.done()
         },
         "GET activity" => activity(hub)?,
         "DELETE activity" => {
             let gone = seg(ask, 2)
             hub.with({ mut s => s.halt({ p => p.id == gone }) })
-            circulate.server.wire.done()
+            vein.server.wire.done()
         },
-        "GET settings" => circulate.server.wire.json(settings()?),
+        "GET settings" => vein.server.wire.json(settings()?),
         "PUT settings" => save_settings(ask, hub)?,
         "GET folders" => folders(ask, site)?,
         "GET people" => {
-            let people: Vec<circulate.api.User> = []
-            for r in sql"SELECT id FROM users ORDER BY owner DESC, name_key".query_as<circulate.server.auth.Id>()? {
+            let people: Vec<vein.api.User> = []
+            for r in sql"SELECT id FROM users ORDER BY owner DESC, name_key".query_as<vein.server.auth.Id>()? {
                 people.push(user(r.id)?)
             }
-            circulate.server.wire.json(circulate.api.People { people })
+            vein.server.wire.json(vein.api.People { people })
         },
         "PUT people" => {
-            let d = body<circulate.api.AccessDraft>(ask)?
+            let d = body<vein.api.AccessDraft>(ask)?
             sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } { allow(id, d)? } }?
-            circulate.server.wire.json(user(id)?)
+            vein.server.wire.json(user(id)?)
         },
         "POST people" => {
             // A forgotten password: the owner sets a new one, which signs that person out everywhere.
-            let d = body<circulate.api.PasswordChange>(ask)?
+            let d = body<vein.api.PasswordChange>(ask)?
             set_password(id, d.password)?
             let _ = sql"DELETE FROM sessions WHERE user = $id AND id <> ${me.session}".exec()?
             signed_out(id, hub)?
-            circulate.server.wire.done()
+            vein.server.wire.done()
         },
         "DELETE people" => {
-            if id == me.person.id { fail circulate.server.auth.no(400, "You can't remove yourself.") }
+            if id == me.person.id { fail vein.server.auth.no(400, "You can't remove yourself.") }
             let _ = sql"DELETE FROM users WHERE id = $id".exec()?
             hub.with({ mut s => s.halt({ p => p.user == id }) })
             signed_out(id, hub)?
-            circulate.server.wire.done()
+            vein.server.wire.done()
         },
         "GET invites" | "POST invites" | "DELETE invites" => invites(ask)?,
         _ => fail missing(),
