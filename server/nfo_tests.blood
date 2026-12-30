@@ -1,0 +1,30 @@
+namespace bleam.server.nfo
+
+test "a film's details" {
+    let n = parse("""
+        <?xml version="1.0" encoding="UTF-8"?>
+        <movie>
+          <title>Salt &amp; Iron</title>
+          <plot><![CDATA[Two sisters keep a lighthouse.]]></plot>
+          <year>2021</year>
+          <genre>Drama / Mystery</genre>
+          <genre>Drama</genre>
+          <ratings><rating name="tmdb"><value>7.8</value><votes>10</votes></rating></ratings>
+          <uniqueid type="imdb">tt1</uniqueid>
+          <uniqueid type="tmdb">603</uniqueid>
+          <actor><name>Ada Moreno</name><role>Iris</role></actor>
+          <actor><name>Kit Vale</name></actor>
+          <director>Jun Okafor</director>
+        </movie>
+        """)
+    assert n.title == "Salt & Iron" && n.overview == "Two sisters keep a lighthouse." && n.year == 2_021
+    assert n.genres == ["Drama", "Mystery"] && n.score == 7.8 && n.tmdb == 603
+    assert n.cast == [Person { name: "Ada Moreno", role: "Iris" }, Person { name: "Kit Vale" }]
+    assert n.directors == ["Jun Okafor"]
+}
+
+test "a damaged file keeps what came first" {
+    let n = parse("<movie><title>Heat</title><plot>Los Ange")
+    assert n.title == "Heat" && n.overview == ""
+    assert parse("http://www.themoviedb.org/movie/949") == Nfo {}
+}

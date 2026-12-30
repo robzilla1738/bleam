@@ -1,0 +1,7 @@
+/build/
+/data/
+*.wasm
+.blood-build/
+.DS_Store
+/apple/out/
+node_modules/

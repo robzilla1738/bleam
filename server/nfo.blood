@@ -1,0 +1,97 @@
+/// Reads the `.nfo` files that Kodi, Jellyfin and others keep beside media.
+namespace bleam.server.nfo
+
+@derive(Eq, Show)
+pub struct Person { pub name: str, pub role: str = "" }
+
+@derive(Eq, Show)
+pub struct Nfo {
+    pub title: str = ""
+    pub original: str = ""
+    pub overview: str = ""
+    pub tagline: str = ""
+    pub year: i64 = 0
+    pub released: str = ""
+    pub rating: str = ""
+    pub score: f64 = 0.0
+    pub studio: str = ""
+    pub genres: Vec<str> = []
+    pub cast: Vec<Person> = []
+    pub directors: Vec<str> = []
+    pub writers: Vec<str> = []
+    pub tmdb: i64 = 0
+}
+
+/// Reads `text`. A damaged file keeps whatever came before the damage.
+pub fn parse(text: str) -> Nfo {
+    let out = Nfo {}
+    let s = xml.Scanner.new()
+    s.push(text)
+    s.finish()
+    let path: Vec<str> = []
+    let value = ""
+    let uid = ""
+    let actor = Person { name: "" }
+    let steps: u64 = 0
+    // A step per token; the cap only stops a file made of nothing but tags.
+    while steps < 200_000 {
+        steps += 1
+        let step = s.next() catch { _ => break }
+        match step {
+            .NeedMore | .Eof => break,
+            .Token { token } => match token.kind {
+                .StartTag => {
+                    let name = std.text.from_utf8_lossy(token.local(s.buffer()))
+                    if name == "uniqueid" {
+                        uid = match token.attr(s.buffer(), "type") { .Some(a) => a.value(s.buffer()), .None => "" }
+                    }
+                    path.push(name)
+                    value = ""
+                },
+                .Text => { value.push(xml.decode(token.content(s.buffer()))) },
+                .Cdata => { value.push(std.text.from_utf8_lossy(token.content(s.buffer()))) },
+                .EndTag => {
+                    let tag = path.pop() ?? ""
+                    let depth = path.len()
+                    let v = value.trim()
+                    let parent = if depth > 0 { path[depth - 1].clone() } else { "" }
+                    if parent == "actor" {
+                        if tag == "name" { actor.name = v } else if tag == "role" { actor.role = v }
+                    } else if tag == "actor" {
+                        if actor.name != "" { out.cast.push(actor.clone()) }
+                        actor = Person { name: "" }
+                    } else if parent == "rating" && tag == "value" {
+                        if out.score == 0.0 { out.score = std.num.parse_f64(v) ?? 0.0 }
+                    } else if depth == 1 && v != "" { take(mut out, tag, v, uid) }
+                    value = ""
+                },
+                _ => {},
+            },
+        }
+    }
+    out
+}
+
+priv fn take(mut out: Nfo, tag: str, v: str, uid: str) {
+    match tag {
+        "title" => { out.title = v.clone() },
+        "originaltitle" => { out.original = v.clone() },
+        "plot" => { out.overview = v.clone() },
+        "outline" => { if out.overview == "" { out.overview = v.clone() } },
+        "tagline" => { out.tagline = v.clone() },
+        "year" => { out.year = std.num.parse_i64(v) ?? 0 },
+        "premiered" | "aired" | "releasedate" => {
+            out.released = v.clone()
+            if out.year == 0 && v.len() >= 4 { out.year = std.num.parse_i64(v[0..v.floor_char_boundary(4)]) ?? 0 }
+        },
+        "mpaa" => { out.rating = v.clone() },
+        "rating" => { if out.score == 0.0 { out.score = std.num.parse_f64(v) ?? 0.0 } },
+        "studio" => { if out.studio == "" { out.studio = v.clone() } },
+        "genre" => { for g in v.split("/") { let one = g.trim(); if one != "" && !out.genres.contains(one) { out.genres.push(one) } } },
+        "director" => { out.directors.push(v.clone()) },
+        "credits" | "writer" => { if !out.writers.contains(v) { out.writers.push(v.clone()) } },
+        "tmdbid" => { out.tmdb = std.num.parse_i64(v) ?? 0 },
+        "uniqueid" => { if uid == "tmdb" { out.tmdb = std.num.parse_i64(v) ?? 0 } },
+        _ => {},
+    }
+}

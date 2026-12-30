@@ -1,0 +1,11 @@
+/// Bleam: a self-hosted media server and its web, iPhone, iPad and Apple TV apps.
+Workspace {
+    members: ["api", "server"]
+    grants: [
+        Grant { via: ["http", "schedule"], source: .Blood, caps: [.Clock] }
+        Grant { via: ["http", "tls"], source: .Blood, caps: [.Fs] }
+        Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Fs, .Net] }
+        Grant { via: ["sql.sqlite", "bsqlite"], source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] }
+    ]
+    toolchain: "0.0.27"
+}

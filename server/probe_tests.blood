@@ -1,0 +1,22 @@
+namespace bleam.server.probe
+
+test "a probe keeps what matters" {
+    let p = parse(r#"{"streams":[
+        {"index":0,"codec_name":"hevc","codec_type":"video","profile":"Main 10","width":3840,"height":2160,"pix_fmt":"yuv420p10le","level":150,"color_transfer":"smpte2084","disposition":{"default":1,"attached_pic":0}},
+        {"index":1,"codec_name":"eac3","codec_type":"audio","channels":6,"disposition":{"default":1},"tags":{"language":"eng"}},
+        {"index":2,"codec_name":"mjpeg","codec_type":"video","disposition":{"attached_pic":1}},
+        {"index":3,"codec_name":"bin_data","codec_type":"data"}
+    ],"chapters":[{"id":0,"start_time":"0.000000","end_time":"61.500000"}],"format":{"format_name":"matroska,webm","duration":"5400.250000","bit_rate":"12000000"}}"#, "mkv")?
+    assert p.container == "mkv" && p.duration == 5_400_250 && p.bitrate == 12_000_000
+    assert p.streams.len() == 3
+    let .Some(v) = p.video() else { return }
+    assert v.hdr && v.depth == 10 && v.height == 2_160
+    assert bleam.server.media.codec_string(v) == "hvc1.2.4.L150.B0"
+    assert p.streams[2].kind == "picture"
+    assert p.chapters == [bleam.server.media.Chapter { title: "Chapter 1", start: 0, end: 61_500 }]
+    assert bleam.server.media.label(p.streams[1]) == "English, 5.1, Dolby Digital Plus"
+}
+
+test "nonsense is refused" {
+    assert (try parse("not json", "mkv")).is_err()
+}

@@ -1,0 +1,20 @@
+namespace bleam.server.hub
+
+test "a name closes after too many wrong passwords, and opens again" {
+    let s = State.new()
+    for _ in 0..7u64 { s.failed("ada", 1_000) }
+    assert !s.blocked("ada", 1_000)
+    s.failed("ada", 1_000)
+    assert s.blocked("ada", 1_000) && !s.blocked("bo", 1_000)
+    assert !s.blocked("ada", 1_000_000)
+    s.succeeded("ada")
+    assert !s.blocked("ada", 1_000)
+}
+
+test "a library is queued once" {
+    let h = Hub.new()
+    defer Hub.close(move h)
+    h.with({ mut s => s.request_scan(3) })
+    h.with({ mut s => s.request_scan(3) })
+    assert h.with({ mut s => s.queue.len() }) == 1
+}

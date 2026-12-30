@@ -1,0 +1,92 @@
+/// Decides how a file reaches a device: as it is, repackaged, or converted.
+///
+/// Sending the original file costs nothing and looks best, so every rule here tries to keep it.
+/// Repackaging copies the picture into a container the device opens. Converting is the last resort.
+namespace bleam.server.decide
+
+pub const DIRECT: str = "direct"
+pub const REMUX: str = "remux"
+pub const TRANSCODE: str = "transcode"
+
+/// The heights a viewer can pick, highest first.
+priv const LADDER: [i64; 5] = [2160, 1080, 720, 480, 360]
+
+@derive(Eq, Show, std.Json)
+pub struct Plan {
+    pub mode: str
+    /// One sentence for people, saying why.
+    pub reason: str
+    pub copy_video: bool
+    pub copy_audio: bool
+    /// The codec the picture arrives in.
+    pub video: str
+    /// The codec the sound arrives in, or empty for a silent file.
+    pub audio: str
+    pub height: i64
+    pub audio_index: i64
+}
+
+/// `has_index` says whether the file's keyframes are known, which repackaging needs.
+pub fn plan(p: bleam.server.media.Probe, caps: bleam.api.Caps, quality: i64, audio: i64, has_index: bool) -> Plan {
+    let v = p.video() ?? bleam.server.media.Stream { index: -1, kind: "video", codec: "" }
+    let a = p.audio(audio)
+    let source = v.height
+    let limit = if caps.max_height > 0 && caps.max_height < source { caps.max_height } else { source }
+    let height = if quality > 0 && quality < limit { quality } else { limit }
+    let scaled = height < source
+    let deep = v.codec == "h264" && v.depth > 8
+    let video_ok = caps.video.contains(v.codec) && !deep
+    let audio_codec: str = match a { .Some(s) => s.codec.clone(), .None => "" }
+    let audio_index = match a { .Some(s) => s.index, .None => -1 }
+    let audio_ok = audio_codec == "" || caps.audio.contains(audio_codec)
+    let first = match p.first("audio") { .Some(s) => s.index, .None => -1 }
+    let container_ok = caps.containers.contains(p.container)
+    let out_audio = if audio_codec == "" { "" } else if caps.audio.contains("aac") || !caps.audio.contains("opus") { "aac" } else { "opus" }
+
+    if !scaled && video_ok && audio_ok && container_ok && audio_index == first {
+        return Plan {
+            mode: DIRECT, reason: "Plays the original file", copy_video: true, copy_audio: true,
+            video: v.codec.clone(), audio: audio_codec, height, audio_index,
+        }
+    }
+    let sound = bleam.server.media.codec_name(audio_codec)
+    if !scaled && video_ok && has_index {
+        let reason = if !audio_ok { "Original picture, sound converted from $sound" }
+            else if audio_index != first && container_ok { "Original quality, with another audio track" }
+            else { "Original quality, repackaged from ${container_name(p.container)}" }
+        return Plan {
+            mode: REMUX, reason, copy_video: true, copy_audio: audio_ok, video: v.codec.clone(),
+            audio: if audio_ok { audio_codec } else { out_audio }, height, audio_index,
+        }
+    }
+    let target = if caps.video.contains("h264") || !caps.video.contains("vp9") { "h264" } else { "vp9" }
+    let reason = if scaled { "Converted to ${height}p" }
+        else if !video_ok { "This device can't play ${bleam.server.media.codec_name(v.codec)}, so it's converted" }
+        else { "Converted because the file has no index" }
+    // Converted sound restarts cleanly with the picture, so it is never copied here.
+    Plan {
+        mode: TRANSCODE, reason, copy_video: false, copy_audio: false, video: target,
+        audio: out_audio, height, audio_index,
+    }
+}
+
+/// The same original file sent in segments, for a player that takes subtitles only that way.
+pub fn Plan.packaged(p: Plan) -> Plan {
+    Plan { mode: REMUX, reason: "Original quality, packaged with its subtitles", ..p.clone() }
+}
+
+/// The heights below `source` worth offering, plus 0 for the original.
+pub fn qualities(source: i64) -> Vec<i64> {
+    let out: Vec<i64> = [0]
+    for h in LADDER { if h < source { out.push(h) } }
+    out
+}
+
+/// The picture bitrate in kbit/s for a height.
+pub fn bitrate(height: i64) -> i64 {
+    if height > 1080 { 24_000 } else if height > 720 { 8_000 } else if height > 480 { 4_000 } else if height > 360 { 1_800 } else { 900 }
+}
+
+priv fn container_name(c: str) -> str {
+    match c { "mkv" => "MKV", "mp4" => "MP4", "webm" => "WebM", "avi" => "AVI", "ts" => "MPEG-TS", _ => c.clone() }
+}

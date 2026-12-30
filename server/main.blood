@@ -1,0 +1,2 @@
+namespace bleam.server
+pub fn main() {}

@@ -1,0 +1,48 @@
+namespace bleam.server.names
+
+test "films: release names" {
+    assert movie("The.Matrix.1999.1080p.BluRay.x264-GROUP.mkv") == Title { title: "The Matrix", year: 1999 }
+    assert movie("Blade Runner 2049 (2017).mkv") == Title { title: "Blade Runner 2049", year: 2017 }
+    assert movie("2001.A.Space.Odyssey.1968.2160p.mkv") == Title { title: "2001 A Space Odyssey", year: 1968 }
+    assert movie("1917 (2019)/1917.mkv") == Title { title: "1917", year: 2019 }
+    assert movie("Dune Part Two.WEB-DL.mkv").title != ""
+    assert movie("Heat.mkv") == Title { title: "Heat" }
+}
+
+test "films: the folder names a file called movie" {
+    assert movie("Arrival (2016) {tmdb-329865}/movie.mkv") == Title { title: "Arrival", year: 2016, tmdb: 329_865 }
+}
+
+test "episodes: the usual shapes" {
+    let .Some(e) = episode("Severance (2022)/Season 1/Severance - S01E03 - In Perpetuity.mkv") else { return }
+    assert e == Episode { show: "Severance", year: 2022, season: 1, episode: 3, last: 3, title: "In Perpetuity" }
+    let .Some(f) = episode("the.wire.s02e05.720p.hdtv.mkv") else { return }
+    assert f.show == "the wire" && f.season == 2 && f.episode == 5 && f.title == ""
+    let .Some(g) = episode("Show/S01E01-E02 Pilot.mkv") else { return }
+    assert g.episode == 1 && g.last == 2 && g.title == "Pilot"
+    let .Some(h) = episode("Friends 3x12.avi") else { return }
+    assert h.show == "Friends" && h.season == 3 && h.episode == 12
+    let .Some(k) = episode("Planet/Season 02/04 - Rivers.mp4") else { return }
+    assert k == Episode { show: "Planet", season: 2, episode: 4, last: 4, title: "Rivers" }
+}
+
+test "episodes: a film is not one" {
+    assert episode("Heat (1995).mkv") is .None
+    assert episode("1920x1080 wallpaper.mkv") is .None
+}
+
+test "seasons" {
+    assert season_of("Season 10") == .Some(10)
+    assert season_of("S02") == .Some(2)
+    assert season_of("Specials") == .Some(0)
+    assert season_of("Succession") == .None
+    assert season_of("Seasonal") == .None
+}
+
+test "keys" {
+    assert sort_key("The Leftovers") == "leftovers"
+    assert sort_key("A") == "a"
+    assert match_key("WALL\u{b7}E: 2") == "wall\u{b7}e2"
+    assert is_video("a/b.MKV") && !is_video("a/b.srt") && !is_video(".hidden.mp4")
+    assert is_extra("Featurettes") && is_extra("Heat-trailer") && !is_extra("Heat")
+}

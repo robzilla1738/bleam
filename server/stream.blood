@@ -1,0 +1,358 @@
+/// Playback: opening it, converting for it, and handing out its pieces.
+namespace bleam.server.stream
+
+/// How far a run may get ahead of the viewer before it rests, and when it resumes.
+priv const REST: i64 = 150_000
+priv const RESUME: i64 = 60_000
+
+/// Times within this many milliseconds are the same moment.
+priv const NEAR: i64 = 80
+
+/// How long a player waits for one piece.
+priv const PATIENCE: i64 = 45_000
+
+/// Sidecar subtitles are numbered from here, past any stream inside a file.
+priv const SIDECAR: i64 = 1_000
+
+pub struct Opening {
+    pub user: i64
+    pub user_name: str
+    pub hue: i64
+    pub device: str
+    pub card: bleam.api.Card
+    pub file: bleam.server.catalog.FileRow
+    pub request: bleam.api.PlayRequest
+    pub next: Option<bleam.api.Card>
+}
+
+/// Opens a playback and says how to play it.
+pub fn open(o: Opening, tools: bleam.server.convert.Tools, hub: bleam.server.hub.Hub) -> bleam.api.PlayInfo
+    needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Random } fails { bleam.server.auth.Refused, sql.Error }
+{
+    let path = o.file.path.clone()
+    if !(std.sys.Fs.exists(path) ?? false) { fail bleam.server.auth.no(404, "The file for this title is missing. Its drive may be disconnected.") }
+    let p = o.file.read()
+    let caps = o.request.caps
+    let sides = sidecars(path)
+    let keys = if caps.containers.contains(p.container) && !caps.hls { [] } else { bleam.server.keyframes.read(path) ?? [] }
+    let plan = bleam.server.decide.plan(p, caps, o.request.quality, o.request.audio, true)
+    // The index is only read when the plan could use it: opening a large file on a slow disk takes a moment.
+    if plan.mode == bleam.server.decide.REMUX && keys.len() == 0 { keys = bleam.server.keyframes.read(path) ?? [] }
+    if plan.mode == bleam.server.decide.REMUX && keys.len() == 0 {
+        plan = bleam.server.decide.plan(p, caps, o.request.quality, o.request.audio, false)
+    }
+    if plan.mode == bleam.server.decide.DIRECT && caps.hls && sides.len() > 0 && keys.len() > 0 { plan = plan.packaged() }
+    if plan.mode != bleam.server.decide.DIRECT && !tools.ffmpeg {
+        fail bleam.server.auth.no(503, "This title needs converting, and ffmpeg isn't installed on the server.")
+    }
+    let id = bleam.server.auth.token()?
+    let now = bleam.server.schema.now()
+    let bounds: Vec<i64> = if plan.mode == bleam.server.decide.DIRECT { [0, p.duration] }
+        else if plan.copy_video { bleam.server.hls.on_keyframes(keys, p.duration) }
+        else { bleam.server.hls.even(p.duration) }
+
+    let subtitles: Vec<bleam.api.Subtitle> = []
+    for s in p.streams {
+        if s.kind != "subtitle" || !bleam.server.media.is_text_subtitle(s.codec) { continue }
+        subtitles.push(bleam.api.Subtitle {
+            index: s.index, label: bleam.server.media.label(s), language: bleam.server.media.language_tag(s.language),
+            url: "/play/$id/sub-${s.index}.vtt", default: s.default && s.forced,
+        })
+    }
+    for i in 0..sides.len() {
+        let side = sides[i]
+        subtitles.push(bleam.api.Subtitle {
+            index: SIDECAR + i.to_i64(), label: side.label.clone(), language: side.language.clone(),
+            url: "/play/$id/sub-${SIDECAR + i.to_i64()}.vtt", default: false,
+        })
+    }
+    let audio_tracks: Vec<bleam.api.Track> = []
+    for s in p.streams { if s.kind == "audio" { audio_tracks.push(s.track()) } }
+    let v = p.video() ?? bleam.server.media.Stream { index: 0, kind: "video", codec: "" }
+    let card = o.card
+    let near_end = card.duration > 0 && card.position > card.duration * 95 / 100
+    let start = if card.position < 15_000 || near_end || o.user == 0 { 0 } else { card.position }
+    let direct = plan.mode == bleam.server.decide.DIRECT
+    let info = bleam.api.PlayInfo {
+        session: id.clone(), item: card.clone(), mode: plan.mode.clone(), reason: plan.reason.clone(),
+        url: if direct { "/play/$id/file" } else { "/play/$id/index.m3u8" },
+        mime: if !direct { "video/mp4; codecs=\"${bleam.server.convert.codecs(plan, p)}\"" } else if p.container == "webm" { "video/webm" } else { "video/mp4" },
+        duration: p.duration, start, quality: o.request.quality,
+        qualities: if tools.ffmpeg { bleam.server.decide.qualities(v.height) } else { [0] },
+        audio: plan.audio_index, audio_tracks, subtitles: subtitles.clone(), chapters: bleam.server.catalog.chapters_of(p), next: o.next.clone(),
+    }
+    let _ = sql"INSERT INTO history(session, user, item, device, mode, started_at) VALUES($id, ${o.user}, ${card.id}, ${o.device}, ${plan.mode}, $now)".exec()?
+    let play = bleam.server.hub.Play {
+        id, user: o.user, user_name: o.user_name.clone(), hue: o.hue, device: o.device.clone(), item: card.id, card: card.clone(),
+        file: o.file.id, path, probe: p, plan, bounds, subtitles, started_at: now, seen: now, position: start, state: "playing",
+        watched: 0, reported: now, runs: [], wanted: 0, next_run: 1,
+    }
+    hub.with({ mut s => s.plays.push(play.clone()) })
+    info
+}
+
+// Sidecar subtitles --------------------------------------------------------------------------------
+
+@derive(Eq, Show)
+pub struct Side { pub path: str, pub label: str, pub language: str }
+
+/// Subtitle files beside a video: `Heat (1995).en.srt`, `Heat (1995).forced.eng.ass`.
+pub fn sidecars(path: str) -> Vec<Side> needs { std.sys.Fs } {
+    let dir = bleam.server.names.folder(path)
+    let stem = bleam.server.names.stem(path)
+    let names: Vec<str> = []
+    for e in std.sys.Fs.list(dir) ?? [] { names.push(e.name.clone()) }
+    names.sort()
+    let out: Vec<Side> = []
+    for name in names {
+        let ext = bleam.server.names.extension(name)
+        if !(ext == "srt" || ext == "vtt" || ext == "ass" || ext == "ssa") || !name.starts_with(stem) { continue }
+        let own = bleam.server.names.stem(name)
+        let tail = own[stem.len()..].clone()
+        // `Film 2.srt` isn't a subtitle of `Film.mkv`.
+        if tail != "" && !tail.starts_with(".") { continue }
+        let language = ""
+        let forced = false
+        let sdh = false
+        for w in tail.split(".") {
+            let low = std.text.ascii_lower_str(w)
+            if low == "forced" { forced = true }
+            else if low == "sdh" || low == "cc" || low == "hi" && language != "" { sdh = true }
+            else if low.len() >= 2 && low.len() <= 3 && bleam.server.media.language_name(low) != low && language == "" { language = low.clone() }
+        }
+        let label = bleam.server.media.language_name(language)
+        if label == "" { label = "Subtitles" }
+        if forced { label.push(", Forced") }
+        if sdh { label.push(", SDH") }
+        out.push(Side { path: "$dir/$name", label, language: bleam.server.media.language_tag(language) })
+    }
+    out
+}
+
+/// The path of one subtitle as WebVTT, converting it on first use.
+pub fn subtitle(data: str, hub: bleam.server.hub.Hub, id: str, index: i64) -> str
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { bleam.server.auth.Refused }
+{
+    let found = hub.with({ mut s =>
+        match s.play(id) { .Some(i) => Option<(str, i64)>.Some((s.plays[i].path.clone(), s.plays[i].file)), .None => Option<(str, i64)>.None }
+    })
+    let .Some(src) = found else { fail bleam.server.auth.no(404, "This playback has ended.") }
+    let source = src.0.clone()
+    let map = "0:$index"
+    let name = "${src.1}-$index"
+    if index >= SIDECAR {
+        let sides = sidecars(source)
+        let i = (index - SIDECAR).to_u64()
+        if i >= sides.len() { fail bleam.server.auth.no(404, "That subtitle file is gone.") }
+        source = sides[i].path.clone()
+        map = "0:0"
+        name = bleam.server.art.version_of(source, (std.sys.Fs.stat(source) catch { _ => fail bleam.server.auth.no(404, "That subtitle file is gone.") }).modified.ns)
+    }
+    let out = "$data/cache/subtitles/$name.vtt"
+    if std.sys.Fs.exists(out) ?? false { return out }
+    // Two viewers may ask at once: each writes its own file, and the last rename wins.
+    let partial = "$out.${bleam.server.schema.now()}.part"
+    let cmd = std.sys.command("ffmpeg")
+    for a in ["-v", "error", "-nostdin", "-y", "-i", "file:$source", "-map", map.clone(), "-c:s", "webvtt", "-f", "webvtt", "file:$partial"] { cmd.args.push(a.clone()) }
+    std.sys.timeout(mut cmd, 300_000_000_000)
+    let done: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+    if done is .None {
+        std.sys.Fs.remove(partial) ?? ()
+        fail bleam.server.auth.no(422, "These subtitles can't be read.")
+    }
+    std.sys.Fs.rename(partial, out) catch { _ => fail bleam.server.auth.no(500, "The subtitles couldn't be saved.") }
+    out
+}
+
+// Segments -----------------------------------------------------------------------------------------
+
+/// What to do about a segment someone asked for.
+@derive(Eq, Show)
+pub enum Look {
+    Gone
+    Ready { folder: str, names: Vec<str> }
+    Wait
+    Start { run: u64 }
+    Broken { why: str }
+}
+
+/// Decides without waiting. A new run is recorded here, so two requests never start the same one.
+pub fn look(mut p: bleam.server.hub.Play, k: i64, data: str) -> Look {
+    let i = k.to_u64()
+    if k < 0 || i + 1 >= p.bounds.len() { return .Gone }
+    p.wanted = k
+    let a = p.bounds[i]
+    let b = p.bounds[i + 1]
+    let last = i + 2 == p.bounds.len()
+    for r in p.runs {
+        let names: Vec<str> = []
+        let end: i64 = 0
+        for q in r.pieces {
+            if q.start >= a - NEAR && (last || q.start < b - NEAR) {
+                names.push(q.name.clone())
+                end = q.start + q.length
+            }
+        }
+        let whole = if last { r.done } else { end >= b - NEAR || r.done }
+        if names.len() > 0 && whole { return .Ready { folder: r.folder.clone(), names } }
+    }
+    let n = p.runs.len()
+    if n > 0 {
+        let r = p.runs[n - 1]
+        if r.failed != "" { return .Broken(r.failed.clone()) }
+        if !r.done && r.from <= a + NEAR {
+            let head = if r.pieces.len() > 0 { r.pieces[r.pieces.len() - 1].start + r.pieces[r.pieces.len() - 1].length } else { r.from }
+            // Copying runs far faster than playing, so it is worth waiting for a longer way.
+            let reach: i64 = if p.plan.copy_video { 180_000 } else { 24_000 }
+            if a - head <= reach { return .Wait }
+        }
+        if r.done && r.from <= a + NEAR { return .Gone }
+    }
+    let id = p.next_run
+    p.next_run += 1
+    p.runs.push(bleam.server.hub.Run { id, folder: "$data/cache/play/${p.id}/$id", from: a, paused: false, pieces: [], done: false, failed: "" })
+    .Start(id)
+}
+
+/// The bytes of segment `k`, converting them first when needed.
+pub fn segment(data: str, hub: bleam.server.hub.Hub, id: str, k: i64) -> Vec<u8>
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Random } fails { bleam.server.auth.Refused }
+{
+    let ready = await_segment(data, hub, id, k)?
+    let head = read(ready.0, "init.mp4")?
+    let ts = bleam.server.fmp4.tracks(head)
+    let out = std.bytes.Bytes.new()
+    for name in ready.1 { bleam.server.fmp4.append(mut out, read(ready.0, name)?, ts) }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// The header every segment of this playback shares.
+pub fn header(data: str, hub: bleam.server.hub.Hub, id: str) -> Vec<u8>
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Random } fails { bleam.server.auth.Refused }
+{
+    // Any run's header will do. Without one, start where the viewer is about to.
+    let from = hub.with({ mut s => match s.play(id) {
+        .Some(i) => bleam.server.hls.segment_at(s.plays[i].bounds, s.plays[i].position).to_i64(),
+        .None => -1,
+    } })
+    let ready = await_segment(data, hub, id, from)?
+    bleam.server.fmp4.header(read(ready.0, "init.mp4")?)
+}
+
+priv fn read(folder: str, name: str) -> Vec<u8> needs { std.sys.Fs } fails { bleam.server.auth.Refused } {
+    std.sys.Fs.read("$folder/$name") catch { _ => fail bleam.server.auth.no(404, "This playback has ended.") }
+}
+
+priv fn await_segment(data: str, hub: bleam.server.hub.Hub, id: str, k: i64) -> (str, Vec<str>)
+    needs { std.sys.Clock } fails { bleam.server.auth.Refused }
+{
+    let began = bleam.server.schema.now()
+    loop {
+        let now = bleam.server.schema.now()
+        let next = hub.with({ mut s =>
+            match s.play(id) {
+                .Some(i) => { s.plays[i].seen = now; look(mut s.plays[i], k, data) },
+                .None => Look.Gone,
+            }
+        })
+        match next {
+            .Ready { folder, names } => return (folder, names),
+            .Gone => fail bleam.server.auth.no(404, "This playback has ended."),
+            .Broken(why) => fail bleam.server.auth.no(500, "ffmpeg couldn't convert this title. $why"),
+            .Start(run) => {
+                let sent = hub.orders.try_send(bleam.server.hub.Order { play: id.clone(), run })
+                if sent is .Err(_) { fail bleam.server.auth.no(503, "The server is converting too many titles at once.") }
+            },
+            .Wait => {},
+        }
+        if now - began > PATIENCE { fail bleam.server.auth.no(503, "The server is taking too long to convert this title.") }
+        std.time.sleep(std.time.millis(60))
+    }
+}
+
+// The converter -----------------------------------------------------------------------------------
+
+/// Runs orders one after another until the channel closes. Several of these work side by side.
+pub fn converter(hub: bleam.server.hub.Hub, tools: bleam.server.convert.Tools) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    while (try hub.orders.recv()) is .Ok(o) { convert(o, hub, tools) }
+}
+
+priv struct Task { args: Vec<str>, folder: str, from: i64 }
+
+priv fn convert(o: bleam.server.hub.Order, hub: bleam.server.hub.Hub, tools: bleam.server.convert.Tools) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let task = hub.with({ mut s => match s.play(o.play) {
+        .Some(i) => find_task(s.plays[i], o.run, tools),
+        .None => Option<Task>.None,
+    } })
+    let .Some(t) = task else { return }
+    std.sys.Fs.make_dir_all(t.folder) catch { _ => return finish(hub, o, "The data folder isn't writable.") }
+    let cmd = std.sys.command("ffmpeg")
+    cmd.args = t.args.clone()
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .File { path: "${t.folder}/log.txt" }, own_group: false, reset_sigpipe: true }
+    let child = std.sys.spawn_io(cmd, options) catch { _ => return finish(hub, o, "ffmpeg isn't installed.") }
+    let pid = child.pid().to_u64()
+    let origin: i64 = -1
+    let paused = false
+    loop {
+        let exit: Option<std.sys.Exit> = child.wait_within(120_000_000) ?? .None
+        let list = std.sys.Fs.read_text("${t.folder}/out.m3u8") ?? ""
+        if origin < 0 && list != "" {
+            let ts = bleam.server.fmp4.tracks(std.sys.Fs.read("${t.folder}/init.mp4") ?? [])
+            if ts.len() > 0 { origin = bleam.server.fmp4.origin(ts) }
+        }
+        let pieces = if origin >= 0 { bleam.server.hls.pieces(list, origin) } else { [] }
+        let ended = exit is .Some(_)
+        // `.None` means nobody needs this run any more.
+        let ahead = hub.with({ mut s => match s.play(o.play) {
+            .Some(i) => note(mut s.plays[i], o.run, pieces, ended),
+            .None => Option<i64>.None,
+        } })
+        if ended {
+            if pieces.len() == 0 && ahead is .Some(_) { finish(hub, o, last_line(std.sys.Fs.read_text("${t.folder}/log.txt") ?? "")) }
+            let _: Option<std.sys.Exit> = try child.close_exit()
+            return
+        }
+        let .Some(gap) = ahead else { child.abort(); return }
+        if !paused && gap > REST {
+            std.sys.Process.kill(pid, std.os.SIGSTOP) ?? ()
+            paused = true
+        } else if paused && gap < RESUME {
+            std.sys.Process.kill(pid, std.os.SIGCONT) ?? ()
+            paused = false
+        }
+    }
+}
+
+priv fn find_task(p: bleam.server.hub.Play, run: u64, tools: bleam.server.convert.Tools) -> Option<Task> {
+    for r in p.runs {
+        if r.id == run {
+            return .Some(Task { args: bleam.server.convert.arguments(p.plan, p.probe, p.path, r.from, r.folder, tools), folder: r.folder.clone(), from: r.from })
+        }
+    }
+    .None
+}
+
+/// Records what a run has finished. Answers how far it is ahead of the viewer, or `.None` when a
+/// later run took over.
+priv fn note(mut p: bleam.server.hub.Play, run: u64, pieces: Vec<bleam.server.hls.Piece>, ended: bool) -> Option<i64> {
+    let n = p.runs.len()
+    if n == 0 || p.runs[n - 1].id != run { return .None }
+    p.runs[n - 1].pieces = pieces.clone()
+    if ended { p.runs[n - 1].done = true }
+    let head = if pieces.len() > 0 { pieces[pieces.len() - 1].start + pieces[pieces.len() - 1].length } else { p.runs[n - 1].from }
+    let at = p.bounds[if p.wanted.to_u64() < p.bounds.len() { p.wanted.to_u64() } else { 0 }]
+    .Some(head - at)
+}
+
+priv fn finish(hub: bleam.server.hub.Hub, o: bleam.server.hub.Order, why: str) {
+    hub.with({ mut s =>
+        if s.play(o.play) is .Some(i) {
+            for r in mut s.plays[i].runs { if r.id == o.run { r.done = true; r.failed = if why == "" { "It stopped without saying why." } else { why.clone() } } }
+        }
+    })
+}
+
+priv fn last_line(log: str) -> str {
+    let lines = log.trim().lines()
+    if lines.len() == 0 { "" } else { lines[lines.len() - 1].clone() }
+}

@@ -1,0 +1,117 @@
+/// Segment boundaries and playlists.
+///
+/// A playlist lists the whole title before anything is converted, so players show the full
+/// length and can jump anywhere. That needs boundaries that are known up front: fixed steps when
+/// the picture is converted, and real keyframes when it is copied.
+namespace bleam.server.hls
+
+/// The shortest a segment gets, in milliseconds, unless the title ends.
+pub const TARGET: i64 = 4_000
+
+/// Starts of fixed-length segments covering `duration`, followed by `duration` itself.
+pub fn even(duration: i64) -> Vec<i64> {
+    let out: Vec<i64> = [0]
+    let at = TARGET
+    // A last segment under a second joins the one before it.
+    while at + 1_000 < duration {
+        out.push(at)
+        at += TARGET
+    }
+    out.push(if duration > 0 { duration } else { TARGET })
+    out
+}
+
+/// Starts of segments that each begin on a keyframe, followed by `duration` itself.
+pub fn on_keyframes(keys: Vec<i64>, duration: i64) -> Vec<i64> {
+    let out: Vec<i64> = [0]
+    let last: i64 = 0
+    for k in keys {
+        if k - last >= TARGET && k + 1_000 < duration {
+            out.push(k)
+            last = k
+        }
+    }
+    out.push(duration)
+    out
+}
+
+/// The segment holding `at`.
+pub fn segment_at(bounds: Vec<i64>, at: i64) -> u64 {
+    let n = bounds.len()
+    let found: u64 = 0
+    for i in 0..n { if i + 1 < n && bounds[i] <= at { found = i } }
+    found
+}
+
+/// `ms` as seconds with three decimals.
+pub fn seconds(ms: i64) -> str {
+    let frac = ms % 1_000
+    "${ms / 1_000}.${if frac < 100 { "0" } else { "" }}${if frac < 10 { "0" } else { "" }}$frac"
+}
+
+/// The picture playlist.
+pub fn media(bounds: Vec<i64>) -> str {
+    let longest: i64 = 1
+    for i in 1..bounds.len() {
+        let len = (bounds[i] - bounds[i - 1] + 999) / 1_000
+        if len > longest { longest = len }
+    }
+    let out = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:$longest\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MAP:URI=\"init.mp4\"\n"
+    for i in 1..bounds.len() {
+        out.push("#EXTINF:${seconds(bounds[i] - bounds[i - 1])},\n${i - 1}.m4s\n")
+    }
+    out.push("#EXT-X-ENDLIST\n")
+    out
+}
+
+/// A playlist of one WebVTT file as long as the title.
+pub fn subtitle(index: i64, duration: i64) -> str {
+    let whole = (duration + 999) / 1_000
+    "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:$whole\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:${seconds(duration)},\nsub-$index.vtt\n#EXT-X-ENDLIST\n"
+}
+
+/// The playlist a player opens first: the picture, plus every subtitle track.
+pub fn master(codecs: str, width: i64, height: i64, kbps: i64, subs: Vec<bleam.api.Subtitle>) -> str {
+    let out = "#EXTM3U\n#EXT-X-VERSION:7\n"
+    for s in subs {
+        let on = if s.default { "YES" } else { "NO" }
+        out.push("#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"${quoted(s.label)}\",LANGUAGE=\"${quoted(s.language)}\",DEFAULT=$on,AUTOSELECT=YES,URI=\"sub-${s.index}.m3u8\"\n")
+    }
+    out.push("#EXT-X-STREAM-INF:BANDWIDTH=${kbps * 1_000}")
+    if codecs != "" { out.push(",CODECS=\"$codecs\"") }
+    if width > 0 { out.push(",RESOLUTION=${width}x$height") }
+    if subs.len() > 0 { out.push(",SUBTITLES=\"subs\"") }
+    out.push("\nvideo.m3u8\n")
+    out
+}
+
+/// Attribute values can't hold quotes or line breaks.
+priv fn quoted(s: str) -> str { s.replace("\"", "'").replace("\n", " ").replace("\r", " ") }
+
+/// One finished file a converter wrote: where it starts on the title's clock and how long it is.
+@derive(Eq, Show)
+pub struct Piece {
+    pub name: str
+    pub start: i64
+    pub length: i64
+}
+
+/// Reads the playlist ffmpeg writes. `from` is where on the title's clock it started.
+pub fn pieces(playlist: str, from: i64) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    // Summed in microseconds, so rounding never builds up over a long title.
+    let at = from * 1_000
+    let length: i64 = -1
+    for line in playlist.lines_views() {
+        if line.starts_with("#EXTINF:") {
+            let rest = line[8..]
+            let end = rest.find(",") ?? rest.len()
+            length = ((std.num.parse_f64(rest[0..end]) ?? 0.0) * 1_000_000.0).to_i64()
+        } else if length >= 0 && line != "" && !line.starts_with("#") {
+            out.push(Piece { name: line.to_owned(), start: at / 1_000, length: length / 1_000 })
+            at += length
+            length = -1
+        }
+    }
+    out
+}

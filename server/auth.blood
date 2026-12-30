@@ -1,0 +1,166 @@
+/// Accounts, passwords and sessions.
+namespace bleam.server.auth
+
+/// A request the server won't do, with what to tell the person.
+@derive(Eq, Show)
+pub struct Refused { pub status: u16, pub message: str }
+
+pub fn no(status: u16, message: str) -> Refused { Refused { status, message: message.clone() } }
+
+/// Who is asking. `guest` holds a share token's item and can open nothing else.
+@derive(Eq, Show, sql.Row)
+pub struct Person {
+    pub id: i64
+    pub name: str
+    pub owner: bool
+    pub hue: i64
+    pub can_download: bool
+}
+
+/// Argon2id, OWASP's second profile: 19 MiB, two passes, one lane.
+priv const MEMORY: u32 = 19_456
+priv const PASSES: u32 = 2
+
+/// The shortest password accepted.
+pub const MIN_PASSWORD: u64 = 8
+
+pub fn random(n: u64) -> Vec<u8> needs { std.sys.Random } fails { Refused } {
+    std.sys.Random.bytes(n) catch { _ => fail no(500, "The system can't make random numbers.") }
+}
+
+/// A fresh secret for a session, invitation or link.
+pub fn token() -> str needs { std.sys.Random } fails { Refused } { std.enc.hex_str(random(24)?) }
+
+/// A code people can read out: no letters that look alike.
+pub fn code(n: u64) -> str needs { std.sys.Random } fails { Refused } {
+    let letters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    let out = ""
+    for b in random(n)? {
+        let i = b.to_u64() % 32
+        out.push(letters[i..i + 1])
+    }
+    out
+}
+
+/// What is stored for a secret: enough to recognise it, never the secret itself.
+pub fn digest(secret: str) -> str { std.enc.hex_32(std.crypto.sha256(secret)) }
+
+pub fn hash_password(password: str) -> str needs { std.sys.Random } fails { Refused } {
+    let salt = random(16)?
+    let key = std.crypto.argon2id(password, salt, MEMORY, PASSES, 1, 32) catch { _ => fail no(500, "The password couldn't be stored.") }
+    "argon2id:$MEMORY:$PASSES:${std.enc.hex_str(salt)}:${std.enc.hex_str(key)}"
+}
+
+pub fn check_password(password: str, stored: str) -> bool {
+    let parts = stored.split(":")
+    if parts.len() != 5 || parts[0] != "argon2id" { return false }
+    let memory = (std.num.parse_u64(parts[1]) ?? 0).to_u32()
+    let passes = (std.num.parse_u64(parts[2]) ?? 0).to_u32()
+    let salt = std.enc.hex_decode_vec(parts[3]) ?? []
+    let want = std.enc.hex_decode_vec(parts[4]) ?? []
+    if want.len() != 32 { return false }
+    let got = std.crypto.argon2id(password, salt, memory, passes, 1, 32) ?? []
+    std.crypto.ct_eq(got, want)
+}
+
+/// A name people sign in with, compared without case.
+pub fn name_key(name: str) -> str { std.text.lower(name.trim()) }
+
+pub fn check_name(name: str) -> str fails { Refused } {
+    let n = name.trim()
+    if n.char_count() < 1 || n.char_count() > 40 { fail no(400, "Use a name of 1 to 40 characters.") }
+    n
+}
+
+pub fn create_user(name: str, password: str, owner: bool, libraries: Vec<i64>) -> Person
+    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { Refused, sql.Error }
+{
+    let clean = check_name(name)?
+    if password.char_count() < MIN_PASSWORD { fail no(400, "Use a password of at least $MIN_PASSWORD characters.") }
+    let hashed = hash_password(password)?
+    let hue = (random(2)?[0].to_i64() * 360) / 256
+    let key = name_key(clean)
+    let at = bleam.server.schema.now()
+    let user = sql"INSERT INTO users(name, name_key, password, owner, hue, can_download, created_at)
+        VALUES($clean, $key, $hashed, $owner, $hue, $owner, $at)
+        RETURNING id, name, owner, hue, can_download".returning_one<Person>() catch {
+        sql.Error.UniqueViolation => fail no(409, "Someone already uses that name."),
+        e => fail e,
+    }
+    for lib in libraries { let _ = sql"INSERT OR IGNORE INTO access(user, library) VALUES(${user.id}, $lib)".exec()? }
+    user
+}
+
+@derive(sql.Row)
+priv struct Stored { id: i64, password: str }
+
+/// Signs in with a name and password. The answer never says which of the two was wrong.
+pub fn sign_in(name: str, password: str) -> Person needs { sql.Db, std.sys.Random } fails { Refused, sql.Error } {
+    let key = name_key(name)
+    let found = sql"SELECT id, password FROM users WHERE name_key = $key".query_opt<Stored>()?
+    let ok = match found {
+        .Some(u) => check_password(password, u.password),
+        .None => {
+            // Work as long for a name that doesn't exist, so timing can't list accounts.
+            let _ = hash_password(password)?
+            false
+        },
+    }
+    let .Some(u) = found else { fail no(401, "That name and password don't match.") }
+    if !ok { fail no(401, "That name and password don't match.") }
+    person(u.id)?
+}
+
+pub fn person(id: i64) -> Person needs { sql.Db } fails { sql.Error } {
+    sql"SELECT id, name, owner, hue, can_download FROM users WHERE id = $id".query_one<Person>()?
+}
+
+/// Opens a session on `device` and returns its token.
+pub fn open_session(user: i64, device: str) -> str needs { sql.Db, std.sys.Clock, std.sys.Random } fails { Refused, sql.Error } {
+    let secret = token()?
+    let hash = digest(secret)
+    let at = bleam.server.schema.now()
+    let label = if device.trim() == "" { "Unknown device" } else { device.trim() }
+    let short = label[0..label.floor_char_boundary(if label.len() < 80 { label.len() } else { 80 })].clone()
+    let _ = sql"INSERT INTO sessions(token_hash, user, device, created_at, seen_at) VALUES($hash, $user, $short, $at, $at)".exec()?
+    let _ = sql"UPDATE users SET last_seen = $at WHERE id = $user".exec()?
+    secret
+}
+
+@derive(sql.Row)
+priv struct Seen { session: i64, seen_at: i64, id: i64, name: str, owner: bool, hue: i64, can_download: bool, device: str }
+
+/// A signed-in request: who, and on what.
+@derive(Eq, Show)
+pub struct Caller { pub person: Person, pub session: i64, pub device: str }
+
+/// The caller behind a token, or a 401.
+pub fn caller(secret: str) -> Caller needs { sql.Db, std.sys.Clock } fails { Refused, sql.Error } {
+    if secret == "" { fail no(401, "Sign in to continue.") }
+    let hash = digest(secret)
+    let row = sql"SELECT s.id AS session, s.seen_at, s.device, u.id, u.name, u.owner, u.hue, u.can_download
+        FROM sessions s JOIN users u ON u.id = s.user WHERE s.token_hash = $hash".query_opt<Seen>()?
+    let .Some(r) = row else { fail no(401, "Sign in to continue.") }
+    let at = bleam.server.schema.now()
+    // Once a minute is precise enough, and keeps reads from becoming writes.
+    if at - r.seen_at > 60_000 {
+        let _ = sql"UPDATE sessions SET seen_at = $at WHERE id = ${r.session}".exec()?
+        let _ = sql"UPDATE users SET last_seen = $at WHERE id = ${r.id}".exec()?
+    }
+    Caller {
+        person: Person { id: r.id, name: r.name.clone(), owner: r.owner, hue: r.hue, can_download: r.can_download },
+        session: r.session, device: r.device.clone(),
+    }
+}
+
+/// The libraries `p` may open. Owners see all of them.
+pub fn libraries(p: Person) -> Vec<i64> needs { sql.Db } fails { sql.Error } {
+    let rows = if p.owner { sql"SELECT id FROM libraries ORDER BY id".query_as<Id>()? }
+        else { sql"SELECT library AS id FROM access WHERE user = ${p.id} ORDER BY library".query_as<Id>()? }
+    let out: Vec<i64> = []
+    for r in rows { out.push(r.id) }
+    out
+}
+
+@derive(sql.Row)
+pub struct Id { pub id: i64 }

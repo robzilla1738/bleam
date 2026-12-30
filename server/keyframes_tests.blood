@@ -1,0 +1,55 @@
+namespace bleam.server.keyframes
+
+priv fn u32be(mut b: std.bytes.Bytes, n: u32) { b.push_u32_be(n) }
+
+priv fn boxed(kind: str, move body: std.bytes.Bytes) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_u32_be((body.len() + 8).to_u32())
+    b.push_str(kind)
+    b.push_bytes(body)
+    b
+}
+
+priv fn table(kind: str, count: u32, cells: Vec<u32>) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_u32_be(0)
+    b.push_u32_be(count)
+    for c in cells { b.push_u32_be(c) }
+    boxed(kind, move b)
+}
+
+test "an MP4 index gives keyframe times" {
+    // Ten samples at 1000 ticks of a 24000 Hz clock; keyframes at samples 1, 5 and 9; each shown 2000 ticks late.
+    let stbl = std.bytes.Bytes.new()
+    stbl.push_bytes(table("stts", 1, [10, 1_000]))
+    stbl.push_bytes(table("ctts", 1, [10, 2_000]))
+    stbl.push_bytes(table("stss", 3, [1, 5, 9]))
+    let minf = boxed("stbl", move stbl)
+    let mdhd = std.bytes.Bytes.new()
+    for n in [0u32, 0, 0, 24_000, 10_000, 0] { mdhd.push_u32_be(n) }
+    let hdlr = std.bytes.Bytes.new()
+    hdlr.push_u32_be(0)
+    hdlr.push_u32_be(0)
+    hdlr.push_str("vide")
+    let mdia = std.bytes.Bytes.new()
+    mdia.push_bytes(boxed("mdhd", move mdhd))
+    mdia.push_bytes(boxed("hdlr", move hdlr))
+    mdia.push_bytes(boxed("minf", move minf))
+    let trak = std.bytes.Bytes.new()
+    trak.push_bytes(boxed("edts", table("elst", 1, [10_000, 2_000, 0x10000])))
+    trak.push_bytes(boxed("mdia", move mdia))
+    let all = boxed("trak", move trak)
+    assert moov(std.bytes.Bytes.into_vec(move all)) == [0, 166, 333]
+}
+
+test "damaged tables answer nothing" {
+    assert moov([0, 0, 0, 200, 0x74, 0x72, 0x61, 0x6b, 1, 2]) == []
+    assert moov([]) == []
+}
+
+test "a Matroska index gives keyframe times" {
+    // CuePoint { CueTime 2523, CueTrackPositions { CueTrack 1 } }
+    let b = b"\xbb\x89\xb3\x82\x09\xdb\xb7\x83\xf7\x81\x01"
+    assert cues(b, 1, 1_000_000) == [2_523]
+    assert cues(b, 2, 1_000_000) == []
+}

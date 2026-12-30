@@ -1,0 +1,100 @@
+/// Artwork: where it comes from, how it is stored, and which colours it gives a title.
+///
+/// Every picture is converted to JPEG once and kept in the data folder. Smaller sizes are made
+/// the first time a client asks for them.
+namespace bleam.server.art
+
+/// Widths clients may ask for. A fixed list keeps the cache small.
+priv const WIDTHS: [i64; 6] = [160, 320, 480, 780, 1280, 1920]
+
+priv const IMAGES: [str; 4] = ["jpg", "jpeg", "png", "webp"]
+
+pub fn stored(data: str, item: i64, kind: str, version: str) -> str { "$data/art/$item-$kind-$version.jpg" }
+
+/// A name for this exact source, so a replaced picture gets a new address.
+pub fn version_of(source: str, stamp: i64) -> str {
+    let full = std.enc.hex_32(std.crypto.sha256("$source|$stamp"))
+    full[0..12].clone()
+}
+
+priv fn ffmpeg(args: Vec<str>, seconds: u64) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command("ffmpeg")
+    for a in ["-v", "error", "-nostdin", "-y", "-threads", "2"] { cmd.args.push(a.clone()) }
+    for a in args { cmd.args.push(a.clone()) }
+    std.sys.timeout(mut cmd, seconds * 1_000_000_000)
+    let done: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+    done is .Some(_)
+}
+
+/// Runs `args` into a temporary file beside `out`, then moves it into place.
+priv fn make(move args: Vec<str>, out: str, seconds: u64) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let partial = "$out.part.jpg"
+    args.push("file:$partial")
+    if !ffmpeg(args, seconds) {
+        std.sys.Fs.remove(partial) ?? ()
+        return false
+    }
+    let moved: Option<()> = try std.sys.Fs.rename(partial, out)
+    moved is .Some(_)
+}
+
+priv fn width_limit(kind: str) -> str {
+    if kind == "poster" { "scale='min(1000,iw)':-2" } else { "scale='min(1920,iw)':-2" }
+}
+
+/// Stores the picture at `source`; answers whether it was readable.
+pub fn from_image(source: str, out: str, kind: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    // `pattern_type none` keeps a `%` in a file name from being read as a number pattern.
+    make(["-f", "image2", "-pattern_type", "none", "-i", source.clone(), "-frames:v", "1", "-vf", width_limit(kind), "-q:v", "3"], out, 60)
+}
+
+/// Stores a cover embedded in the media file as stream `index`.
+pub fn from_stream(source: str, index: i64, out: str, kind: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    make(["-i", "file:$source", "-map", "0:$index", "-frames:v", "1", "-vf", width_limit(kind), "-q:v", "3"], out, 60)
+}
+
+/// Stores a telling frame from about a fifth of the way in.
+pub fn from_frame(source: str, duration: i64, out: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let at = bleam.server.hls.seconds(duration / 5)
+    // `thumbnail` picks the frame that differs most from a flat average, which avoids fades and black.
+    make(["-ss", at, "-i", "file:$source", "-map", "0:V:0", "-an", "-sn", "-vf", "thumbnail=48,scale='min(1920,iw*sar)':-2,setsar=1", "-frames:v", "1", "-q:v", "3"], out, 120)
+}
+
+/// The two colours of a stored picture.
+pub fn colours(path: str, seed: u64) -> bleam.server.palette.Palette needs { std.sys.Process } {
+    let cmd = std.sys.command("ffmpeg")
+    for a in ["-v", "error", "-nostdin", "-i", "file:$path", "-vf", "scale=40:40:flags=area", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"] { cmd.args.push(a.clone()) }
+    std.sys.timeout(mut cmd, 30_000_000_000)
+    let out = std.sys.run_bytes(cmd, 65_536) catch { _ => return bleam.server.palette.fallback(seed) }
+    if out.stdout.len() < 4_800 { return bleam.server.palette.fallback(seed) }
+    bleam.server.palette.from_pixels(out.stdout, seed)
+}
+
+/// The path of a picture no wider than `width`, made on first use.
+pub fn sized(data: str, item: i64, kind: str, version: str, width: i64) -> str needs { std.sys.Fs, std.sys.Process } {
+    let original = stored(data, item, kind, version)
+    if width <= 0 { return original }
+    let w: i64 = WIDTHS[WIDTHS.len() - 1]
+    for i in 0..WIDTHS.len() {
+        let at = WIDTHS.len() - 1 - i
+        if WIDTHS[at] >= width { w = WIDTHS[at] }
+    }
+    if (kind == "poster" && w >= 1_000) || w >= 1_920 { return original }
+    let small = "$data/cache/art/$item-$kind-$version-$w.jpg"
+    if std.sys.Fs.exists(small) ?? false { return small }
+    // Two requests may race here; both write the same picture and the last rename wins.
+    if make(["-i", "file:$original", "-vf", "scale='min($w,iw)':-2:flags=lanczos", "-q:v", "4"], small, 30) { small } else { original }
+}
+
+/// The first of `names` that exists in `dir` with an image extension.
+pub fn beside(dir: str, entries: Vec<str>, names: Vec<str>) -> Option<str> {
+    for want in names {
+        for e in entries {
+            let low = std.text.ascii_lower_str(e)
+            for ext in IMAGES {
+                if low == "${std.text.ascii_lower_str(want)}.$ext" { return .Some("$dir/$e") }
+            }
+        }
+    }
+    .None
+}

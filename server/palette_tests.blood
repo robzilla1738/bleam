@@ -1,0 +1,30 @@
+namespace bleam.server.palette
+
+priv fn field(r: u8, g: u8, b: u8, n: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for _ in 0..n { out.push(r); out.push(g); out.push(b) }
+    out
+}
+
+test "a red poster gives a red accent" {
+    let p = from_pixels(field(200, 30, 20, 100), 1)
+    let r = p.tint >> 16
+    let g = (p.tint >> 8) & 0xff
+    let b = p.tint & 0xff
+    assert r > g && r > b && r > 200
+}
+
+test "a small vivid area beats a grey field" {
+    let px = field(120, 120, 122, 900)
+    px.append_move(field(20, 90, 230, 60))
+    let p = from_pixels(px, 1)
+    assert (p.tint & 0xff) > (p.tint >> 16)
+}
+
+test "grey artwork stays quiet, and titles without any still differ" {
+    let p = from_pixels(field(90, 90, 90, 100), 3)
+    let r = p.tint >> 16
+    let b = p.tint & 0xff
+    assert b >= r && b - r < 40
+    assert fallback(1) != fallback(2)
+}

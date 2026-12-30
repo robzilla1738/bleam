@@ -1,0 +1,140 @@
+/// What the server keeps in memory: who is watching what, scans in progress, TVs waiting to be
+/// linked, and recent sign-in failures. Losing it costs nobody any data.
+namespace bleam.server.hub
+
+/// A run of the converter for one playback: files it has finished, from `from` on.
+pub struct Run {
+    pub id: u64
+    pub folder: str
+    /// Where it was asked to start, in milliseconds.
+    pub from: i64
+    pub paused: bool
+    pub pieces: Vec<bleam.server.hls.Piece>
+    pub done: bool
+    pub failed: str
+}
+
+/// One playback, from pressing Play until it stops or goes quiet.
+pub struct Play {
+    pub id: str
+    pub user: i64
+    pub user_name: str
+    pub hue: i64
+    pub device: str
+    pub item: i64
+    pub card: bleam.api.Card
+    pub file: i64
+    pub path: str
+    pub probe: bleam.server.media.Probe
+    pub plan: bleam.server.decide.Plan
+    pub bounds: Vec<i64>
+    pub subtitles: Vec<bleam.api.Subtitle>
+    pub started_at: i64
+    /// When a request or a progress report last arrived.
+    pub seen: i64
+    pub position: i64
+    pub state: str
+    /// Time actually spent playing.
+    pub watched: i64
+    pub reported: i64
+    pub runs: Vec<Run>
+    /// The segment asked for last, which decides how far ahead to convert.
+    pub wanted: i64
+    pub next_run: u64
+}
+
+pub struct Pending {
+    pub code: str
+    pub secret: str
+    pub device: str
+    pub created_at: i64
+    pub user: i64
+}
+
+pub struct Failures { pub key: str, pub count: i64, pub until: i64 }
+
+pub struct State {
+    pub plays: Vec<Play>
+    pub scans: Vec<bleam.api.Scan>
+    pub pending: Vec<Pending>
+    pub failures: Vec<Failures>
+    /// Libraries waiting to be scanned.
+    pub queue: Vec<i64>
+    /// Files whose subtitles are being extracted.
+    pub extracting: Vec<i64>
+    pub stopping: bool
+}
+
+pub fn State.new() -> State {
+    State { plays: [], scans: [], pending: [], failures: [], queue: [], extracting: [], stopping: false }
+}
+
+/// A converter run to start, by playback and run number.
+pub struct Order { pub play: str, pub run: u64 }
+
+/// What every part of the server shares.
+pub linear struct Hub {
+    pub state: Shared<Mutex<State>>
+    pub orders: std.sync.Channel<Order>
+}
+
+pub fn Hub.new() -> Hub { Hub { state: Shared.new_mutex(State.new()), orders: std.sync.Channel.new<Order>(64) } }
+pub fn Hub.close(move h: Hub) {
+    let Hub { state, orders } = move h
+    Shared.release_mutex(move state)
+    std.sync.Channel.release(move orders)
+}
+
+/// Runs `f` on the state, holding its lock. Keep `f` short: it blocks everyone else.
+pub fn Hub.with<R>(h: Hub, f: (mut State) -> R) -> R { h.state.with_mutex(f) }
+
+pub fn State.play(mut s: State, id: str) -> Option<u64> { s.plays.find_index({ p => p.id == id }) }
+
+/// Files to clean up and history to write after a playback ends.
+pub struct Ended { pub id: str, pub user: i64, pub item: i64, pub watched: i64 }
+
+/// Drops playbacks that went quiet: ten minutes while paused, ninety seconds otherwise.
+pub fn State.reap(mut s: State, now: i64) -> Vec<Ended> {
+    let out: Vec<Ended> = []
+    let keep: Vec<Play> = []
+    for p in move std.mem.replace(mut s.plays, []) {
+        let patience: i64 = if p.state == "paused" { 600_000 } else { 90_000 }
+        if p.state == "stopped" || now - p.seen > patience {
+            out.push(Ended { id: p.id.clone(), user: p.user, item: p.item, watched: p.watched })
+        } else { keep.push(move p) }
+    }
+    s.plays = keep
+    s.pending.retain({ p => now - p.created_at < 600_000 })
+    s.failures.retain({ f => f.until > now })
+    out
+}
+
+/// How many wrong passwords a name gets before it has to wait.
+priv const TRIES: i64 = 8
+
+/// Whether sign-ins for `key` have to wait.
+pub fn State.blocked(s: State, key: str, now: i64) -> bool {
+    for f in s.failures { if f.key == key { return f.count >= TRIES && f.until > now } }
+    false
+}
+
+/// Notes a wrong password. Enough of them close the name for fifteen minutes.
+pub fn State.failed(mut s: State, key: str, now: i64) {
+    for f in mut s.failures {
+        if f.key == key {
+            f.count += 1
+            f.until = now + 900_000
+            return
+        }
+    }
+    s.failures.push(Failures { key: key.clone(), count: 1, until: now + 900_000 })
+}
+
+pub fn State.succeeded(mut s: State, key: str) { s.failures.retain({ f => f.key != key }) }
+
+/// Queues a scan unless one is already waiting or running.
+pub fn State.request_scan(mut s: State, library: i64) {
+    if s.queue.contains(library) { return }
+    for r in s.scans { if r.library == library { return } }
+    s.queue.push(library)
+}

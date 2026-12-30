@@ -1,0 +1,326 @@
+/// Reads where a video's keyframes are from its container's own index.
+///
+/// MP4 lists them in the `moov` box and Matroska in its cues, so this takes a few small reads
+/// even for a very large file. A file without an index answers an empty list.
+namespace bleam.server.keyframes
+
+/// The most index data read from one file.
+priv const MAX_INDEX: u64 = 96 * 1024 * 1024
+
+/// Keyframe times in milliseconds, in order.
+pub fn read(path: str) -> Vec<i64> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let size = std.sys.Fs.size(fd)?
+    let head = chunk(fd, 0, 16)?
+    if head.len() < 16 { return [] }
+    if be(head, 0, 4) == 0x1a45dfa3 { return matroska(fd, size)? }
+    mp4(fd, size)?
+}
+
+priv fn chunk(fd: std.os.Fd, at: u64, len: u64) -> Vec<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let into = std.bytes.Bytes.with_capacity(len)
+    while into.len() < len {
+        let n = std.sys.Fs.read_at(fd, at + into.len(), len - into.len(), mut into)?
+        if n == 0 { break }
+    }
+    std.bytes.Bytes.into_vec(move into)
+}
+
+/// The big-endian number in `len` bytes at `at`, or 0 when they aren't all there.
+priv fn be(b: [u8], at: u64, len: u64) -> u64 {
+    if at + len > b.len() { return 0 }
+    let n: u64 = 0
+    for i in 0..len { n = (n << 8) | b[at + i].to_u64() }
+    n
+}
+
+// MP4 -------------------------------------------------------------------------------------------
+
+@derive(Copy)
+priv struct Part { kind: u64, body: u64, end: u64 }
+
+/// The box at `at`, or `.None` when what is there isn't one.
+priv fn part_at(b: [u8], at: u64, limit: u64) -> Option<Part> {
+    if at + 8 > limit || limit > b.len() { return .None }
+    let size = be(b, at, 4)
+    let kind = be(b, at + 4, 4)
+    let body = at + 8
+    if size == 1 { size = be(b, at + 8, 8); body = at + 16 }
+    if size == 0 { size = limit - at }
+    if size < body - at || size > limit - at { return .None }
+    .Some(Part { kind, body, end: at + size })
+}
+
+/// The first box called `kind` inside `[from, limit)`.
+priv fn child(b: [u8], from: u64, limit: u64, kind: u64) -> Option<Part> {
+    let at = from
+    while part_at(b, at, limit) is .Some(p) {
+        if p.kind == kind { return .Some(p) }
+        at = p.end
+    }
+    .None
+}
+
+priv const MOOV: u64 = 0x6d6f6f76
+priv const TRAK: u64 = 0x7472616b
+priv const MDIA: u64 = 0x6d646961
+priv const MDHD: u64 = 0x6d646864
+priv const HDLR: u64 = 0x68646c72
+priv const VIDE: u64 = 0x76696465
+priv const MINF: u64 = 0x6d696e66
+priv const STBL: u64 = 0x7374626c
+priv const STTS: u64 = 0x73747473
+priv const CTTS: u64 = 0x63747473
+priv const STSS: u64 = 0x73747373
+priv const EDTS: u64 = 0x65647473
+priv const ELST: u64 = 0x656c7374
+
+priv fn mp4(fd: std.os.Fd, size: u64) -> Vec<i64> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let at: u64 = 0
+    while at + 8 <= size {
+        let h = chunk(fd, at, 16)?
+        let len = be(h, 0, 4)
+        let skip: u64 = 8
+        if len == 1 { len = be(h, 8, 8); skip = 16 }
+        if len == 0 { len = size - at }
+        if len < skip || len > size - at { return [] }
+        if be(h, 4, 4) == MOOV {
+            if len > MAX_INDEX { return [] }
+            return moov(chunk(fd, at + skip, len - skip)?)
+        }
+        at += len
+    }
+    []
+}
+
+/// Keyframe times from the contents of a `moov` box.
+pub fn moov(b: Vec<u8>) -> Vec<i64> {
+    let at: u64 = 0
+    while part_at(b, at, b.len()) is .Some(p) {
+        if p.kind == TRAK {
+            let keys = track(b, p)
+            if keys.len() > 0 { return keys }
+        }
+        at = p.end
+    }
+    []
+}
+
+priv fn track(b: [u8], trak: Part) -> Vec<i64> {
+    let .Some(mdia) = child(b, trak.body, trak.end, MDIA) else { return [] }
+    let .Some(hdlr) = child(b, mdia.body, mdia.end, HDLR) else { return [] }
+    if be(b, hdlr.body + 8, 4) != VIDE { return [] }
+    let .Some(mdhd) = child(b, mdia.body, mdia.end, MDHD) else { return [] }
+    let scale = if be(b, mdhd.body, 1) == 1 { be(b, mdhd.body + 20, 4) } else { be(b, mdhd.body + 12, 4) }
+    if scale == 0 { return [] }
+    let .Some(minf) = child(b, mdia.body, mdia.end, MINF) else { return [] }
+    let .Some(stbl) = child(b, minf.body, minf.end, STBL) else { return [] }
+    let .Some(stss) = child(b, stbl.body, stbl.end, STSS) else { return [] }
+    let .Some(stts) = child(b, stbl.body, stbl.end, STTS) else { return [] }
+    let ctts = child(b, stbl.body, stbl.end, CTTS)
+    let shift = edit_start(b, trak)
+
+    let out: Vec<i64> = []
+    let count = be(b, stss.body + 4, 4)
+    if stss.body + 8 + count * 4 > stss.end { return [] }
+    // Both tables are runs; the keyframes come in order, so one pass over each is enough.
+    let dt = Runs.new(stts)
+    let ct = Runs.new(ctts ?? Part { kind: 0, body: 0, end: 0 })
+    for i in 0..count {
+        let sample = be(b, stss.body + 8 + i * 4, 4)
+        if sample == 0 { return [] }
+        let dts = dt.sum_before(b, sample - 1)
+        let cts = if ctts is .Some(_) { ct.value_at(b, sample - 1) } else { 0 }
+        let pts = dts + cts - shift
+        let ms = (if pts > 0 { pts } else { 0 }) * 1_000 / scale.to_i64()
+        out.push(ms)
+    }
+    out
+}
+
+/// Where the first real edit starts, in the track's own time.
+priv fn edit_start(b: [u8], trak: Part) -> i64 {
+    let .Some(edts) = child(b, trak.body, trak.end, EDTS) else { return 0 }
+    let .Some(elst) = child(b, edts.body, edts.end, ELST) else { return 0 }
+    let wide = be(b, elst.body, 1) == 1
+    let n = be(b, elst.body + 4, 4)
+    let step: u64 = if wide { 20 } else { 12 }
+    for i in 0..n {
+        let at = elst.body + 8 + i * step
+        if at + step > elst.end { return 0 }
+        let time = if wide { be(b, at + 8, 8).to_i64() } else { be(b, at + 4, 4).to_u32().to_i32().to_i64() }
+        if time >= 0 { return time }
+    }
+    0
+}
+
+/// A cursor over a table of `(count, value)` runs.
+priv struct Runs {
+    table: Part
+    n: u64 = 0
+    row: u64 = 0
+    /// Samples before the current row, and the sum of their values.
+    seen: u64 = 0
+    total: i64 = 0
+}
+
+priv fn Runs.new(table: Part) -> Runs { Runs { table } }
+
+/// Moves to the row holding sample `i`; `false` past the end.
+priv fn Runs.seek(mut r: Runs, b: [u8], i: u64) -> bool {
+    let rows = be(b, r.table.body + 4, 4)
+    while r.row < rows {
+        let at = r.table.body + 8 + r.row * 8
+        if at + 8 > r.table.end { return false }
+        let count = be(b, at, 4)
+        if i < r.seen + count { return true }
+        r.seen += count
+        r.total += count.to_i64() * be(b, at + 4, 4).to_i64()
+        r.row += 1
+    }
+    false
+}
+
+priv fn Runs.sum_before(mut r: Runs, b: [u8], i: u64) -> i64 {
+    if !r.seek(b, i) { return r.total }
+    r.total + (i - r.seen).to_i64() * be(b, r.table.body + 8 + r.row * 8 + 4, 4).to_i64()
+}
+
+priv fn Runs.value_at(mut r: Runs, b: [u8], i: u64) -> i64 {
+    if !r.seek(b, i) { return 0 }
+    be(b, r.table.body + 8 + r.row * 8 + 4, 4).to_u32().to_i32().to_i64()
+}
+
+// Matroska and WebM -----------------------------------------------------------------------------
+
+@derive(Copy)
+priv struct Element { id: u64, body: u64, end: u64 }
+
+priv const SEGMENT: u64 = 0x18538067
+priv const SEEK_HEAD: u64 = 0x114d9b74
+priv const SEEK: u64 = 0x4dbb
+priv const SEEK_ID: u64 = 0x53ab
+priv const SEEK_POSITION: u64 = 0x53ac
+priv const INFO: u64 = 0x1549a966
+priv const TIMESTAMP_SCALE: u64 = 0x2ad7b1
+priv const TRACKS: u64 = 0x1654ae6b
+priv const TRACK_ENTRY: u64 = 0xae
+priv const TRACK_NUMBER: u64 = 0xd7
+priv const TRACK_TYPE: u64 = 0x83
+priv const CUES: u64 = 0x1c53bb6b
+priv const CUE_POINT: u64 = 0xbb
+priv const CUE_TIME: u64 = 0xb3
+priv const CUE_POSITIONS: u64 = 0xb7
+priv const CUE_TRACK: u64 = 0xf7
+
+/// The element at `at`. `end` may lie past the bytes in hand; an unknown length ends at the maximum.
+priv fn element(b: [u8], at: u64) -> Option<Element> {
+    if at >= b.len() { return .None }
+    let lead = b[at]
+    let n: u64 = if lead >= 0x80 { 1 } else if lead >= 0x40 { 2 } else if lead >= 0x20 { 3 } else if lead >= 0x10 { 4 } else { 0 }
+    if n == 0 || at + n >= b.len() { return .None }
+    let id = be(b, at, n)
+    let first = b[at + n]
+    let len: u64 = 1
+    let mask: u8 = 0x80
+    while len <= 8 && (first & mask) == 0 { len += 1; mask = mask >> 1 }
+    if len > 8 || at + n + len > b.len() { return .None }
+    let size = be(b, at + n, len) & ((1u64 << (7 * len)) - 1)
+    let body = at + n + len
+    let unknown = size == (1u64 << (7 * len)) - 1
+    .Some(Element { id, body, end: if unknown || size > std.u32.MAX.to_u64() * 4_096 { std.u64.MAX } else { body + size } })
+}
+
+priv fn number(b: [u8], e: Element) -> u64 {
+    if e.end - e.body > 8 { 0 } else { be(b, e.body, e.end - e.body) }
+}
+
+/// The first child of `[from, limit)` called `id`.
+priv fn find(b: [u8], from: u64, limit: u64, id: u64) -> Option<Element> {
+    let at = from
+    let stop = if limit < b.len() { limit } else { b.len() }
+    while at < stop {
+        let .Some(e) = element(b, at) else { return .None }
+        if e.id == id { return .Some(e) }
+        if e.end <= at || e.end > stop { return .None }
+        at = e.end
+    }
+    .None
+}
+
+priv fn matroska(fd: std.os.Fd, size: u64) -> Vec<i64> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let b = chunk(fd, 0, if size < 1_048_576 { size } else { 1_048_576 })?
+    let .Some(ebml) = element(b, 0) else { return [] }
+    let .Some(segment) = find(b, ebml.end, b.len(), SEGMENT) else { return [] }
+    let start = segment.body
+    let scale: u64 = 1_000_000
+    let video: u64 = 0
+    let cues_at: u64 = 0
+    let at = start
+    while element(b, at) is .Some(e) {
+        match e.id {
+            SEEK_HEAD => { cues_at = seek_to(b, e, CUES) },
+            INFO => { if find(b, e.body, e.end, TIMESTAMP_SCALE) is .Some(s) { scale = number(b, s) } },
+            TRACKS => { video = video_track(b, e) },
+            CUES => { cues_at = at - start },
+            _ => {},
+        }
+        if e.end > b.len() || (video > 0 && cues_at > 0) { break }
+        at = e.end
+    }
+    if cues_at == 0 || video == 0 || scale == 0 { return [] }
+    let head = chunk(fd, start + cues_at, 16)?
+    let .Some(c) = element(head, 0) else { return [] }
+    if c.id != CUES || c.end > MAX_INDEX { return [] }
+    cues(chunk(fd, start + cues_at + c.body, c.end - c.body)?, video, scale)
+}
+
+priv fn seek_to(b: [u8], head: Element, id: u64) -> u64 {
+    let at = head.body
+    while at < head.end && at < b.len() {
+        let .Some(e) = element(b, at) else { return 0 }
+        if e.id == SEEK {
+            if find(b, e.body, e.end, SEEK_ID) is .Some(i) && find(b, e.body, e.end, SEEK_POSITION) is .Some(p) {
+                if number(b, i) == id { return number(b, p) }
+            }
+        }
+        at = e.end
+    }
+    0
+}
+
+priv fn video_track(b: [u8], tracks: Element) -> u64 {
+    let at = tracks.body
+    while at < tracks.end && at < b.len() {
+        let .Some(e) = element(b, at) else { return 0 }
+        if e.id == TRACK_ENTRY {
+            if find(b, e.body, e.end, TRACK_TYPE) is .Some(t) && find(b, e.body, e.end, TRACK_NUMBER) is .Some(n) {
+                if number(b, t) == 1 { return number(b, n) }
+            }
+        }
+        at = e.end
+    }
+    0
+}
+
+/// Keyframe times from the contents of a `Cues` element.
+priv fn cues(b: [u8], video: u64, scale: u64) -> Vec<i64> {
+    let out: Vec<i64> = []
+    let at: u64 = 0
+    while element(b, at) is .Some(e) {
+        if e.end > b.len() { break }
+        if e.id == CUE_POINT {
+            if find(b, e.body, e.end, CUE_TIME) is .Some(t) && find(b, e.body, e.end, CUE_POSITIONS) is .Some(p) {
+                let mine = if find(b, p.body, p.end, CUE_TRACK) is .Some(n) { number(b, n) == video } else { true }
+                // Scales above a second per tick don't occur; the guard keeps the product in range.
+                let ticks = number(b, t)
+                if mine && ticks < 1_000_000_000_000 && scale < 1_000_000_000 {
+                    out.push((ticks.to_f64() * scale.to_f64() / 1_000_000.0).to_i64())
+                }
+            }
+        }
+        at = e.end
+    }
+    out
+}

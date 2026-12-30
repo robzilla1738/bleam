@@ -1,0 +1,12 @@
+namespace bleam.api
+
+test "a progress report survives the wire" {
+    let p = Progress { session: "s1", item: 7, position: 1_000, duration: 9_000, state: "paused" }
+    let back: Progress = std.json.decode(std.json.encode(p))?
+    assert back == p
+}
+
+test "optional parts of a sign-in may be missing" {
+    let c: Credentials = std.json.decode("{\"name\":\"ada\",\"password\":\"x\"}")?
+    assert c.device == ""
+}

@@ -1,0 +1,54 @@
+namespace bleam.server.decide
+
+priv fn file(container: str, video: str, audio: str, height: i64) -> bleam.server.media.Probe {
+    bleam.server.media.Probe {
+        container: container.clone(), duration: 60_000,
+        streams: [
+            bleam.server.media.Stream { index: 0, kind: "video", codec: video.clone(), width: height * 16 / 9, height },
+            bleam.server.media.Stream { index: 1, kind: "audio", codec: audio.clone(), channels: 6, default: true, language: "eng" },
+            bleam.server.media.Stream { index: 2, kind: "audio", codec: "aac", channels: 2, language: "fre" },
+        ],
+    }
+}
+
+priv fn browser() -> bleam.api.Caps {
+    bleam.api.Caps { containers: ["mp4", "webm"], video: ["h264", "vp9"], audio: ["aac", "opus"], hls: false, max_height: 0 }
+}
+
+test "the original file plays when the device opens it" {
+    assert plan(file("mp4", "h264", "aac", 1080), browser(), 0, -1, true).mode == DIRECT
+}
+
+test "a container the device can't open is repackaged" {
+    let p = plan(file("mkv", "h264", "aac", 1080), browser(), 0, -1, true)
+    assert p.mode == REMUX && p.copy_video && p.copy_audio
+    assert p.reason == "Original quality, repackaged from MKV"
+}
+
+test "only the sound is converted when only the sound is at fault" {
+    let p = plan(file("mkv", "h264", "dts", 1080), browser(), 0, -1, true)
+    assert p.mode == REMUX && !p.copy_audio && p.audio == "aac"
+}
+
+test "another audio track needs repackaging" {
+    let p = plan(file("mp4", "h264", "aac", 1080), browser(), 0, 2, true)
+    assert p.mode == REMUX && p.audio_index == 2
+}
+
+test "conversion is the last resort" {
+    assert plan(file("mkv", "hevc", "aac", 2160), browser(), 0, -1, true).mode == TRANSCODE
+    assert plan(file("mkv", "h264", "aac", 1080), browser(), 0, -1, false).mode == TRANSCODE
+    let p = plan(file("mp4", "h264", "aac", 1080), browser(), 720, -1, true)
+    assert p.mode == TRANSCODE && p.height == 720 && p.reason == "Converted to 720p"
+}
+
+test "a device without H.264 gets VP9 and Opus" {
+    let caps = bleam.api.Caps { video: ["vp9"], audio: ["opus"], ..browser() }
+    let p = plan(file("mp4", "h264", "aac", 720), caps, 0, -1, true)
+    assert p.video == "vp9" && p.audio == "opus"
+}
+
+test "qualities stop below the source" {
+    assert qualities(1080) == [0, 720, 480, 360]
+    assert qualities(360) == [0]
+}

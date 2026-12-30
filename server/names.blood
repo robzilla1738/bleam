@@ -1,0 +1,346 @@
+/// Reads titles, years, seasons and episodes out of file names.
+///
+/// People name files in many ways. These rules cover the common ones and fall back to the
+/// file name itself, so every video ends up somewhere sensible even when nothing matches.
+namespace bleam.server.names
+
+/// What a file name says about a film or a home video.
+@derive(Eq, Show)
+pub struct Title {
+    pub title: str
+    pub year: i64 = 0
+    /// The id in `{tmdb-603}` or `[tmdbid=603]`, or 0.
+    pub tmdb: i64 = 0
+}
+
+/// What a path says about an episode. `last` is above `episode` for a file holding several.
+@derive(Eq, Show)
+pub struct Episode {
+    pub show: str
+    pub year: i64 = 0
+    pub tmdb: i64 = 0
+    pub season: i64
+    pub episode: i64
+    pub last: i64
+    pub title: str = ""
+}
+
+priv const VIDEO_EXTENSIONS: [str; 16] = ["mkv", "mp4", "m4v", "mov", "webm", "avi", "ts", "m2ts", "mts", "mpg", "mpeg", "wmv", "flv", "ogv", "3gp", "divx"]
+
+/// Release tags. The title ends at the first of these.
+priv const TAGS: [str; 58] = [
+    "2160p", "1440p", "1080p", "1080i", "720p", "576p", "576i", "480p", "480i", "4k", "8k", "uhd",
+    "bluray", "blu-ray", "bdrip", "brrip", "bdremux", "remux", "web", "web-dl", "webdl", "webrip", "hdtv",
+    "dvdrip", "dvd", "dvdscr", "hdrip", "x264", "x265", "h264", "h265", "hevc", "avc", "av1", "xvid", "divx",
+    "hdr", "hdr10", "hdr10+", "dv", "dovi", "sdr", "10bit", "8bit", "aac", "ac3", "eac3", "dts", "dts-hd",
+    "truehd", "atmos", "flac", "opus", "proper", "repack", "internal", "multi", "nf",
+]
+
+/// Folders that hold extras rather than the title itself.
+priv const EXTRA_FOLDERS: [str; 14] = [
+    "extras", "extra", "featurettes", "behind the scenes", "deleted scenes", "interviews", "scenes",
+    "shorts", "trailers", "trailer", "other", "sample", "samples", "bonus",
+]
+
+/// The last part of `path`.
+pub fn base(path: str) -> str {
+    let cut = path.rfind("/") ?? std.u64.MAX
+    if cut == std.u64.MAX { path.clone() } else { path[cut + 1..].clone() }
+}
+
+/// The folder holding `path`, or an empty text at the top.
+pub fn folder(path: str) -> str {
+    path[0..path.rfind("/") ?? 0].clone()
+}
+
+/// The lower-case extension of `path`, without its dot.
+pub fn extension(path: str) -> str {
+    let name = base(path)
+    let dot = name.rfind(".") ?? std.u64.MAX
+    if dot == std.u64.MAX { return "" }
+    let low = std.text.ascii_lower_str(name)
+    low[dot + 1..].clone()
+}
+
+/// `path`'s last part without its extension.
+pub fn stem(path: str) -> str {
+    let name = base(path)
+    let dot = name.rfind(".") ?? name.len()
+    if dot == 0 { name } else { name[0..dot].clone() }
+}
+
+/// Whether Bleam treats `path` as a video.
+pub fn is_video(path: str) -> bool {
+    let ext = extension(path)
+    if ext == "" || base(path).starts_with(".") { return false }
+    for e in VIDEO_EXTENSIONS { if ext == e { return true } }
+    false
+}
+
+/// Whether a folder or file name marks extras that don't belong in a library.
+pub fn is_extra(name: str) -> bool {
+    let low = std.text.ascii_lower_str(name)
+    for f in EXTRA_FOLDERS { if low == f { return true } }
+    for suffix in ["-trailer", ".trailer", "-sample", ".sample", "-featurette", "-behindthescenes", "-deleted", "-interview", "-scene", "-short"] {
+        if low.ends_with(suffix) { return true }
+    }
+    false
+}
+
+/// Reads a film's name. `folder_name` helps when the file itself is called `movie.mkv`.
+pub fn movie(path: str) -> Title {
+    let own = title_of(stem(path))
+    let dir = title_of(base(folder(path)))
+    let tmdb = if own.tmdb > 0 { own.tmdb } else { dir.tmdb }
+    // A folder that carries a year is the more deliberate name of the two.
+    if dir.year > 0 && own.year == 0 && dir.title != "" { return Title { tmdb, ..dir } }
+    if own.title == "" { return Title { title: stem(path), year: own.year, tmdb } }
+    Title { tmdb, ..own }
+}
+
+/// Reads the name of a home video: its file name with separators turned into spaces.
+pub fn clip(path: str) -> Title {
+    let t = spaced(stem(path))
+    Title { title: if t == "" { base(path) } else { t } }
+}
+
+/// Reads an episode from a path relative to its library, such as
+/// `Severance (2022)/Season 1/Severance - S01E03 - In Perpetuity.mkv`.
+pub fn episode(path: str) -> Option<Episode> {
+    let name = spaced(stem(path))
+    let dir = folder(path)
+    let season_dir = season_of(base(dir))
+    let show_dir = if season_dir is .Some(_) { base(folder(dir)) } else { base(dir) }
+    let .Some(m) = marker(name) else {
+        // `01 - Pilot.mkv` counts inside a season folder.
+        let .Some(season) = season_dir else { return .None }
+        let .Some(lead) = leading_number(name) else { return .None }
+        let show = title_of(show_dir)
+        return .Some(Episode {
+            show: show.title, year: show.year, tmdb: show.tmdb, season,
+            episode: lead.0, last: lead.0, title: clean_title(name[lead.1..]),
+        })
+    }
+    let own = title_of(name[0..m.start])
+    let from_dir = title_of(show_dir)
+    // The folder names the show when there is one: it is shared by every episode.
+    let show = if from_dir.title != "" { from_dir } else { own }
+    if show.title == "" { return .None }
+    .Some(Episode {
+        show: show.title, year: show.year, tmdb: show.tmdb, season: m.season,
+        episode: m.episode, last: m.last, title: clean_title(name[m.end..]),
+    })
+}
+
+/// The season a folder name such as `Season 2`, `S02` or `Specials` stands for.
+pub fn season_of(name: str) -> Option<i64> {
+    let low = std.text.ascii_lower_str(name).trim()
+    if low == "specials" || low == "special" { return .Some(0) }
+    for prefix in ["season", "series", "staffel", "saison", "temporada", "s"] {
+        if low.starts_with(prefix) {
+            let rest = low[prefix.len()..].trim()
+            let n = digits(rest, 0)
+            if n.1 > 0 && (n.1 == rest.len() || prefix != "s") { return .Some(n.0) }
+        }
+    }
+    .None
+}
+
+/// Text to sort by: lower case, without a leading article.
+pub fn sort_key(title: str) -> str {
+    let low = std.text.lower(title).trim()
+    for article in ["the ", "a ", "an "] {
+        if low.starts_with(article) && low.len() > article.len() { return low[article.len()..].clone() }
+    }
+    low
+}
+
+/// Text to compare by: letters and digits only, in lower case.
+pub fn match_key(title: str) -> str {
+    let low = std.text.lower(title)
+    let out: str = ""
+    let b: [u8] = low
+    for i in 0..b.len() {
+        let c = b[i]
+        if std.text.is_ascii_alnum(c) || c >= 128 { out.push(raw_piece(low, i)) }
+    }
+    out
+}
+
+/// The scalar starting at byte `i`, or nothing in the middle of one.
+priv fn raw_piece(s: str, i: u64) -> str {
+    if !s.is_char_boundary(i) { return "" }
+    let d = s.decode_char(i)
+    s[i..i + d.len].clone()
+}
+
+priv struct Marker {
+    start: u64
+    end: u64
+    season: i64
+    episode: i64
+    last: i64
+}
+
+/// Finds `S01E02`, `S01E02-E04`, `s1 e2` or `1x02`.
+priv fn marker(name: str) -> Option<Marker> {
+    let low = std.text.ascii_lower_str(name)
+    let b: [u8] = low
+    for i in 0..b.len() {
+        if i > 0 && std.text.is_ascii_alnum(b[i - 1]) { continue }
+        if b[i] == 's' {
+            let s = digits(low, i + 1)
+            if s.1 == 0 || s.1 > 4 { continue }
+            let at = skip(low, i + 1 + s.1)
+            if at >= b.len() || b[at] != 'e' { continue }
+            let e = digits(low, at + 1)
+            if e.1 == 0 { continue }
+            let end = at + 1 + e.1
+            let tail = more_episodes(low, end, e.0)
+            return .Some(Marker { start: i, end: tail.0, season: s.0, episode: e.0, last: tail.1 })
+        }
+        let s = digits(low, i)
+        if s.1 > 0 && s.1 <= 2 && i + s.1 < b.len() && b[i + s.1] == 'x' {
+            let e = digits(low, i + s.1 + 1)
+            let end = i + s.1 + 1 + e.1
+            let open = end < b.len() && std.text.is_ascii_alnum(b[end])
+            if (e.1 == 2 || e.1 == 3) && !open {
+                return .Some(Marker { start: i, end, season: s.0, episode: e.0, last: e.0 })
+            }
+        }
+    }
+    .None
+}
+
+/// Follows `E03` or `-E03` after an episode number; returns the end and the last number.
+priv fn more_episodes(low: str, from: u64, first: i64) -> (u64, i64) {
+    let b: [u8] = low
+    let end = from
+    let last = first
+    while end < b.len() {
+        let at = if b[end] == '-' { end + 1 } else { end }
+        if at >= b.len() || b[at] != 'e' { break }
+        let n = digits(low, at + 1)
+        if n.1 == 0 || n.0 < last { break }
+        last = n.0
+        end = at + 1 + n.1
+    }
+    (end, last)
+}
+
+/// The number at `at` and how many digits it has; at most six are read.
+priv fn digits(s: str, at: u64) -> (i64, u64) {
+    let b: [u8] = s
+    let n: i64 = 0
+    let len: u64 = 0
+    while at + len < b.len() && len < 6 && std.text.is_ascii_digit(b[at + len]) {
+        n = n * 10 + (b[at + len] - '0').to_i64()
+        len += 1
+    }
+    (n, len)
+}
+
+priv fn leading_number(name: str) -> Option<(i64, u64)> {
+    let low = std.text.ascii_lower_str(name)
+    let at: u64 = if low.starts_with("episode ") { 8 } else if low.starts_with("ep ") { 3 } else if low.starts_with("e") { 1 } else { 0 }
+    let n = digits(low, at)
+    if n.1 == 0 || n.1 > 3 { .None } else { .Some((n.0, at + n.1)) }
+}
+
+priv fn skip(s: str, from: u64) -> u64 {
+    let at = from
+    let b: [u8] = s
+    while at < b.len() && (b[at] == ' ' || b[at] == '-') { at += 1 }
+    at
+}
+
+/// `name` with dots and underscores as spaces, unless it already uses spaces.
+priv fn spaced(name: str) -> str {
+    let out = name.replace("_", " ")
+    if !out.contains(" ") { out = out.replace(".", " ") }
+    out.trim()
+}
+
+/// Reads a title and its year out of `raw`, stopping at the first release tag.
+priv fn title_of(raw: str) -> Title {
+    let tmdb = tagged_id(raw)
+    let name = spaced(raw)
+    let b: [u8] = name
+    let end = b.len()
+    let year: i64 = 0
+    let at: u64 = 0
+    while at < b.len() {
+        let word = std.text.next_word(name, at)
+        if word.1 <= word.0 { break }
+        let w = name[word.0..word.1]
+        let bare = trim_marks(w)
+        let y = digits(bare, 0)
+        let is_year = y.1 == 4 && bare.len() == 4 && y.0 >= 1888 && y.0 <= 2100
+        if is_year && word.0 > 0 && !(w.starts_with("(") || w.starts_with("[")) && year_later(name, word.1) {
+            // `2001 A Space Odyssey 1968`: keep looking, the last year wins.
+            at = word.1
+            continue
+        }
+        if is_year && word.0 > 0 {
+            year = y.0
+            end = word.0
+            break
+        }
+        let opens = w.starts_with("[") || w.starts_with("{")
+        if word.0 > 0 && (is_tag(bare) || opens) {
+            end = word.0
+            break
+        }
+        at = word.1
+    }
+    Title { title: clean_title(name[0..end]), year, tmdb }
+}
+
+priv fn year_later(name: str, from: u64) -> bool {
+    let at = from
+    while at < name.len() {
+        let w = std.text.next_word(name, at)
+        if w.1 <= w.0 { return false }
+        let bare = trim_marks(name[w.0..w.1])
+        let y = digits(bare, 0)
+        if y.1 == 4 && bare.len() == 4 && y.0 >= 1888 && y.0 <= 2100 { return true }
+        at = w.1
+    }
+    false
+}
+
+priv fn trim_marks(w: str) -> str {
+    w.trim_bytes({ c => c == '(' || c == ')' || c == '[' || c == ']' || c == '{' || c == '}' || c == ',' })
+}
+
+priv fn is_tag(word: str) -> bool {
+    let low = std.text.ascii_lower_str(word)
+    for t in TAGS { if low == t { return true } }
+    // `x265-GROUP` and `1080p.WEB` style runs.
+    let cut = low.find("-") ?? 0
+    if cut > 0 { for t in TAGS { if low[0..cut] == t { return true } } }
+    false
+}
+
+/// Trims separators from both ends and drops everything from the first release tag on.
+priv fn clean_title(raw: str) -> str {
+    let end = raw.len()
+    let at: u64 = 0
+    while at < raw.len() {
+        let w = std.text.next_word(raw, at)
+        if w.1 <= w.0 { break }
+        if is_tag(trim_marks(raw[w.0..w.1])) { end = w.0; break }
+        at = w.1
+    }
+    raw[0..end].trim_bytes({ c => c == ' ' || c == '-' || c == '.' || c == '_' || c == '[' || c == '(' || c == '{' })
+}
+
+/// The number in `{tmdb-603}`, `[tmdbid=603]` or `[tmdbid-603]`.
+priv fn tagged_id(raw: str) -> i64 {
+    let low = std.text.ascii_lower_str(raw)
+    let at = low.find("tmdb") ?? std.u64.MAX
+    if at == std.u64.MAX { return 0 }
+    let i = at + 4
+    if low[i..].starts_with("id") { i += 2 }
+    if i < low.len() && (low.byte(i) == '-' || low.byte(i) == '=') { digits(low, i + 1).0 } else { 0 }
+}

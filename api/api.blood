@@ -1,0 +1,439 @@
+/// The JSON contract between the Bleam server and its clients.
+///
+/// Both sides compile against these types, so a field can't drift between them.
+/// Times are Unix milliseconds. Durations and positions are milliseconds.
+namespace bleam.api
+
+pub const VERSION: str = "0.1.0"
+
+/// Item kinds stored in `items.kind`.
+pub const MOVIE: str = "movie"
+pub const SHOW: str = "show"
+pub const SEASON: str = "season"
+pub const EPISODE: str = "episode"
+pub const VIDEO: str = "video"
+
+/// Library kinds.
+pub const LIB_MOVIES: str = "movies"
+pub const LIB_SHOWS: str = "shows"
+pub const LIB_VIDEOS: str = "videos"
+
+@derive(std.Json, Eq, Show)
+pub struct Fault { pub error: str }
+
+@derive(std.Json, Eq, Show)
+pub struct Done { pub ok: bool = true }
+
+/// What an unauthenticated client may know about a server.
+@derive(std.Json, Eq, Show)
+pub struct ServerInfo {
+    pub name: str
+    pub version: str
+    pub needs_setup: bool
+    pub ffmpeg: bool
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Credentials {
+    pub name: str
+    pub password: str
+    pub device: str = ""
+}
+
+/// First-run setup: names the server and creates its owner.
+@derive(std.Json, Eq, Show)
+pub struct Setup {
+    pub server_name: str
+    pub name: str
+    pub password: str
+    pub device: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct User {
+    pub id: i64
+    pub name: str
+    pub owner: bool
+    pub hue: u32
+    pub created_at: i64
+    pub last_seen: i64
+    /// Libraries this person can open. The owner can always open all of them.
+    pub libraries: Vec<i64>
+    pub can_download: bool
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Session {
+    pub token: str
+    pub user: User
+    pub server: ServerInfo
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Library {
+    pub id: i64
+    pub name: str
+    pub kind: str
+    pub paths: Vec<str>
+    pub count: i64
+    pub scanning: bool
+    pub scanned_at: i64
+}
+
+@derive(std.Json, Eq, Show)
+pub struct LibraryDraft {
+    pub name: str
+    pub kind: str
+    pub paths: Vec<str>
+}
+
+/// One tile on a shelf or in a grid.
+@derive(std.Json, Eq, Show)
+pub struct Card {
+    pub id: i64
+    pub kind: str
+    pub title: str
+    pub library: i64
+    /// The show an episode or season belongs to; 0 and empty otherwise.
+    pub show: i64
+    pub show_title: str
+    pub season: i64
+    pub episode: i64
+    /// Above `episode` when one file holds several.
+    pub last_episode: i64
+    pub overview: str
+    pub year: i64
+    /// Path of the 2:3 poster, or empty when there is none.
+    pub poster: str
+    /// Path of a 16:9 picture, or empty when there is none.
+    pub wide: str
+    /// The two colours taken from the artwork, as `0xRRGGBB`.
+    pub tint: u32
+    pub glow: u32
+    pub duration: i64
+    pub position: i64
+    pub watched: bool
+    /// Episodes left to watch, for shows and seasons.
+    pub unwatched: i64
+}
+
+/// `id` says what the shelf is (`continue`, `library-3`); `style` is `hero`, `poster` or `wide`.
+@derive(std.Json, Eq, Show)
+pub struct Shelf {
+    pub id: str
+    pub title: str
+    pub style: str
+    pub items: Vec<Card>
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Home { pub shelves: Vec<Shelf> }
+
+@derive(std.Json, Eq, Show)
+pub struct Page {
+    pub items: Vec<Card>
+    pub total: i64
+    pub genres: Vec<str>
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Credit {
+    pub name: str
+    pub role: str
+}
+
+/// One audio, video or subtitle stream inside a file.
+@derive(std.Json, Eq, Show)
+pub struct Track {
+    pub index: i64
+    /// `video`, `audio` or `subtitle`.
+    pub kind: str
+    pub codec: str
+    pub language: str
+    pub label: str
+    pub channels: i64
+    pub width: i64
+    pub height: i64
+    pub default: bool
+    pub forced: bool
+    /// Path of a sidecar subtitle file; empty for a stream inside the media file.
+    pub external: str
+}
+
+@derive(std.Json, Eq, Show)
+pub struct MediaFile {
+    pub id: i64
+    pub name: str
+    pub container: str
+    pub size: i64
+    pub bitrate: i64
+    pub width: i64
+    pub height: i64
+    pub hdr: bool
+    pub tracks: Vec<Track>
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Chapter {
+    pub title: str
+    pub start: i64
+    pub end: i64
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Detail {
+    pub card: Card
+    pub overview: str
+    pub tagline: str
+    pub rating: str
+    pub score: f64
+    pub studio: str
+    pub released: str
+    pub genres: Vec<str>
+    pub cast: Vec<Credit>
+    pub crew: Vec<Credit>
+    pub files: Vec<MediaFile>
+    pub seasons: Vec<Card>
+    pub episodes: Vec<Card>
+    pub similar: Vec<Card>
+    pub chapters: Vec<Chapter>
+    /// The episode Play starts, for shows and seasons.
+    pub next: Option<Card>
+    pub in_list: bool
+}
+
+/// What the player on this device can decode. Codec names follow ffmpeg.
+@derive(std.Json, Eq, Show)
+pub struct Caps {
+    pub containers: Vec<str>
+    pub video: Vec<str>
+    pub audio: Vec<str>
+    pub hls: bool
+    pub max_height: i64
+}
+
+@derive(std.Json, Eq, Show)
+pub struct PlayRequest {
+    pub item: i64
+    pub caps: Caps
+    /// Height limit the viewer picked; 0 means original quality.
+    pub quality: i64
+    /// Stream index; -1 picks the default.
+    pub audio: i64
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Subtitle {
+    pub index: i64
+    pub label: str
+    pub language: str
+    pub url: str
+    pub default: bool
+}
+
+/// Everything a player needs to start. `mode` is `direct`, `remux` or `transcode`.
+@derive(std.Json, Eq, Show)
+pub struct PlayInfo {
+    pub session: str
+    pub item: Card
+    pub mode: str
+    pub reason: str
+    pub url: str
+    pub mime: str
+    pub duration: i64
+    pub start: i64
+    pub quality: i64
+    pub qualities: Vec<i64>
+    pub audio: i64
+    pub audio_tracks: Vec<Track>
+    pub subtitles: Vec<Subtitle>
+    pub chapters: Vec<Chapter>
+    pub next: Option<Card>
+}
+
+/// `state` is `playing`, `paused` or `stopped`.
+@derive(std.Json, Eq, Show)
+pub struct Progress {
+    pub session: str
+    pub item: i64
+    pub position: i64
+    pub duration: i64
+    pub state: str
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Results { pub shelves: Vec<Shelf> }
+
+/// An invitation creates an account with access to `libraries`.
+@derive(std.Json, Eq, Show)
+pub struct Invite {
+    pub code: str
+    pub note: str
+    pub libraries: Vec<i64>
+    pub created_at: i64
+    pub expires_at: i64
+    pub used_by: str
+}
+
+@derive(std.Json, Eq, Show)
+pub struct InviteDraft {
+    pub note: str
+    pub libraries: Vec<i64>
+    pub days: i64
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Join {
+    pub code: str
+    pub name: str
+    pub password: str
+    pub device: str = ""
+}
+
+/// A link that plays one title without an account.
+@derive(std.Json, Eq, Show)
+pub struct Share {
+    pub token: str
+    pub item: Card
+    pub created_at: i64
+    pub expires_at: i64
+    pub views: i64
+    pub max_views: i64
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ShareDraft {
+    pub item: i64
+    pub days: i64
+    pub max_views: i64
+}
+
+/// What someone who opens a share link sees.
+@derive(std.Json, Eq, Show)
+pub struct Shared {
+    pub server: str
+    pub from: str
+    pub detail: Detail
+    /// A short-lived token that opens only this item.
+    pub token: str
+}
+
+@derive(std.Json, Eq, Show)
+pub struct AccessDraft {
+    pub libraries: Vec<i64>
+    pub can_download: bool
+}
+
+/// Signing in a TV: it shows `code`, and a signed-in device approves it.
+@derive(std.Json, Eq, Show)
+pub struct Link {
+    pub code: str
+    pub secret: str
+}
+
+@derive(std.Json, Eq, Show)
+pub struct LinkState {
+    pub approved: bool
+    pub session: Option<Session>
+}
+
+@derive(std.Json, Eq, Show)
+pub struct NowPlaying {
+    pub session: str
+    pub user: str
+    pub hue: u32
+    pub device: str
+    pub item: Card
+    pub state: str
+    pub mode: str
+    pub reason: str
+    pub position: i64
+    pub quality: i64
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Activity {
+    pub playing: Vec<NowPlaying>
+    pub scans: Vec<Scan>
+    pub plays_week: i64
+    pub hours_week: f64
+    pub titles: i64
+    pub bytes: i64
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Scan {
+    pub library: i64
+    pub name: str
+    pub done: i64
+    pub total: i64
+    pub current: str
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Folder {
+    pub path: str
+    pub parent: str
+    pub folders: Vec<str>
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Settings {
+    pub server_name: str
+    pub public_url: str
+    pub tmdb_key_set: bool
+    pub transcode_height: i64
+}
+
+@derive(std.Json, Eq, Show)
+pub struct SettingsDraft {
+    pub server_name: str
+    pub public_url: str
+    /// Empty keeps the stored key; `-` clears it.
+    pub tmdb_key: str
+    pub transcode_height: i64
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Flag { pub on: bool }
+
+@derive(std.Json, Eq, Show)
+pub struct Libraries { pub libraries: Vec<Library> }
+
+@derive(std.Json, Eq, Show)
+pub struct People { pub people: Vec<User> }
+
+@derive(std.Json, Eq, Show)
+pub struct Invites { pub invites: Vec<Invite> }
+
+@derive(std.Json, Eq, Show)
+pub struct Shares { pub shares: Vec<Share> }
+
+/// A signed-in device.
+@derive(std.Json, Eq, Show)
+pub struct Device {
+    pub id: i64
+    pub name: str
+    pub seen_at: i64
+    pub current: bool
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Devices { pub devices: Vec<Device> }
+
+@derive(std.Json, Eq, Show)
+pub struct PasswordChange {
+    pub current: str
+    pub password: str
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Approval { pub code: str }
+
+/// An owner's correction to a title.
+@derive(std.Json, Eq, Show)
+pub struct ItemDraft {
+    pub title: str
+    pub year: i64
+    pub overview: str
+}

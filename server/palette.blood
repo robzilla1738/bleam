@@ -1,0 +1,129 @@
+/// Takes two colours from a title's artwork.
+///
+/// The clients light their screens with them, so each has to stay readable on a near-black
+/// background. Both are moved to a fixed range of lightness in OKLCH and keep their hue.
+namespace bleam.server.palette
+
+@derive(Eq, Show, Copy, std.Json)
+pub struct Palette {
+    /// The accent: buttons, progress and highlights.
+    pub tint: u32
+    /// The glow behind a page: the same family, darker.
+    pub glow: u32
+}
+
+/// What a title without artwork gets, varied by `seed` so neighbours differ.
+pub fn fallback(seed: u64) -> Palette {
+    let hue = (seed * 47 % 360).to_f64()
+    Palette { tint: rgb(0.80, 0.10, hue), glow: rgb(0.40, 0.09, hue) }
+}
+
+priv const BINS: u64 = 24
+
+/// Picks colours from packed RGB pixels.
+pub fn from_pixels(px: [u8], seed: u64) -> Palette {
+    let weight = Vec.filled<f64>(BINS, 0.0)
+    let sum_x = Vec.filled<f64>(BINS, 0.0)
+    let sum_y = Vec.filled<f64>(BINS, 0.0)
+    let n = px.len() / 3
+    let total: f64 = 0.0
+    for i in 0..n {
+        let c = oklab(px[i * 3], px[i * 3 + 1], px[i * 3 + 2])
+        let chroma = std.f64.sqrt(c.1 * c.1 + c.2 * c.2)
+        if chroma < 0.03 || c.0 < 0.18 || c.0 > 0.97 { continue }
+        // Vivid pixels count for more than dull ones, so a small neon sign beats a grey wall.
+        let w = chroma * chroma * (if c.0 > 0.4 { 1.0 } else { 0.5 })
+        let bin = (hue_of(c.1, c.2) / 360.0 * BINS.to_f64()).to_u64() % BINS
+        weight[bin] += w
+        sum_x[bin] += c.1 * w
+        sum_y[bin] += c.2 * w
+        total += w
+    }
+    if total < 0.02 * n.to_f64() * 0.03 { return neutral(seed) }
+    let best: u64 = 0
+    for i in 0..BINS { if around(weight, i) > around(weight, best) { best = i } }
+    let x: f64 = 0.0
+    let y: f64 = 0.0
+    let w: f64 = 0.0
+    for d in [BINS - 1, 0, 1] {
+        let j = (best + d) % BINS
+        x += sum_x[j]
+        y += sum_y[j]
+        w += weight[j]
+    }
+    let hue = hue_of(x, y)
+    let chroma = std.f64.sqrt(x * x + y * y) / w
+    let c = if chroma > 0.16 { 0.16 } else if chroma < 0.06 { 0.06 } else { chroma }
+    Palette { tint: rgb(0.80, c, hue), glow: rgb(0.42, c * 0.9, hue) }
+}
+
+/// Black-and-white artwork keeps its character with a cool, quiet pair.
+priv fn neutral(seed: u64) -> Palette {
+    let hue = 230.0 + (seed % 40).to_f64()
+    Palette { tint: rgb(0.84, 0.03, hue), glow: rgb(0.38, 0.03, hue) }
+}
+
+priv fn around(w: Vec<f64>, i: u64) -> f64 {
+    w[i] + 0.6 * (w[(i + 1) % BINS] + w[(i + BINS - 1) % BINS])
+}
+
+priv fn hue_of(a: f64, b: f64) -> f64 {
+    let deg = std.f64.atan2(b, a) * 180.0 / 3.141592653589793
+    if deg < 0.0 { deg + 360.0 } else { deg }
+}
+
+priv fn linear(c: u8) -> f64 {
+    let v = c.to_f64() / 255.0
+    if v <= 0.04045 { v / 12.92 } else { std.f64.pow((v + 0.055) / 1.055, 2.4) }
+}
+
+/// Bjorn Ottosson's Oklab, from 8-bit sRGB.
+priv fn oklab(r: u8, g: u8, b: u8) -> (f64, f64, f64) {
+    let lr = linear(r)
+    let lg = linear(g)
+    let lb = linear(b)
+    let l = std.f64.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb)
+    let m = std.f64.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb)
+    let s = std.f64.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb)
+    (
+        0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+        1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+        0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+    )
+}
+
+/// An OKLCH colour as `0xRRGGBB`, with chroma reduced until it fits in sRGB.
+pub fn rgb(l: f64, chroma: f64, hue: f64) -> u32 {
+    let c = chroma
+    let rad = hue * 3.141592653589793 / 180.0
+    for _ in 0..24u64 {
+        let v = to_linear(l, c * std.f64.cos(rad), c * std.f64.sin(rad))
+        if fits(v.0) && fits(v.1) && fits(v.2) { return pack(v) }
+        c = c * 0.9
+    }
+    pack(to_linear(l, 0.0, 0.0))
+}
+
+priv fn fits(v: f64) -> bool { v >= -0.0005 && v <= 1.0005 }
+
+priv fn to_linear(l: f64, a: f64, b: f64) -> (f64, f64, f64) {
+    let lc = l + 0.3963377774 * a + 0.2158037573 * b
+    let mc = l - 0.1055613458 * a - 0.0638541728 * b
+    let sc = l - 0.0894841775 * a - 1.2914855480 * b
+    let l3 = lc * lc * lc
+    let m3 = mc * mc * mc
+    let s3 = sc * sc * sc
+    (
+        4.0767416621 * l3 - 3.3077115913 * m3 + 0.2309699292 * s3,
+        -1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3,
+        -0.0041960863 * l3 - 0.7034186147 * m3 + 1.7076147010 * s3,
+    )
+}
+
+priv fn pack(v: (f64, f64, f64)) -> u32 { (byte(v.0) << 16) | (byte(v.1) << 8) | byte(v.2) }
+
+priv fn byte(v: f64) -> u32 {
+    let c = if v < 0.0 { 0.0 } else if v > 1.0 { 1.0 } else { v }
+    let g = if c <= 0.0031308 { c * 12.92 } else { 1.055 * std.f64.pow(c, 1.0 / 2.4) - 0.055 }
+    (g * 255.0 + 0.5).to_u32()
+}

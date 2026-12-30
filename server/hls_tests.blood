@@ -1,0 +1,32 @@
+namespace bleam.server.hls
+
+test "even segments cover the title" {
+    assert even(10_000) == [0, 4_000, 8_000, 10_000]
+    assert even(8_500) == [0, 4_000, 8_500]
+    assert even(1_500) == [0, 1_500]
+}
+
+test "copied segments start on keyframes" {
+    assert on_keyframes([0, 2_500, 5_000, 7_500, 10_000, 12_500], 13_000) == [0, 5_000, 10_000, 13_000]
+    assert on_keyframes([0, 11_000], 30_000) == [0, 11_000, 30_000]
+}
+
+test "a time finds its segment" {
+    let b: Vec<i64> = [0, 5_000, 10_000, 13_000]
+    assert segment_at(b, 0) == 0 && segment_at(b, 4_999) == 0 && segment_at(b, 5_000) == 1
+    assert segment_at(b, 12_999) == 2 && segment_at(b, 99_999) == 2
+}
+
+test "playlists" {
+    let m = media([0, 5_005, 10_000])
+    assert m.contains("#EXT-X-TARGETDURATION:6\n") && m.contains("#EXTINF:5.005,\n0.m4s\n") && m.contains("#EXTINF:4.995,\n1.m4s\n")
+    assert m.ends_with("#EXT-X-ENDLIST\n")
+    let subs: Vec<bleam.api.Subtitle> = [bleam.api.Subtitle { index: 3, label: "English \"SDH\"", language: "en", url: "", default: true }]
+    let top = master("avc1.640028,mp4a.40.2", 1920, 1080, 8_000, subs)
+    assert top.contains("NAME=\"English 'SDH'\"") && top.contains("RESOLUTION=1920x1080") && top.contains("SUBTITLES=\"subs\"")
+}
+
+test "ffmpeg's playlist gives each piece a place on the title's clock" {
+    let p = pieces("#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:2.500000,\n0.m4s\n#EXTINF:2.502000,\n1.m4s\n", 8_000)
+    assert p == [Piece { name: "0.m4s", start: 8_000, length: 2_500 }, Piece { name: "1.m4s", start: 10_500, length: 2_502 }]
+}

@@ -1,0 +1,12 @@
+namespace bleam.server.wire
+
+test "byte ranges" {
+    assert range("", 100) == .Whole
+    assert range("bytes=0-", 100) == Span.Part { from: 0, to: 100 }
+    assert range("bytes=10-19", 100) == Span.Part { from: 10, to: 20 }
+    assert range("bytes=90-500", 100) == Span.Part { from: 90, to: 100 }
+    assert range("bytes=-5", 100) == Span.Part { from: 95, to: 100 }
+    assert range("bytes=100-", 100) == .Outside
+    assert range("bytes=5-2", 100) == .Whole
+    assert range("lines=1-2", 100) == .Whole
+}

@@ -1,0 +1,170 @@
+/// What a media file contains, and how to name it for people and for players.
+namespace bleam.server.media
+
+/// One stream of a file as ffprobe reports it, trimmed to what Bleam uses.
+@derive(std.Json, Eq, Show)
+pub struct Stream {
+    pub index: i64
+    /// `video`, `audio`, `subtitle` or `picture`.
+    pub kind: str
+    pub codec: str
+    pub profile: str = ""
+    pub level: i64 = 0
+    pub depth: i64 = 8
+    pub width: i64 = 0
+    pub height: i64 = 0
+    pub channels: i64 = 0
+    pub language: str = ""
+    pub title: str = ""
+    pub hdr: bool = false
+    pub default: bool = false
+    pub forced: bool = false
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Chapter {
+    pub title: str
+    pub start: i64
+    pub end: i64
+}
+
+/// Everything a probe learned.
+@derive(std.Json, Eq, Show)
+pub struct Probe {
+    pub container: str = ""
+    /// Milliseconds.
+    pub duration: i64 = 0
+    pub bitrate: i64 = 0
+    pub streams: Vec<Stream> = []
+    pub chapters: Vec<Chapter> = []
+}
+
+pub fn Probe.video(p: Probe) -> Option<Stream> { p.first("video") }
+
+pub fn Probe.first(p: Probe, kind: str) -> Option<Stream> {
+    for s in p.streams { if s.kind == kind { return .Some(s.clone()) } }
+    .None
+}
+
+pub fn Probe.stream(p: Probe, index: i64) -> Option<Stream> {
+    for s in p.streams { if s.index == index { return .Some(s.clone()) } }
+    .None
+}
+
+/// The audio stream to play: `wanted` when it exists, else the default one, else the first.
+pub fn Probe.audio(p: Probe, wanted: i64) -> Option<Stream> {
+    if p.stream(wanted) is .Some(s) { if s.kind == "audio" { return .Some(s.clone()) } }
+    for s in p.streams { if s.kind == "audio" && s.default { return .Some(s.clone()) } }
+    p.first("audio")
+}
+
+/// Whether a subtitle stream holds text. Picture subtitles can't become WebVTT.
+pub fn is_text_subtitle(codec: str) -> bool {
+    match codec {
+        "subrip" | "srt" | "ass" | "ssa" | "webvtt" | "mov_text" | "text" => true,
+        _ => false,
+    }
+}
+
+priv const LANGUAGES: [(str, str, str); 34] = [
+    ("eng", "en", "English"), ("spa", "es", "Spanish"), ("fre", "fr", "French"), ("fra", "fr", "French"),
+    ("ger", "de", "German"), ("deu", "de", "German"), ("ita", "it", "Italian"), ("por", "pt", "Portuguese"),
+    ("jpn", "ja", "Japanese"), ("kor", "ko", "Korean"), ("chi", "zh", "Chinese"), ("zho", "zh", "Chinese"),
+    ("rus", "ru", "Russian"), ("ara", "ar", "Arabic"), ("hin", "hi", "Hindi"), ("dut", "nl", "Dutch"),
+    ("nld", "nl", "Dutch"), ("swe", "sv", "Swedish"), ("nor", "no", "Norwegian"), ("dan", "da", "Danish"),
+    ("fin", "fi", "Finnish"), ("pol", "pl", "Polish"), ("tur", "tr", "Turkish"), ("cze", "cs", "Czech"),
+    ("ces", "cs", "Czech"), ("gre", "el", "Greek"), ("ell", "el", "Greek"), ("heb", "he", "Hebrew"),
+    ("hun", "hu", "Hungarian"), ("tha", "th", "Thai"), ("ukr", "uk", "Ukrainian"), ("vie", "vi", "Vietnamese"),
+    ("rum", "ro", "Romanian"), ("ind", "id", "Indonesian"),
+]
+
+/// The English name of an ISO 639 code, or the code itself.
+pub fn language_name(code: str) -> str {
+    let low = std.text.ascii_lower_str(code)
+    for l in LANGUAGES { if low == l.0 || low == l.1 { return l.2.clone() } }
+    if code == "" || low == "und" { "" } else { code.clone() }
+}
+
+/// The two-letter code players expect, or the code as given.
+pub fn language_tag(code: str) -> str {
+    let low = std.text.ascii_lower_str(code)
+    for l in LANGUAGES { if low == l.0 || low == l.1 { return l.1.clone() } }
+    if low == "" { "und" } else { low }
+}
+
+pub fn channel_name(n: i64) -> str {
+    match n { 1 => "Mono", 2 => "Stereo", 6 => "5.1", 7 => "6.1", 8 => "7.1", 0 => "", _ => "$n channels" }
+}
+
+pub fn codec_name(codec: str) -> str {
+    match codec {
+        "h264" => "H.264", "hevc" => "HEVC", "av1" => "AV1", "vp9" => "VP9", "vp8" => "VP8",
+        "mpeg2video" => "MPEG-2", "mpeg4" => "MPEG-4", "vc1" => "VC-1",
+        "aac" => "AAC", "ac3" => "Dolby Digital", "eac3" => "Dolby Digital Plus", "truehd" => "Dolby TrueHD",
+        "dts" => "DTS", "flac" => "FLAC", "opus" => "Opus", "vorbis" => "Vorbis", "mp3" => "MP3",
+        "subrip" | "srt" | "mov_text" | "webvtt" | "text" => "Text", "ass" | "ssa" => "Styled text",
+        "hdmv_pgs_subtitle" | "dvd_subtitle" => "Picture",
+        _ => std.text.ascii_upper_str(codec),
+    }
+}
+
+/// The name of a track in a menu, such as `English, 5.1, Dolby Digital`.
+pub fn label(s: Stream) -> str {
+    let parts: Vec<str> = []
+    let lang = language_name(s.language)
+    if s.title != "" && s.kind == "subtitle" {
+        parts.push(if lang == "" || s.title.contains(lang) { s.title.clone() } else { "$lang: ${s.title}" })
+    } else {
+        parts.push(if lang == "" { "Track ${s.index}" } else { lang })
+    }
+    if s.kind == "audio" {
+        let ch = channel_name(s.channels)
+        if ch != "" { parts.push(ch) }
+        parts.push(codec_name(s.codec))
+        if s.title != "" && std.text.ascii_lower_str(s.title).contains("comment") { parts.push("Commentary") }
+    }
+    if s.forced && !s.title.contains("orced") { parts.push("Forced") }
+    std.text.join(parts, ", ")
+}
+
+pub fn Stream.track(s: Stream) -> bleam.api.Track {
+    bleam.api.Track {
+        index: s.index, kind: s.kind.clone(), codec: s.codec.clone(), language: language_tag(s.language),
+        label: label(s), channels: s.channels, width: s.width, height: s.height,
+        default: s.default, forced: s.forced, external: "",
+    }
+}
+
+/// The RFC 6381 name of a stream's codec, which players need before they accept a segment.
+pub fn codec_string(s: Stream) -> str {
+    match s.codec {
+        "h264" => {
+            let profile = match s.profile {
+                "Constrained Baseline" => "42e0", "Baseline" => "4200", "Main" => "4d40",
+                "High 10" => "6e00", "High 4:2:2" => "7a00", _ => "6400",
+            }
+            "avc1.$profile${hex2(if s.level > 0 { s.level } else { 41 })}"
+        },
+        "hevc" => {
+            let ten = s.depth > 8
+            let level = if s.level > 0 { s.level } else { 120 }
+            if ten { "hvc1.2.4.L$level.B0" } else { "hvc1.1.6.L$level.B0" }
+        },
+        "vp9" => "vp09.${if s.depth > 8 { "02" } else { "00" }}.41.${if s.depth > 8 { "10" } else { "08" }}",
+        "av1" => "av01.0.09M.${if s.depth > 8 { "10" } else { "08" }}",
+        "aac" => if s.profile == "HE-AAC" { "mp4a.40.5" } else { "mp4a.40.2" },
+        "mp3" => "mp4a.40.34",
+        "ac3" => "ac-3",
+        "eac3" => "ec-3",
+        "opus" => "opus",
+        "flac" => "flac",
+        _ => s.codec.clone(),
+    }
+}
+
+priv fn hex2(n: i64) -> str {
+    let digits = "0123456789abcdef"
+    let hi = (n.to_u64() / 16) % 16
+    let lo = n.to_u64() % 16
+    "${digits[hi..hi + 1]}${digits[lo..lo + 1]}"
+}
