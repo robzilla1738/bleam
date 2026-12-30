@@ -1,0 +1,120 @@
+/// `circulate mcp`: for agents that only talk to a program they start themselves.
+///
+/// It reads the agent's messages from standard input, a line each, sends them to a server's `/mcp`, and writes
+/// what comes back. Nothing is decided here.
+namespace circulate.server.bridge
+
+/// What the bridge knows of the conversation it carries.
+pub struct Bridge {
+    /// Where messages go, and the key that goes with them.
+    pub address: str
+    pub key: str
+    /// What the server calls this conversation, and the version both sides settled on.
+    pub session: str = ""
+    pub version: str = ""
+}
+
+/// Where the server at `address` lets agents in, however much of that was typed.
+pub fn door_of(address: str) -> str {
+    let a = address.trim()
+    while a.ends_with("/") { a = a[0..a.len() - 1].trim() }
+    if !a.contains("://") { a = "http://$a" }
+    if a.ends_with("/mcp") { a.clone() } else { "$a/mcp" }
+}
+
+/// The longest answer it passes on.
+priv const MOST: u64 = 64_000_000
+
+/// The parts of a message that the server wants to see around it as well. `id` is as it was written, or empty for
+/// a message that nobody answers.
+priv struct Envelope { id: str, method: str, name: str, version: str }
+
+priv fn part(v: std.json.Value, key: str) -> std.json.Value { v.get(key) ?? std.json.Value.Null }
+
+priv fn envelope(line: str) -> Option<Envelope> {
+    let v = std.json.Value.parse(line) catch { std.json.Bad { .. } => return .None }
+    let id = part(v, "id")
+    let params = part(v, "params")
+    .Some(Envelope {
+        id: if id is .Null { "" } else { id.encode() }, method: part(v, "method").as_str() ?? "",
+        name: part(params, "name").as_str() ?? part(params, "uri").as_str() ?? "",
+        version: part(part(params, "_meta"), "io.modelcontextprotocol/protocolVersion").as_str() ?? "",
+    })
+}
+
+/// The request that carries `line`.
+fn Bridge.letter(b: Bridge, line: str, e: Envelope) -> http.ClientRequest fails { http.InvalidHeader } {
+    let r = http.ClientRequest.post(b.address).with_json_body(line).with_bearer(b.key)?.with_header("Accept", "application/json, text/event-stream")?
+    if e.version != "" {
+        r = r.with_header("MCP-Protocol-Version", e.version)?.with_header("Mcp-Method", e.method)?
+        if e.name != "" { r = r.with_header("Mcp-Name", e.name)? }
+    } else {
+        if b.session != "" { r = r.with_header("Mcp-Session-Id", b.session)? }
+        if b.version != "" { r = r.with_header("MCP-Protocol-Version", b.version)? }
+    }
+    r.with_timeout(http.ClientTimeout { total_ms: 120_000 }).with_max_response_bytes(MOST)
+}
+
+/// An answer the bridge gives itself, when there is none from the server.
+priv fn sorry(e: Envelope, why: str) -> Vec<str> {
+    if e.id == "" { return [] }
+    ["{\"jsonrpc\":\"2.0\",\"id\":${e.id},\"error\":{\"code\":-32000,\"message\":${std.json.encode(why)}}}"]
+}
+
+/// The messages in an answer: the answer itself, or what a stream of events holds.
+priv fn messages(mime: str, body: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if !mime.starts_with("text/event-stream") {
+        // A line is a message here, and between a message's parts a line's end means nothing.
+        let one = body.replace("\r", " ").replace("\n", " ").trim().clone()
+        if one != "" { out.push(one) }
+        return out
+    }
+    let data = ""
+    for line in body.replace("\r\n", "\n").split("\n") {
+        if line.starts_with("data:") { data.push(line[5..].trim()) } else if line == "" && data != "" {
+            out.push(data.clone())
+            data = ""
+        }
+    }
+    if data != "" { out.push(data) }
+    out
+}
+
+/// Takes one message over, and gives back what the agent should read.
+pub fn Bridge.carry(mut b: Bridge, line: str) -> Vec<str> needs { http.Client } {
+    let .Some(e) = envelope(line) else { return sorry(Envelope { id: "null", method: "", name: "", version: "" }, "This isn't a JSON message.") }
+    let request = b.letter(line, e) catch {
+        http.InvalidHeader.EmptyName | http.InvalidHeader.BadNameByte { .. } | http.InvalidHeader.BadValueByte { .. } | http.InvalidHeader.EmptyBearerToken =>
+            return sorry(e, "The key or the name has signs in it that can't be sent."),
+    }
+    let r = http.Client.execute(request) catch {
+        http.ClientError.Request { kind: http.RequestError.Tls { .. }, .. } => return sorry(e, "The certificate of ${b.address} isn't one this computer trusts."),
+        http.ClientError.Request { .. } | http.ClientError.Response { .. } => return sorry(e, "Circulate didn't answer at ${b.address}. Is the server running?"),
+    }
+    let body = r.text() catch { http.ClientError.Request { .. } | http.ClientError.Response { .. } => return sorry(e, "Circulate's answer couldn't be read.") }
+    if r.header("Mcp-Session-Id") is .Some(id) { b.session = id.clone() }
+    let out = messages(r.header("Content-Type") ?? "", body)
+    if out.len() == 0 { return if r.is_ok() { out } else { sorry(e, "Circulate answered ${r.status}.") } }
+    let v = std.json.Value.parse(out[0]) catch { std.json.Bad { .. } => return sorry(e, "There is something else than Circulate at ${b.address}.") }
+    // Outside the protocol the server explains itself in its own words.
+    if part(v, "jsonrpc") is .Null { return sorry(e, part(v, "error").as_str() ?? "Circulate answered ${r.status}.") }
+    if e.method == "initialize" { b.version = part(part(v, "result"), "protocolVersion").as_str() ?? "" }
+    out
+}
+
+/// Carries messages until the agent closes its end.
+pub fn run(mut b: Bridge) needs { http.Client, std.sys.Stdio } fails { std.sys.IoError } {
+    let waiting = Vec.new<u8>()
+    loop {
+        let more = std.bytes.Bytes.new()
+        if std.sys.Stdio.read_in(mut more)? == 0 { return }
+        for c in more.view_of() { waiting.push(c) }
+        while waiting.find_index({ c => c == 10 }) is .Some(end) {
+            let line = std.text.from_utf8_lossy(waiting[0..end]).trim().clone()
+            waiting = waiting[end + 1..].to_vec()
+            if line == "" { continue }
+            for m in b.carry(line) { std.sys.Stdio.write_out("$m\n")? }
+        }
+    }
+}

@@ -39,6 +39,11 @@ fn App.take(mut a: App, msg: Msg) -> Vec<Effect> {
         .Near(n) => if a.browsing { match a.nearby.find_index({ x => x.id == n.id }) { .Some(i) => a.nearby[i] = n.clone(), .None => a.nearby.push(n.clone()) } },
         .Far(id) => a.nearby.retain({ n => n.id != id }),
         .Video(v) => a.video(mut fx, v),
+        .Quit => {
+            a.away = true
+            a.leave(mut fx)
+            a.hang_up(mut fx)
+        },
         .Seen(there) => {
             a.away = !there
             if there { a.pick_up() }
@@ -62,6 +67,8 @@ fn App.take(mut a: App, msg: Msg) -> Vec<Effect> {
         },
         .DropPath(p) => a.forms.paths.retain({ x => x != p }),
         .Submit => a.submit(mut fx),
+        .Trust(r) => a.forms.reach = r.clone(),
+        .Refuse => a.answer_door(mut fx, false),
         .Reach(to) => {
             a.forms.address = to.clone()
             a.submit(mut fx)
@@ -477,6 +484,25 @@ fn App.answered(mut a: App, mut fx: Vec<Effect>, want: Want, body: str, asked: i
             let .Some(r) = read<circulate.api.Room>(body) else { return false }
             a.acted(mut fx, key, r, asked)
         },
+        .Agents => {
+            let .Some(x) = read<circulate.api.Agents>(body) else { return false }
+            a.agents = x.agents
+        },
+        .AgentMade => {
+            let .Some(k) = read<circulate.api.AgentKey>(body) else { return false }
+            a.forms = Forms {}
+            a.sheet = .Key(k.key)
+            a.ask(mut fx, .Agents, "GET", "/api/agents", "")
+        },
+        .Knock => {
+            let .Some(k) = read<circulate.api.Knock>(body) else { return false }
+            a.forms = Forms { reach: k.reach.clone() }
+            a.knock = .Ready(k)
+        },
+        .Answered(yes) => {
+            let .Some(x) = read<circulate.api.Address>(body) else { return false }
+            a.door_answered(mut fx, yes, x.url)
+        },
         .Devices => {
             let .Some(d) = read<circulate.api.Devices>(body) else { return false }
             a.devices = d.devices
@@ -484,7 +510,7 @@ fn App.answered(mut a: App, mut fx: Vec<Effect>, want: Want, body: str, asked: i
         .PasswordChanged => {
             a.forms = Forms {}
             a.say("Password changed. Your other devices were signed out.", false)
-            a.ask(mut fx, .Devices, "GET", "/api/devices", "")
+            a.visit(mut fx, .You)
         },
         .Approved => {
             let .Some(d) = read<circulate.api.LinkDraft>(body) else { return false }
@@ -581,6 +607,7 @@ fn App.failed(mut a: App, mut fx: Vec<Effect>, want: Want, status: i64, body: st
         },
         .Shared(_) => a.shared = .Failed(why),
         .Welcome(_) => a.welcome = .Failed(why),
+        .Knock => a.knock = .Failed(why),
         .Play | .PlayShared(_) => {
             let .Some(o) = a.opening else { return }
             let turn = o.turn
@@ -734,6 +761,7 @@ fn App.sure(mut a: App, mut fx: Vec<Effect>, s: Sure) {
         },
         .DropPerson(id) => a.ask(mut fx, .Gone, "DELETE", "/api/people/$id", ""),
         .DropDevice(id) => a.ask(mut fx, .Gone, "DELETE", "/api/devices/$id", ""),
+        .DropAgent(id) => a.ask(mut fx, .Agents, "DELETE", "/api/agents/$id", ""),
         .DropShare(t) => a.ask(mut fx, .Shares, "DELETE", "/api/shares/$t", ""),
         .DropInvite(c) => a.ask(mut fx, .Invites, "DELETE", "/api/invites/$c", ""),
         .StopPlay(id) => a.ask(mut fx, .Gone, "DELETE", "/api/activity/$id", ""),

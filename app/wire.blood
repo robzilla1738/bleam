@@ -188,7 +188,7 @@ priv fn App.obey(mut a: App, mut fx: Vec<Effect>, o: circulate.api.ScreenOrder) 
         "seek" => a.seek(mut fx, d.position),
         "skip" => a.skip(mut fx, d.value),
         "next" => { let _ = a.media_key(mut fx, "Next") },
-        "previous" => if a.tuned() { a.previous(mut fx) } else { a.seek(mut fx, 0) },
+        "previous" => a.previous(mut fx),
         "volume" => a.louder(mut fx, d.value - a.saved.volume),
         "speed" => a.set_speed(mut fx, d.value),
         "join" => a.join_room(mut fx, d.to),

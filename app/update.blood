@@ -12,7 +12,7 @@ pub fn start(env: Env, saved: Saved) -> (App, Vec<Effect>) {
         env: env.clone(), saved: saved.clone(), info: .None, nearby: [], browsing: false, me: .None, pages: [.Start], forms: Forms {}, sheet: .None, toast: .None,
         playing: [], together: [], wire: [], away: false, rooms: .Waiting, queue: [], turn: 0, straight: [], loops: .Off, ahead: .None, words: .Waiting, side: .Cover, opening: .None, scrolled: false, home: .Waiting, hero: 0, hero_since: env.now, libraries: [], grids: [], titles: [],
         title_error: "", results: .Waiting, list: .Waiting, collections: [], opened: [], history: .Waiting, arranging: false, shared: .Waiting, welcome: .Waiting, pair: .None, activity: .None, people: [],
-        invites: [], shares: [], settings: .None, devices: [], folder: .None, requests: [], next_request: 1, ticked: env.now, dirty: true,
+        invites: [], shares: [], settings: .None, devices: [], agents: [], knock: .Waiting, answered: .None, folder: .None, requests: [], next_request: 1, ticked: env.now, dirty: true,
     }
     let fx: Vec<Effect> = []
     if env.origin != "" { a.saved.server = env.origin.clone() }
@@ -60,7 +60,7 @@ pub fn path_of(p: Page) -> str {
     match p {
         .Library(id) => "/library/$id", .Title(id) => "/title/$id", .Search => "/search", .List => "/list", .You => "/you", .History => "/history",
         .Collections => "/collections", .Collection(id) => "/collection/$id", .Now => "/playing",
-        .Join(code) => "/join/$code", .Shared(token) => "/s/$token",
+        .Join(code) => "/join/$code", .Shared(token) => "/s/$token", .Allow(question) => "/allow/$question",
         .Server(t) => match t { .Activity => "/server", .Libraries => "/server/libraries", .People => "/server/people", .Sharing => "/server/sharing", .Settings => "/server/settings" },
         _ => "/",
     }
@@ -75,7 +75,7 @@ pub fn page_of(path: str) -> Page {
     match parts[0] {
         "library" => .Library(id), "title" => .Title(id), "search" => .Search, "list" => .List, "you" | "link" => .You, "history" => .History,
         "collections" => .Collections, "collection" => .Collection(id), "playing" => .Now,
-        "join" => .Join(word), "s" => .Shared(word),
+        "join" => .Join(word), "s" => .Shared(word), "allow" => .Allow(word),
         "server" => .Server(match word { "libraries" => .Libraries, "people" => .People, "sharing" => .Sharing, "settings" => .Settings, _ => .Activity }),
         _ => .Home,
     }
@@ -124,7 +124,11 @@ fn App.visit(mut a: App, mut fx: Vec<Effect>, p: Page) {
         .Now => a.follow_words(mut fx),
         .Search => {},
         .History => a.ask(mut fx, .History(0), "GET", "/api/history", ""),
-        .You => a.ask(mut fx, .Devices, "GET", "/api/devices", ""),
+        .You => {
+            a.ask(mut fx, .Devices, "GET", "/api/devices", "")
+            a.ask(mut fx, .Agents, "GET", "/api/agents", "")
+        },
+        .Allow(question) => a.open_door(mut fx, question),
         .Shared(token) => a.ask(mut fx, .Shared(token.clone()), "GET", "/api/shared/$token", ""),
         .Join(code) => if code != "" {
             a.welcome = .Waiting
@@ -517,6 +521,7 @@ fn App.submit(mut a: App, mut fx: Vec<Effect>) {
     a.forms.error = ""
     let sheet = a.sheet.clone()
     match sheet {
+        .NewKey => a.send_form(mut fx, .AgentMade, "POST", "/api/agents", std.json.encode(circulate.api.AgentDraft { name: f.note, reach: f.reach })),
         .Share(id) => a.send_form(mut fx, .ShareMade, "POST", "/api/shares", std.json.encode(circulate.api.ShareDraft { item: id, days: f.days, max_views: f.plays })),
         .Edit(id) => a.send_form(mut fx, .Edited(id), "PUT", "/api/items/$id", std.json.encode(circulate.api.ItemDraft { title: f.title, year: std.num.parse_i64(f.year.trim()) ?? 0, overview: f.overview, rating: .Some(f.rating) })),
         .Library(id) => {
@@ -563,6 +568,7 @@ fn App.submit(mut a: App, mut fx: Vec<Effect>) {
                 },
                 .You => if f.code.trim() != "" { a.send_form(mut fx, .Approved, "POST", "/api/link/${f.code.trim()}/approve", "") }
                     else { a.send_form(mut fx, .PasswordChanged, "POST", "/api/me/password", std.json.encode(circulate.api.PasswordChange { current: f.password, password: f.new_password })) },
+                .Allow(_) => a.answer_door(mut fx, true),
                 .Server(_) => a.send_form(mut fx, .SettingsSaved, "PUT", "/api/settings", std.json.encode(circulate.api.SettingsDraft {
                     server_name: f.server_name, public_url: f.public_url, tmdb_key: f.tmdb_key, transcode_height: f.height, strips: f.strips, nearby: f.nearby,
                 })),

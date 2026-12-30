@@ -314,7 +314,7 @@ priv fn Turn.tell(t: Turn, hub: std.sync.Mutex<circulate.server.hub.State>, id: 
     let .Some(s) = all.screens.find({ x => x.id == id }) else { fail closed() }
     let note = if d.what != "play" || s.state == "playing" { "" }
         else if s.state == "paused" { "It is ready there, but a browser only starts by itself once someone has used the page. Ask them to press play." }
-        else if s.state == "failed" { "It can't be played there." } else { "It hasn't started yet. Look again with list_players." }
+        else if s.state == "failed" { "It can't be played there." } else { "It hasn't answered yet, and may just have been closed. Look again with list_players." }
     std.json.encode(Outcome { player: s, note })
 }
 

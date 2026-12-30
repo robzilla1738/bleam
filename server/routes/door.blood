@@ -105,14 +105,14 @@ priv fn introduce(ask: circulate.server.wire.Ask, site: Site) -> circulate.serve
 }
 
 /// `text` in a form that can travel through an address, and that only this server can have made. `kind` keeps one
-/// sort of paper from passing for another.
+/// sort of paper from passing for another. It holds no dot, which an address would take for a file's name.
 priv fn sealed(kind: str, text: str, site: Site) -> str {
     let body = std.enc.base64_str(std.bytes.of_str(text), .UrlNoPad)
-    "$body.${circulate.server.catalog.signature(site.key, "$kind/$body")}"
+    "$body~${circulate.server.catalog.signature(site.key, "$kind/$body")}"
 }
 
 priv fn unsealed(kind: str, paper: str, site: Site) -> Option<str> {
-    let dot = paper.find(".") ?? 0
+    let dot = paper.find("~") ?? 0
     let body = paper[0..dot].clone()
     if dot == 0 || !std.crypto.ct_eq(paper[dot + 1..], circulate.server.catalog.signature(site.key, "$kind/$body")) { return .None }
     let raw = std.enc.base64_decode_vec(body, .UrlNoPad) catch { std.Malformed => return .None }

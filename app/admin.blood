@@ -348,6 +348,9 @@ priv fn panel(mut v: stage.Ui<Msg>, a: App, l: Look) {
         .Far(id) => far_panel(mut v, a, l, id),
         .PlayOn(c) => play_on_panel(mut v, a, l, c),
         .Send => send_panel(mut v, a, l),
+        .Agent => agent_panel(mut v, a, l),
+        .NewKey => new_key_panel(mut v, a, l),
+        .Key(k) => key_panel(mut v, a, l, k),
         .Confirm { title, text, yes, then } => {
             panel_title(mut v, l, title, text)
             v.row(stage.Style { gap: if l.form is .Tv { 26.0 } else { 8.0 }, justify: .End }) { mut v =>

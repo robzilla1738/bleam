@@ -8,6 +8,8 @@ priv const HELP: str = """
         Run the server. The first person to open it becomes its owner.
     circulate demo DIR
         Make a small library of generated films, shows and music to try things with.
+    circulate mcp --server ADDRESS [--key KEY]
+        Connect an agent that starts its servers itself. The key can also be in CIRCULATE_KEY.
     circulate password NAME [--data DIR]
         Give someone a new password.
     circulate inspect FILE
@@ -23,6 +25,7 @@ pub fn main() {
         let code: u8 = match command {
             "serve" => supervise(args),
             "worker" => work(args),
+            "mcp" => bridge(args),
             "password" => password(args),
             "demo" => demo(args),
             "inspect" => inspect(args),
@@ -60,6 +63,24 @@ priv fn data_dir(args: Vec<str>) -> str needs { std.sys.Env, std.sys.Fs } {
     let usual = if mac { "$home/Library/Application Support/Circulate" } else { "$home/.local/share/circulate" }
     let dir = option(args, "--data", std.sys.Env.var("CIRCULATE_DATA") ?? usual)
     std.sys.Fs.resolve(dir) ?? dir
+}
+
+/// Stands between an agent and a server.
+priv fn bridge(args: Vec<str>) -> u8
+    needs { http.HostLookup, std.sys.Clock, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots, std.tasks.Tasks, tls.Tls }
+{
+    let server = option(args, "--server", std.sys.Env.var("CIRCULATE_SERVER") ?? "")
+    let key = option(args, "--key", std.sys.Env.var("CIRCULATE_KEY") ?? "")
+    if server == "" || key == "" {
+        std.sys.Stdio.eprintln("Say which server, and give the key you made there: circulate mcp --server http://192.168.1.20:8420 --key circulate_...")
+        return 2
+    }
+    let b = circulate.server.bridge.Bridge { address: circulate.server.bridge.door_of(server), key }
+    // Someone typed where to go, and at home that is a private address without a certificate.
+    provide { http.Client.Reactor(http.ClientReactorConfig { allow_http: true, allow_private_ips: true, ..http.ClientReactorConfig.default() }) } {
+        circulate.server.bridge.run(mut b) catch { std.sys.IoError { .. } => return 1 }
+    }
+    0
 }
 
 /// Runs the server in a child process and starts it again if it ever crashes.

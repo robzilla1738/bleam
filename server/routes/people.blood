@@ -82,7 +82,7 @@ priv fn set_password(id: i64, password: str) needs { sql.Db, std.sys.Random } fa
     let _ = sql"UPDATE users SET password = $hashed WHERE id = $id".exec()?
 }
 
-priv fn change_password(ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller) -> circulate.server.wire.Answer
+priv fn change_password(ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.server.wire.Answer
     needs { sql.Db, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error }
 {
     let d = body<circulate.api.PasswordChange>(ask)?
@@ -90,6 +90,7 @@ priv fn change_password(ask: circulate.server.wire.Ask, me: circulate.server.aut
     if !circulate.server.auth.check_password(d.current, stored) { fail circulate.server.auth.no(403, "Your current password isn't right.") }
     set_password(me.person.id, d.password)?
     let _ = sql"DELETE FROM sessions WHERE user = ${me.person.id} AND id <> ${me.session}".exec()?
+    signed_out(me.person.id, hub)?
     circulate.server.wire.done()
 }
 

@@ -154,6 +154,7 @@ const run = {
     document.body.append(box); box.select(); document.execCommand('copy'); box.remove()
   },
   share([title, url]) { navigator.share ? navigator.share({ title, url }).catch(() => {}) : run.copy([url]) },
+  visit([url]) { location.href = url },
   download([url]) { const a = $('a'); a.href = url; a.download = ''; a.click() },
 
   // The player.
@@ -343,6 +344,7 @@ addEventListener('keydown', e => {
     tell(KEY, id, 0, 0, e.key)
   }
 })
+addEventListener('pagehide', () => tell(SEEN, 0, -1))
 document.addEventListener('visibilitychange', () => tell(SEEN, 0, document.hidden ? 0 : 1))
 addEventListener('popstate', () => tell(WENT, 0, 0, 0, location.pathname))
 function measure() {

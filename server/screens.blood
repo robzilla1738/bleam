@@ -5,6 +5,8 @@ namespace circulate.server.screens
 pub struct Screen {
     pub id: str
     pub user: i64
+    /// The sign-in it came with.
+    pub session: i64
     pub device: str
     pub shows: circulate.api.Screen
     /// When it last said what it shows, and when it last asked for news.
@@ -19,11 +21,11 @@ pub struct Screen {
 }
 
 /// How long an app may be silent between two requests before it counts as closed.
-priv const SILENCE: i64 = 12_000
+priv const SILENCE: i64 = 6_000
 
 /// An app that just opened, with nothing on.
-pub fn open(id: str, user: i64, device: str, now: i64) -> Screen {
-    Screen { id: id.clone(), user, device: device.clone(), shows: circulate.api.Screen { id: id.clone(), device: device.clone() }, said: now, heard: now }
+pub fn open(id: str, user: i64, session: i64, device: str, now: i64) -> Screen {
+    Screen { id: id.clone(), user, session, device: device.clone(), shows: circulate.api.Screen { id: id.clone(), device: device.clone() }, said: now, heard: now }
 }
 
 /// The screen called `id`, if it is `user`'s.
@@ -32,7 +34,13 @@ pub fn of(all: Vec<Screen>, id: str, user: i64) -> Option<u64> { all.find_index(
 /// Lets every app of `user` know that something changed.
 pub fn touch(mut all: Vec<Screen>, user: i64) { for s in mut all { if s.user == user { s.rev += 1 } } }
 
-/// Forgets apps that were closed.
+/// Forgets the apps of `user` that were signed out: those whose sign-in isn't among `left`.
+pub fn sign_out(mut all: Vec<Screen>, user: i64, left: Vec<i64>) {
+    all.retain({ s => s.user != user || left.contains(s.session) })
+    touch(mut all, user)
+}
+
+/// Forgets apps that went silent.
 pub fn settle(mut all: Vec<Screen>, now: i64) {
     let gone: Vec<i64> = []
     for s in all { if now - s.heard > SILENCE { gone.push(s.user) } }

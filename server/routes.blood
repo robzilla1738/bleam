@@ -92,13 +92,15 @@ priv fn signed(ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller,
     match what {
         "POST sign-out" => {
             let _ = sql"DELETE FROM sessions WHERE id = ${me.session}".exec()?
+            signed_out(me.person.id, hub)?
             circulate.server.wire.done()
         },
         "GET me" => circulate.server.wire.json(user(me.person.id)?),
-        "POST me" => change_password(ask, me)?,
+        "POST me" => change_password(ask, me, hub)?,
         "GET devices" => devices(me)?,
         "DELETE devices" => {
             let _ = sql"DELETE FROM sessions WHERE id = $id AND user = ${me.person.id} AND agent = ''".exec()?
+            signed_out(me.person.id, hub)?
             circulate.server.wire.done()
         },
         "POST link" => approve(ask, me, hub)?,
@@ -191,12 +193,14 @@ priv fn admin(ask: circulate.server.wire.Ask, what: str, me: circulate.server.au
             let d = body<circulate.api.PasswordChange>(ask)?
             set_password(id, d.password)?
             let _ = sql"DELETE FROM sessions WHERE user = $id AND id <> ${me.session}".exec()?
+            signed_out(id, hub)?
             circulate.server.wire.done()
         },
         "DELETE people" => {
             if id == me.person.id { fail circulate.server.auth.no(400, "You can't remove yourself.") }
             let _ = sql"DELETE FROM users WHERE id = $id".exec()?
             hub.with({ mut s => s.halt({ p => p.user == id }) })
+            signed_out(id, hub)?
             circulate.server.wire.done()
         },
         "GET invites" | "POST invites" | "DELETE invites" => invites(ask)?,

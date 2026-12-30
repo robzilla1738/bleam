@@ -194,7 +194,7 @@ fn State.act(mut s: State, fx: Vec<circulate.app.Effect>) needs { Ui, objc.Runti
             .FullScreen(on) => s.turn(on),
             .Copy(t) => if class_named(c"UIPasteboard") is .Some(c) { Ui.set_string(Ui.pasteboard(c), ns(t)) },
             .Share { title, url } => s.share(title, url),
-            .Download(address) => if url(address) is .Some(u) { Ui.open_url(Ui.app(Ui.app_cls()), u, Ui.dict(Ui.dict_cls()), .None) },
+            .Download(address) | .Visit(address) => if url(address) is .Some(u) { Ui.open_url(Ui.app(Ui.app_cls()), u, Ui.dict(Ui.dict_cls()), .None) },
             .Top(path) => if s.keyed(path) is .Some(v) { Ui.scroll_to(v, objc.CgPoint.new(0.0, 0.0), true) },
             .Browse(on) => s.browse(on),
             .Nudge { key, by } => if s.keyed(key) is .Some(v) {

@@ -39,6 +39,7 @@ test "times are read and written as people say them" {
 
 test "answers lose what only an app needs" {
     let json = "{\"title\":\"Dusk\",\"poster\":\"/art/1\",\"tint\":[1,2],\"duration\":3750000,\"position\":0,\"year\":0,\"season\":1,\"overview\":\"\",\"items\":[],\"max_age\":-1,\"at\":1767225600000,\"watched\":false,\"rating\":null,\"skip\":0}"
-    assert plain(json) == "{\"title\":\"Dusk\",\"duration\":\"1:02:30\",\"season\":1,\"at\":\"2026-01-01T00:00:00Z\",\"watched\":false,\"skip\":0}"
+    assert plain(json) == "{\"title\":\"Dusk\",\"duration\":\"1:02:30\",\"season\":1,\"items\":[],\"at\":\"2026-01-01T00:00:00Z\",\"watched\":false,\"skip\":0}"
     assert plain("{\"ok\":true}") == "{\"ok\":true}"
+    assert plain("{\"items\":[{\"id\":1,\"genres\":[]}],\"now\":{\"playing\":[]}}") == "{\"items\":[{\"id\":1}],\"now\":{\"playing\":[]}}"
 }

@@ -40,7 +40,7 @@ fn screen(mut v: stage.Ui<Msg>, a: App) {
                 .Connect => connect(mut v, a, l), .Setup => setup(mut v, a, l), .SignIn => sign_in(mut v, a, l), .Join(code) => join(mut v, a, l, code), .Pair => pair(mut v, a, l),
                 .Home => home(mut v, a, l), .Library(id) => library(mut v, a, l, id), .Title(id) => title(mut v, a, l, id), .Search => search(mut v, a, l), .List => list(mut v, a, l),
                 .Collections => collections(mut v, a, l), .Collection(id) => collection(mut v, a, l, id),
-                .You => you(mut v, a, l), .History => history(mut v, a, l), .Server(t) => server(mut v, a, l, t), .Shared(token) => guest(mut v, a, l, token),
+                .You => you(mut v, a, l), .History => history(mut v, a, l), .Server(t) => server(mut v, a, l, t), .Shared(token) => guest(mut v, a, l, token), .Allow(_) => allow(mut v, a, l),
                 .Player => player(mut v, a, l), .Now => now(mut v, a, l),
             }
         }
@@ -60,7 +60,7 @@ fn screen(mut v: stage.Ui<Msg>, a: App) {
 }
 
 /// Pages with the app's navigation around them.
-fn inside(p: Page) -> bool { !(p is .Start | .Connect | .Setup | .SignIn | .Join(_) | .Pair | .Player | .Shared(_)) }
+fn inside(p: Page) -> bool { !(p is .Start | .Connect | .Setup | .SignIn | .Join(_) | .Pair | .Player | .Shared(_) | .Allow(_)) }
 
 /// Which way around the page belongs to.
 fn place_of(a: App, p: Page) -> Page {
@@ -193,6 +193,7 @@ pub fn App.name_of_page(a: App) -> str {
     let here = match a.page() {
         .Library(id) => { let name = ""; for x in a.libraries { if x.id == id { name = x.name.clone() } }; name },
         .Title(id) => match a.title(id) { .Some(d) => full_name(d.card), .None => "" },
+        .Allow(_) => match a.knock { .Ready(k) => "Let ${k.name} in", _ => "" },
         .Search => "Search", .List => "My list", .Collections => "Collections",
         .Collection(id) => match a.collection(id) { .Some(c) => c.title.clone(), .None => "" }, .You => "You", .History => "History", .Server(t) => tab_name(t),
         .Player => if a.on() { full_name(a.playing[0].info.item) } else { "" },

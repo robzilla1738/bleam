@@ -4,6 +4,9 @@ namespace circulate.server.routes
 /// How long an app that was told something may take to say what came of it.
 priv const ANSWER: i64 = 8_000
 
+/// How long an app's request is kept when there is nothing new. An app that lost its power counts as open until then.
+priv const KEPT: i64 = 10_000
+
 /// `/api/screens/…`. The second segment is a screen's id, or missing for all of them.
 priv fn screens(ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller, lens: circulate.server.catalog.Lens, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.server.wire.Answer
     needs { sql.Db, std.sys.Clock, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error }
@@ -17,7 +20,7 @@ priv fn screens(ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller
             let device = me.device.clone()
             circulate.server.wire.json(hub.with({ mut s =>
                 circulate.server.screens.settle(mut s.screens, now)
-                s.screens.push(circulate.server.screens.open(fresh, user, device, now))
+                s.screens.push(circulate.server.screens.open(fresh, user, me.session, device, now))
                 circulate.server.screens.touch(mut s.screens, user)
                 circulate.server.screens.view(mut s.screens, user, fresh, 0, 0, now)
             }))
@@ -50,6 +53,13 @@ priv fn screens(ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller
     }
 }
 
+/// Someone was signed out somewhere, so the apps there are nobody's any more.
+priv fn signed_out(user: i64, hub: std.sync.Mutex<circulate.server.hub.State>) needs { sql.Db } fails { sql.Error } {
+    let left: Vec<i64> = []
+    for x in sql"SELECT id FROM sessions WHERE user = $user".query_as<circulate.server.auth.Id>()? { left.push(x.id) }
+    hub.with({ mut s => circulate.server.screens.sign_out(mut s.screens, user, left) })
+}
+
 priv fn closed() -> circulate.server.auth.Refused { circulate.server.auth.no(404, "That app isn't open any more.") }
 
 /// What an app should know, as soon as there is something newer than `rev`.
@@ -64,7 +74,7 @@ priv fn attend(id: str, user: i64, rev: i64, hub: std.sync.Mutex<circulate.serve
             circulate.server.screens.settle(mut s.screens, now)
             let .Some(i) = circulate.server.screens.of(s.screens, id, user) else { return (false, none) }
             s.screens[i].heard = now
-            if s.screens[i].rev <= rev && now - began < WAIT && !s.stopping { return (true, none) }
+            if s.screens[i].rev <= rev && now - began < KEPT && !s.stopping { return (true, none) }
             (true, .Some(circulate.server.screens.view(mut s.screens, user, id, rev, now - began, now)))
         })
         if !there { fail closed() }

@@ -74,6 +74,8 @@ pub enum Page {
     /// The music that is on, large, with its words and what comes next.
     Now
     Shared(str)
+    /// An agent asks to be let in, with a question from the server.
+    Allow(str)
 }
 
 @derive(Eq, Show, Copy)
@@ -104,6 +106,8 @@ pub struct Forms {
     /// The oldest age titles may be meant for, or -1 for any, and whether those without a mark count as suitable.
     pub max_age: i64 = -1
     pub unrated: bool = false
+    /// How far an agent may go.
+    pub reach: str = "use"
     pub height: i64 = 0
     pub strips: bool = true
     pub nearby: bool = true
@@ -138,13 +142,17 @@ pub enum Sheet {
     PlayOn(circulate.api.Card)
     /// Which of them should go on with the music that is on here.
     Send
+    /// How to connect an agent, a key for one that needs it, and that key once it was made.
+    Agent
+    NewKey
+    Key(str)
     Browse
     Confirm { title: str, text: str, yes: str, then: Sure }
 }
 
 /// What to do once someone says they're sure.
 @derive(Eq, Show)
-pub enum Sure { DropLibrary(i64), DropCollection(i64), DropPerson(i64), SignOut, Elsewhere, DropDevice(i64), DropShare(str), DropInvite(str), StopPlay(str), DropViewing(i64) }
+pub enum Sure { DropLibrary(i64), DropCollection(i64), DropPerson(i64), SignOut, Elsewhere, DropDevice(i64), DropAgent(i64), DropShare(str), DropInvite(str), StopPlay(str), DropViewing(i64) }
 
 @derive(Eq, Show)
 pub struct Grid {
@@ -261,6 +269,8 @@ pub enum Want {
     /// This app's wire to the server: opening it, what comes in on it, saying what this app shows, and what became of
     /// something another app was told. `Handed` is what is on here, once it plays there.
     Dialled, Heard(str), Said, Told(str), Handed(str)
+    /// Someone's agents, a new one's key, who is at the door, and that it was let in or turned away.
+    Agents, AgentMade, Knock, Answered(bool)
     /// Nobody waits for this answer.
     Nothing
     History(i64), Forgotten, Devices, PasswordChanged, PasswordReset, Approved, Download, Gone
@@ -335,6 +345,10 @@ pub struct App {
     pub shares: Vec<circulate.api.Share>
     pub settings: Option<circulate.api.Settings>
     pub devices: Vec<circulate.api.Device>
+    pub agents: Vec<circulate.api.Agent>
+    /// The agent at the door, and what it was told.
+    pub knock: Load<circulate.api.Knock>
+    pub answered: Option<bool>
     pub folder: Option<circulate.api.Folder>
 
     pub requests: Vec<Request>
@@ -362,6 +376,8 @@ pub enum Msg {
     Video(Video)
     /// Whether anyone can see the app.
     Seen(bool)
+    /// Its page is closing.
+    Quit
 
     // From forms.
     Type(Box, str)
@@ -375,6 +391,10 @@ pub enum Msg {
     AddPath(str)
     DropPath(str)
     Submit
+    /// How far an agent may go.
+    Trust(str)
+    /// Turns away the agent at the door.
+    Refuse
     /// Connects to a server that was found.
     Reach(str)
 
@@ -526,6 +546,8 @@ pub enum Effect {
     /// The system's share panel.
     Share { title: str, url: str }
     Download(str)
+    /// Leave for another page, or another app.
+    Visit(str)
     /// Scroll a page back to its top.
     Top(str)
     /// Scroll a list so that the node of this name is in its middle.

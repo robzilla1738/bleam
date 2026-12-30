@@ -1,0 +1,147 @@
+/// Agents: programs that act for someone. Which of them were let in, how to connect one, and the page where one
+/// asks to come in.
+namespace circulate.app
+
+/// How far an agent may go: the word for it, its name, and what it means.
+priv struct Range { reach: str, name: str, about: str }
+
+/// What this person can allow. Only an owner can hand out the server.
+fn App.ranges(a: App) -> Vec<Range> {
+    let out: Vec<Range> = [
+        Range { reach: "look", name: "Look around", about: "Search, and read what you can see here." },
+        Range { reach: "use", name: "Use it for you", about: "Play on your devices too, and keep your list, your playlists and what you've watched." },
+    ]
+    if a.owner() { out.push(Range { reach: "manage", name: "Run the server", about: "Everything you can do: libraries, people, invitations, links and settings." }) }
+    out
+}
+
+/// The same in one line, for a list of agents.
+priv fn may(reach: str) -> str { match reach { "manage" => "Runs the server", "use" => "Uses it for you", _ => "Looks around" } }
+
+/// The address an agent is given.
+fn App.agents_address(a: App) -> str { "${a.base()}/mcp" }
+
+// What happens -----------------------------------------------------------------------------------
+
+/// Reads who is at the door.
+fn App.open_door(mut a: App, mut fx: Vec<Effect>, question: str) {
+    a.knock = .Waiting
+    a.answered = .None
+    a.ask(mut fx, .Knock, "GET", "/api/agents/knock/$question", "")
+}
+
+/// Lets the agent at the door in, as far as was chosen, or turns it away.
+fn App.answer_door(mut a: App, mut fx: Vec<Effect>, yes: bool) {
+    let .Allow(question) = a.page() else { return }
+    if a.forms.busy || !(a.knock is .Ready(_)) || a.answered is .Some(_) { return }
+    let d = std.json.encode(circulate.api.Welcomed { reach: a.forms.reach.clone() })
+    a.send_form(mut fx, .Answered(yes), if yes { "POST" } else { "DELETE" }, "/api/agents/knock/$question", if yes { d } else { "" })
+}
+
+/// The answer is on its way: the browser goes back to the agent.
+fn App.door_answered(mut a: App, mut fx: Vec<Effect>, yes: bool, back: str) {
+    a.forms = Forms {}
+    a.answered = .Some(yes)
+    fx.push(.Visit(back.clone()))
+}
+
+// What it looks like -----------------------------------------------------------------------------
+
+/// The choices of how far an agent may go, one under the other.
+priv fn ranges(mut v: stage.Ui<Msg>, a: App, l: Look) {
+    v.col(stage.Style { gap: 6.0 }) { mut v => for r in a.ranges() {
+        let on = a.forms.reach == r.reach
+        v.keyed("reach-${r.reach}")
+        v.tap(stage.Tap { send: .Trust(r.reach.clone()), label: "${r.name}. ${r.about}", on }, stage.Style {
+            pad: stage.sides(16.0, 13.0), gap: 14.0, align: .Center, fill: .Flat(l.ink.fade(if on { 0.10 } else { 0.04 })), hover: .Fill(l.ink.fade(0.14)), ease: 140,
+        }) { mut v =>
+            v.row(stage.Style { w: .Px(10.0), h: .Px(10.0), fill: if on { .Flat(l.tint) } else { .None }, border: if on { 0.0 } else { 1.5 }, line: l.ink.fade(0.4) }) { _ => }
+            v.col(stage.Style { grow: 1.0, gap: 2.0 }) { mut v =>
+                v.text(r.name, l.strong())
+                v.text(r.about, l.small())
+            }
+        }
+    } }
+}
+
+/// Something to copy, with the button for it.
+priv fn copied(mut v: stage.Ui<Msg>, l: Look, text: str, label: str) {
+    v.row(stage.Style { pad: stage.edges(6.0, 6.0, 6.0, 16.0), gap: 10.0, align: .Center, fill: .Flat(l.ink.fade(0.08)) }) { mut v =>
+        v.text(text, l.strong(), stage.Style { grow: 1.0 })
+        square(mut v, l, "link", label, .CopyText(text.clone()))
+    }
+}
+
+/// The part of someone's page about their agents.
+fn agents_section(mut v: stage.Ui<Msg>, a: App, l: Look) {
+    let about = if l.form is .Tv { "Connect one from a phone or a computer." } else { "Let an assistant such as Claude find something to watch, put it on, keep your playlists, or look after the server." }
+    section(mut v, l, "Agents", about) { mut v =>
+        if a.agents.len() > 0 {
+            v.col(stage.Style { gap: 6.0 }) { mut v => for g in a.agents {
+                v.keyed("a${g.id}")
+                let used = if g.seen_at > g.made_at { "last used ${ago(g.seen_at, a.env.now)}" } else { "not used yet" }
+                let sure = Sheet.Confirm { title: "Remove ${g.name}?", text: "Its key stops working right away.", yes: "Remove", then: .DropAgent(g.id) }
+                line(mut v, l, g.name, "${may(g.reach)}, $used", { mut v => v.icon("agent", 22.0 * l.k, l.soft) }) { mut v => button(mut v, l, .Plain, "", "Remove", .Open(sure.clone())) }
+            } }
+        }
+        if l.form != .Tv { v.row(stage.Style {}) { mut v => button(mut v, l, .Quiet, "agent", "Connect an agent", .Open(.Agent)) } }
+    }
+}
+
+/// How to connect one: by its address alone if it can, or with a key.
+fn agent_panel(mut v: stage.Ui<Msg>, a: App, l: Look) {
+    panel_title(mut v, l, "Connect an agent", "Add this address to your agent as an MCP server. It sends you back here, where you say how far it may go.")
+    copied(mut v, l, a.agents_address(), "Copy the address")
+    v.row(stage.Style { gap: 8.0, justify: .Between }) { mut v =>
+        button(mut v, l, .Plain, "key", "It needs a key", .Open(.NewKey))
+        button(mut v, l, .Bright, "", "Done", .Close)
+    }
+}
+
+/// A key for an agent that can't send its person here.
+fn new_key_panel(mut v: stage.Ui<Msg>, a: App, l: Look) {
+    panel_title(mut v, l, "A key for an agent", "")
+    entry(mut v, l, "Name", .Note, a.forms.note, "What you call the agent", .Text, true)
+    ranges(mut v, a, l)
+    panel_end(mut v, a, l, "Make a key")
+}
+
+/// A key that was just made.
+fn key_panel(mut v: stage.Ui<Msg>, a: App, l: Look, key: str) {
+    panel_title(mut v, l, "The key is ready", "It shows only this once. Whoever has it can do what you allowed, so give it to your agent and nobody else.")
+    v.col(stage.Style { gap: 9.0 }) { mut v =>
+        v.text("Address", l.label())
+        copied(mut v, l, a.agents_address(), "Copy the address")
+    }
+    v.col(stage.Style { gap: 9.0 }) { mut v =>
+        v.text("Key", l.label())
+        copied(mut v, l, key, "Copy the key")
+    }
+    v.row(stage.Style { justify: .End }) { mut v => button(mut v, l, .Bright, "", "Done", .Close) }
+}
+
+/// An agent asks to come in.
+fn allow(mut v: stage.Ui<Msg>, a: App, l: Look) {
+    booth(mut v, l, "allow", 480.0) { mut v =>
+        match a.knock {
+            .Waiting => v.row(stage.Style { justify: .Center }) { mut v => spinner(mut v, 32.0, l.faint) },
+            .Failed(why) => {
+                intro(mut v, l, "Nobody is at the door", why)
+                button(mut v, l, .Quiet, "", "To Circulate", .Tab(.Home))
+            },
+            .Ready(k) => if a.answered is .Some(yes) {
+                intro(mut v, l, if yes { "${k.name} is in" } else { "Turned away" }, if yes { "You can close this page and go on in ${k.name}. Remove it any time under Agents on your page." } else { "${k.name} can't do anything here." })
+                button(mut v, l, .Quiet, "", "To Circulate", .Tab(.Home))
+            } else {
+                let name = match a.info { .Some(i) => i.name.clone(), .None => "Circulate" }
+                intro(mut v, l, "Let ${k.name} in?", "It would act for you on $name. Your answer goes to ${k.goes_to}. If you didn't start this yourself, say no.")
+                ranges(mut v, a, l)
+                trouble(mut v, l, a.forms.error)
+                v.row(stage.Style { gap: 8.0, justify: .End }) { mut v =>
+                    button(mut v, l, .Plain, "", "No", .Refuse)
+                    button(mut v, l, .Bright, if a.forms.busy { "spinner" } else { "" }, "Let it in", .Submit)
+                }
+            },
+        }
+    }
+}

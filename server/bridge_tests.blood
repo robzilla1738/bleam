@@ -1,0 +1,27 @@
+namespace circulate.server.bridge
+
+test "a message goes out with what the server wants to see around it" {
+    let b = Bridge { address: "http://attic:8420/mcp", key: "circulate_1", session: "S", version: "2025-11-25" }
+    let line = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"search\",\"arguments\":{}}}"
+    let .Some(e) = envelope(line) else { assert false; return }
+    assert e.id == "7" && e.name == "search"
+    let r = b.letter(line, e)?
+    assert r.headers.get("Authorization") == .Some("Bearer circulate_1") && r.headers.get("Mcp-Session-Id") == .Some("S") && r.headers.get("MCP-Protocol-Version") == .Some("2025-11-25")
+    // Newer agents have no conversation, and say everything each time.
+    let fresh = "{\"id\":\"a\",\"method\":\"tools/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\"}}}"
+    let .Some(f) = envelope(fresh) else { assert false; return }
+    let q = b.letter(fresh, f)?
+    assert f.id == "\"a\"" && q.headers.get("Mcp-Method") == .Some("tools/list") && q.headers.get("Mcp-Session-Id") is .None && q.headers.get("MCP-Protocol-Version") == .Some("2026-07-28")
+}
+
+test "every message comes back as one line" {
+    assert messages("application/json", "{\"a\":\n1}\n") == ["{\"a\": 1}"] && messages("application/json", "").len() == 0
+    assert messages("text/event-stream", "event: message\r\ndata: {\"a\":1}\r\n\r\ndata: {\"b\":2}\n\n") == ["{\"a\":1}", "{\"b\":2}"]
+    let .Some(note) = envelope("{\"method\":\"notifications/initialized\"}") else { assert false; return }
+    // Nobody waits for an answer to a notification, so a failure stays quiet.
+    assert sorry(note, "Gone.").len() == 0 && envelope("nonsense") is .None
+}
+
+test "an address can be typed as people type it" {
+    assert door_of("attic:8420/") == "http://attic:8420/mcp" && door_of("https://films.example.com/mcp") == "https://films.example.com/mcp"
+}

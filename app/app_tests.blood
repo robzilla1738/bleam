@@ -355,3 +355,38 @@ test "an age limit is shown as it is and sent as chosen" {
     for f in a.step(.Submit) { if f is .Send { body: b, .. } { body = b.clone() } }
     assert body.contains("\"max_age\":7") && body.contains("\"unrated\":false")
 }
+
+test "an agent asks to come in, and its person says how far" {
+    // Not signed in yet: the question waits until they are.
+    let a = start(Env { path: "/allow/QUESTION", ..env() }, Saved { server: "http://tv" })
+    let app = a.0
+    let gate = answer(mut app, a.1, "/api/info", 200, INFO)
+    assert app.page() == .SignIn && !sends(gate, "/api/agents/knock/QUESTION")
+    let _ = app.step(.Type(.Name, "Ada"))
+    let sent = app.step(.Submit)
+    let come = answer(mut app, sent, "/api/sign-in", 200, std.json.encode(circulate.api.Session { token: "t", user: user(), server: std.json.decode<circulate.api.ServerInfo>(INFO)? }))
+    assert app.page() == .Allow("QUESTION") && !inside(app.page())
+    let _ = answer(mut app, come, "/api/agents/knock/QUESTION", 200, "{\"name\":\"Claude\",\"goes_to\":\"claude.ai\",\"reach\":\"use\"}")
+    assert app.forms.reach == "use" && app.ranges().len() == 3
+    let _ = app.step(.Trust("look"))
+    let yes = app.step(.Submit)
+    let told = false
+    for f in yes { if f is .Send { method: "POST", body, .. } { told = body == "{\"reach\":\"look\"}" } }
+    assert told
+    let back = answer(mut app, yes, "/api/agents/knock/QUESTION", 200, "{\"url\":\"https://claude.ai/back?code=1\"}")
+    assert back.contains(Effect.Visit("https://claude.ai/back?code=1")) && app.answered == .Some(true)
+    // Answered is answered.
+    assert app.step(.Refuse).len() == 0
+}
+
+test "a key for an agent shows once" {
+    let a = signed_in()
+    let _ = a.step(.Tab(.You))
+    let _ = a.step(.Open(.NewKey))
+    let _ = a.step(.Type(.Note, "Helper"))
+    let fx = a.step(.Submit)
+    let _ = answer(mut a, fx, "/api/agents", 200, "{\"key\":\"circulate_1\"}")
+    assert a.sheet == .Key("circulate_1") && a.agents_address() == "http://tv/mcp"
+    let _ = a.step(.Close)
+    assert a.sheet == .None
+}

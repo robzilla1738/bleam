@@ -8,7 +8,7 @@ pub fn entry(mut v: stage.Ui<Msg>, l: Look, label: str, b: Box, value: str, hint
 }
 
 /// A quiet page with one thing to do, lit from a projector in the corner.
-priv fn booth(mut v: stage.Ui<Msg>, l: Look, key: str, wide: f32, f: (mut stage.Ui<Msg>) -> ()) {
+fn booth(mut v: stage.Ui<Msg>, l: Look, key: str, wide: f32, f: (mut stage.Ui<Msg>) -> ()) {
     v.scroll(key, stage.Style { w: .Full, h: .Full }, .None) { mut v =>
         v.stack(stage.Style { min_h: l.h }) { mut v =>
             v.stack(stage.Style { pin: stage.cover(), fill: .Glow { x: 0.04, y: 0.02, reach: 0.95, from: l.smoke().fade(0.55), to: l.smoke().fade(0.0) } }) { _ => }
@@ -19,7 +19,7 @@ priv fn booth(mut v: stage.Ui<Msg>, l: Look, key: str, wide: f32, f: (mut stage.
     }
 }
 
-priv fn intro(mut v: stage.Ui<Msg>, l: Look, title: str, text: str) {
+fn intro(mut v: stage.Ui<Msg>, l: Look, title: str, text: str) {
     wordmark(mut v, l, 34.0 * l.k)
     v.gap(6.0 * l.k)
     v.col(stage.Style { gap: 10.0 * l.k }) { mut v =>
@@ -213,7 +213,7 @@ pub fn you(mut v: stage.Ui<Msg>, a: App, l: Look) {
                     }
                     if a.forms.code != "" { trouble(mut v, l, a.forms.error) }
                 }
-                section(mut v, l, "Password", "Changing it signs out your other devices.") { mut v =>
+                section(mut v, l, "Password", "Changing it signs out your other devices and removes your agents.") { mut v =>
                     v.col(stage.Style { gap: 14.0, max_w: 420.0 }) { mut v =>
                         entry(mut v, l, "Current password", .Password, a.forms.password, "", .Secret)
                         entry(mut v, l, "New password", .NewPassword, a.forms.new_password, "At least 8 characters", .Secret)
@@ -232,6 +232,7 @@ pub fn you(mut v: stage.Ui<Msg>, a: App, l: Look) {
                     }
                 }
             }
+            agents_section(mut v, a, l)
             v.row(stage.Style { gap: 10.0 * l.k }) { mut v =>
                 button(mut v, l, .Quiet, "", "Sign out", .Open(.Confirm { title: "Sign out?", text: "Your list and your place in every title stay on the server.", yes: "Sign out", then: .SignOut }))
                 if a.env.origin == "" { button(mut v, l, .Plain, "", "Another server", .Open(.Confirm { title: "Go to another server?", text: "This signs you out here first.", yes: "Sign out", then: .Elsewhere })) }

@@ -53,11 +53,13 @@ fn App.next_track(mut a: App, mut fx: Vec<Effect>, asked: bool) {
     match a.following(asked) { .Some(t) => a.turn_to(mut fx, t), .None => if !asked { a.leave(mut fx) } }
 }
 
-/// Goes back to the start of the track, or from there to the one before.
+/// Goes back to the start of what is on, or from there to what came before it.
 fn App.previous(mut a: App, mut fx: Vec<Effect>) {
-    if !a.tuned() { return }
-    let before: Option<u64> = if a.turn > 0 { .Some(a.turn - 1) } else if a.loops == .All { .Some(a.queue.len() - 1) } else { .None }
-    match before { .Some(t) => if a.playing[0].position < 3_000 { a.turn_to(mut fx, t) } else { a.seek(mut fx, 0) }, .None => a.seek(mut fx, 0) }
+    if !a.on() { return }
+    let before: Option<u64> = if a.turn > 0 { .Some(a.turn - 1) } else if a.tuned() && a.loops == .All { .Some(a.queue.len() - 1) } else { .None }
+    // People who watch together stay with their film.
+    let there = a.playing[0].position < 3_000 && a.together.len() == 0
+    if there && before is .Some(t) { a.turn_to(mut fx, t) } else { a.seek(mut fx, 0) }
 }
 
 /// Moves on from a track that can't be played, so that one bad file doesn't end the music.

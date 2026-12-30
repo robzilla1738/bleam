@@ -72,6 +72,7 @@ pub const GUIDE: str = """
     You act for one person and see what they see. Start with server_status: it says who that is and what you may do.
     Everything has a number: titles, libraries, playlists and people. Find a title's with search or browse_library.
     A show holds seasons, a season holds episodes; an artist holds albums, an album holds tracks.
+    To play something, list_players says which of your person's devices have Circulate open, and play_on starts it there.
     Lengths and positions read as h:mm:ss. Dates are UTC.
     Before you remove something, stop someone's playback, or let anyone in, make sure your person asked for exactly that.
     """
@@ -108,7 +109,7 @@ priv fn looking() -> Vec<Tool> {
         look("list_collections", "Playlists and collections", "Your person's playlists, and the server's collections.", []),
         look("get_collection", "One playlist or collection", "What is in it, in order.", [need("collection", .Id, "Its number.")]),
         look("list_devices", "Signed-in devices", "The apps and browsers your person is signed in on.", []),
-        look("list_players", "Open players", "The devices with Circulate open and your person signed in: what plays on them, where it is, and their volume. Only these can be told what to play.", []),
+        look("list_players", "Open players", "The devices with Circulate open and your person signed in: what plays on them, where it is, and their volume. One without an item plays nothing. Only these can be told what to play.", []),
         look("list_rooms", "Watching together", "Films people are watching together right now, who is there, and how far they are.", []),
     ]
 }
@@ -137,7 +138,7 @@ priv fn using() -> Vec<Tool> {
             need("player", .Text, "The player's id, from list_players."), may("title", .Id, "The title's number."), may("collection", .Id, "Or a playlist's or a collection's number."),
             may("from", .Moment, "Where to start, such as 0:00 or 1:02:30. Without it: where your person left off."), may("shuffle", .Flag, "In no particular order."),
         ]),
-        tool("control_player", "Control a player", "Pauses, resumes, stops or moves what plays on one of your person's open players, or shows a title's page there. Answers how it is then.", .Use, .Changes, [
+        tool("control_player", "Control a player", "Pauses, resumes, stops or moves what plays on one of your person's open players, or shows a title's page there. Previous starts what is on again, and at its beginning goes to the one before. Answers how it is then.", .Use, .Changes, [
             need("player", .Text, "The player's id, from list_players."),
             one_of("action", "What to do.", true, ["resume", "pause", "stop", "seek", "skip", "next", "previous", "volume", "speed", "show_title", "move_to"]),
             may("to", .Moment, "For seek: the place, such as 0:42:10."), may("seconds", .Number, "For skip: how far, and below 0 to go back."),
@@ -326,7 +327,7 @@ pub fn clock(ms: i64) -> str {
 priv fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
 
 /// What only an app needs: pictures and colours.
-priv const FOR_APPS: [str; 9] = ["poster", "wide", "tint", "glow", "hue", "strip", "rev", "held", "style"]
+priv const FOR_APPS: [str; 10] = ["poster", "wide", "tint", "glow", "hue", "strip", "rev", "held", "orders", "style"]
 
 /// Times: a day when they are large enough to be one, and otherwise a length or a place in a film.
 priv const TIMES: [str; 13] = [
@@ -334,28 +335,29 @@ priv const TIMES: [str; 13] = [
 ]
 
 /// Numbers that mean nothing when they are 0.
-priv const COUNTS: [str; 9] = ["season", "episode", "last_episode", "show", "year", "max_views", "unwatched", "score", "bitrate"]
+priv const COUNTS: [str; 10] = ["season", "episode", "last_episode", "show", "year", "plays", "max_plays", "unwatched", "score", "bitrate"]
 
 priv fn among(names: [str], name: str) -> bool {
     for i in 0..names.len() { if names[i] == name { return true } }
     false
 }
 
-/// An app's answer as an agent reads it: without pictures and empty fields, and with times it can read.
+/// An app's answer as an agent reads it: without pictures and empty fields, and with times it can read. An empty
+/// list stays, because that is an answer too, except on each of many things in another list.
 pub fn plain(json: str) -> str {
     let value = std.json.Value.parse(json) catch { std.json.Bad { .. } => return json.clone() }
     let out = ""
-    write(value, "", mut out)
+    write(value, "", false, mut out)
     out
 }
 
-priv fn write(v: std.json.Value, key: str, mut out: str) {
+priv fn write(v: std.json.Value, key: str, listed: bool, mut out: str) {
     match v {
         .List { items } => {
             out.push("[")
             for i in 0..items.len() {
                 if i > 0 { out.push(",") }
-                write(items.get(i), "", mut out)
+                write(items.get(i), "", true, mut out)
             }
             out.push("]")
         },
@@ -363,12 +365,13 @@ priv fn write(v: std.json.Value, key: str, mut out: str) {
             out.push("{")
             let first = true
             for i in 0..keys.len() {
-                if idle(values.get(i), keys[i]) { continue }
+                let x = values.get(i)
+                if among(FOR_APPS, keys[i]) || (if x is .List { items } { listed && items.len() == 0 } else { idle(x, keys[i]) }) { continue }
                 if !first { out.push(",") }
                 first = false
                 out.push(std.json.encode(keys[i]))
                 out.push(":")
-                write(values.get(i), keys[i], mut out)
+                write(x, keys[i], listed, mut out)
             }
             out.push("}")
         },
@@ -383,10 +386,9 @@ priv fn write(v: std.json.Value, key: str, mut out: str) {
 
 /// Whether a field says nothing.
 priv fn idle(v: std.json.Value, key: str) -> bool {
-    if among(FOR_APPS, key) || v.is_null() { return true }
+    if v.is_null() { return true }
     match v {
         .Str { value } => value == "",
-        .List { items } => items.len() == 0,
         .Number { .. } => ((v.as_f64() ?? 1.0) == 0.0 && (among(COUNTS, key) || among(TIMES, key))) || (key == "max_age" && v.as_i64() == .Some(-1i64)),
         _ => false,
     }

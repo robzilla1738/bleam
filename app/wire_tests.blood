@@ -72,6 +72,17 @@ test "music asked for from elsewhere ends a film, and a page never does" {
     assert !(a.page() is .Player) && sent(next, "POST", "/api/play").contains("\"item\":20")
 }
 
+test "back in a playlist of films starts this one again, and then the one before" {
+    let a = wired(far("tv", "TV", "", 0))
+    let first = comes(mut a, news(2, far("tv", "TV", "", 0), [told_to("play", [card(4, "One"), card(5, "Two")], -1)]))
+    let _ = answer(mut a, first, "/api/play", 200, play_info(.Some(card(5, "Two"))))
+    let on = comes(mut a, news(3, far("tv", "TV", "", 0), [told_to("next", [], -1)]))
+    let _ = answer(mut a, on, "/api/play", 200, play_info(.None))
+    let _ = a.step(.Video(.At { position: 20_000, buffered: 0 }))
+    assert a.turn == 1 && comes(mut a, news(4, far("tv", "TV", "", 0), [told_to("previous", [], -1)])).contains(Effect.SeekTo(0))
+    assert sent(comes(mut a, news(5, far("tv", "TV", "", 0), [told_to("previous", [], -1)])), "POST", "/api/play").contains("\"item\":4")
+}
+
 test "a remote shows what it asked for at once, and the answer settles it" {
     let a = wired(far("tv", "TV", "playing", 10_000))
     a.env.now += 5_000
@@ -118,13 +129,20 @@ test "the wire is there while someone is here, and comes back when it broke" {
     let fresh = a.step(.Tick(a.env.now + 250))
     assert sent(fresh, "POST", "/api/screens") == "" && a.waiting_for(.Dialled)
     let me = circulate.api.Screen { you: true, ..far("me2", "Laptop", "", 0) }
-    let _ = answer(mut a, fresh, "/api/screens", 200, std.json.encode(circulate.api.Screens { screens: [me], rev: 1 }))
+    let _ = answer(mut a, fresh, "/api/screens", 200, std.json.encode(circulate.api.Screens { screens: [me.clone()], rev: 1 }))
     // Nobody looks any more: other devices don't offer it.
     let hidden = a.step(.Seen(false))
     let gone = false
     for f in hidden { if f is .Send { method: "DELETE", url, .. } { if url.ends_with("/api/screens/me2") { gone = true } } }
     assert gone && a.wire.len() == 0 && a.step(.Tick(a.env.now + 9_000)).len() == 0
     assert !a.waiting_for(.Dialled)
-    let _ = a.step(.Seen(true))
+    let back = a.step(.Seen(true))
     assert a.waiting_for(.Dialled)
+    // A page that closes says goodbye, also while something plays.
+    let _ = answer(mut a, back, "/api/screens", 200, std.json.encode(circulate.api.Screens { screens: [me], rev: 1 }))
+    let film = a.step(.Play(4))
+    let _ = answer(mut a, film, "/api/play", 200, play_info(.None))
+    let bye = a.step(.Quit)
+    assert sent(bye, "POST", "/api/progress").contains("stopped") && a.wire.len() == 0 && sends(bye, "/api/screens/me2")
+    assert !sends(a.step(.Tick(a.env.now + 250)), "/api/screens")
 }
