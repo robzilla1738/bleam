@@ -36,6 +36,8 @@ On a TV, `stage` also decides which item is nearest in the direction pressed, fo
 
 **One program, two processes.** `bleam serve` watches over a worker that does everything, and starts it again if it ever falls over. Stopping the first also stops every ffmpeg the worker started.
 
+**Being found** (`nearby`). The server answers multicast DNS questions for `_bleam._tcp` with its name and the address that whoever asks can reach. The Apple apps ask only while someone is choosing a server.
+
 **Scanning** (`scan`, `names`, `nfo`, `probe`) turns folders into titles in a SQLite database. A file is recognised by its place, size and date, so a second scan only looks at what changed. `palette` and `paint` choose each title's two colours and draw what's missing.
 
 **Streaming** (`decide`, `keyframes`, `fmp4`, `hls`, `stream`, `convert`) works like this:
@@ -45,6 +47,10 @@ On a TV, `stage` also decides which item is nearest in the direction pressed, fo
 3. For the last two, `keyframes` reads the file's index to know where it can be cut, so the playlist lists every piece before any exist and seeking is exact.
 4. ffmpeg makes pieces from wherever the viewer is, a little ahead of them, and starts again elsewhere when they jump.
 
+The first time a title plays, `strip` also makes small pictures of it for seeking, one title at a time and at low priority.
+
 **Accounts** (`auth`). Passwords are kept as Argon2id hashes and sessions as hashes of their tokens. Each playback has its own secret address, which is what lets a player that can't send a token fetch it, and that ends with the playback.
+
+**Collections and playlists** (`catalog/collections`) are the same thing: a collection belongs to the server and a playlist to a person. Films join a collection when their NFO file or The Movie Database names the series they're from.
 
 Everything a person may see goes through a `Lens`, which knows their libraries. No query for titles runs without one.

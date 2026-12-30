@@ -35,9 +35,35 @@ priv fn send_button(mut v: stage.Ui<Msg>, a: App, l: Look, label: str) {
 
 pub fn connect(mut v: stage.Ui<Msg>, a: App, l: Look) {
     booth(mut v, l, "connect", 440.0) { mut v =>
-        intro(mut v, l, "Where's your server?", "Type the address of a Bleam server. Its owner sees it when the server starts.")
-        entry(mut v, l, "Address", .Address, a.forms.address, "192.168.1.20 or films.example.com", .Address, true)
+        intro(mut v, l, "Where's your server?", "")
+        v.col(stage.Style { gap: 10.0 * l.k }) { mut v =>
+            if a.nearby.len() == 0 {
+                v.row(stage.Style { gap: 12.0 * l.k, align: .Center, h: .Px(64.0 * l.k) }) { mut v =>
+                    spinner(mut v, 20.0 * l.k, l.faint)
+                    v.text("Looking on this network", l.body())
+                }
+            } else { v.text("On this network", stage.Type { weight: 600, ..l.small() }) }
+            for i in 0..a.nearby.len() { found(mut v, l, a.nearby[i], i == 0) }
+        }
+        v.col(stage.Style { h: .Px(1.0), fill: .Flat(l.hair) }) { _ => }
+        entry(mut v, l, "Or type its address", .Address, a.forms.address, "192.168.1.20 or films.example.com", .Address)
         send_button(mut v, a, l, "Connect")
+    }
+}
+
+/// A server on this network, to press.
+priv fn found(mut v: stage.Ui<Msg>, l: Look, n: Near, focus: bool) {
+    v.keyed("near-${n.id}")
+    v.tap(stage.Tap { send: .Reach(n.address.clone()), label: "Connect to ${n.name}", focus }, stage.Style {
+        h: .Px(64.0 * l.k), pad: stage.sides(18.0 * l.k, 0.0), gap: 14.0 * l.k, align: .Center, radius: 14.0 * l.k,
+        fill: .Flat(l.ink.fade(0.07)), hover: .Fill(l.ink.fade(0.14)), ease: 160, enter: .Rise,
+    }) { mut v =>
+        v.icon("server", 22.0 * l.k, l.tint)
+        v.col(stage.Style { grow: 1.0, gap: 1.0 * l.k }) { mut v =>
+            v.text(n.name, stage.Type { weight: 600, lines: 1, color: l.ink, ..l.body() })
+            v.text(std.text.strip_prefix(n.address, "http://") ?? n.address.clone(), stage.Type { lines: 1, ..l.small() })
+        }
+        v.icon("chevron-right", 18.0 * l.k, l.faint)
     }
 }
 

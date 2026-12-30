@@ -29,6 +29,10 @@ struct State {
     menu: Option<Obj>
     ticks: u64
 
+    /// What listens for servers on this network, and those it found, kept while they say where they are.
+    seeker: Option<Obj>
+    neighbours: Option<Obj>
+
     player: Option<Obj>
     /// The system's own player on a TV, while it is open.
     theatre: Option<Obj>
@@ -168,6 +172,7 @@ fn State.act(mut s: State, fx: Vec<bleam.app.Effect>) needs { Ui, objc.Runtime, 
             .Share { title, url } => s.share(title, url),
             .Download(address) => if url(address) is .Some(u) { Ui.open_url(Ui.app(Ui.app_cls()), u, Ui.dict(Ui.dict_cls()), .None) },
             .Top(path) => if s.keyed(path) is .Some(v) { Ui.scroll_to(v, objc.CgPoint.new(0.0, 0.0), true) },
+            .Browse(on) => s.browse(on),
             .Nudge { key, by } => if s.keyed(key) is .Some(v) {
                 let at = Ui.offset(v)
                 Ui.scroll_to(v, objc.CgPoint.new((at.x + Ui.bounds(v).size.width * 0.8 * by.to_f64()).max(0.0), at.y), true)
@@ -269,6 +274,9 @@ fn State.hear(mut s: State, name: str, arg: Option<Obj>) needs { Ui, objc.Runtim
         "aside:" => if arg is .Some(g) { s.aside(g) },
         "arrived:" => if arg is .Some(a) { s.hang(a) },
         "nowhere:" => if arg is .Some(n) { s.step(.Reply { id: Ui.as_double(n).to_u32(), status: 0, body: "" }) },
+        "met:" => if arg is .Some(n) { s.meet(n) },
+        "netServiceDidResolveAddress:" => if arg is .Some(n) { s.learn(n) },
+        "parted:" => if arg is .Some(n) { s.step(.Far(read(.Some(Ui.name(n))))) },
         "ended:" => s.step(.Video(.Ended)),
         "awake:" => {
             s.say_time()

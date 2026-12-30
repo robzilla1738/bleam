@@ -62,6 +62,16 @@ WantedBy=multi-user.target
 
 Then run `sudo systemctl enable --now bleam`. The user it runs as needs to be able to read your media.
 
+## Being found on your network
+
+The Apple apps list servers by name, so nobody has to type an address on a TV. For that, Bleam answers multicast DNS on UDP port 5353, next to whatever else on the machine does. If a server doesn't show up:
+
+- A firewall may be closing UDP port 5353.
+- Many routers keep devices on a guest network apart from the others.
+- In a container, it needs the host's network. A container's own network doesn't pass multicast on.
+
+Typing the address always works. A server started with `--host 127.0.0.1` doesn't announce itself, and *Apps on your network* in its settings turns this off for any other.
+
 ## Reaching it from outside
 
 Bleam speaks plain HTTP, and it trusts that whatever is in front of it handles HTTPS. Two good ways:

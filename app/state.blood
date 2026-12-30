@@ -96,6 +96,7 @@ pub struct Forms {
     pub download: bool = false
     pub height: i64 = 0
     pub strips: bool = true
+    pub nearby: bool = true
     pub busy: bool = false
     pub error: str = ""
 }
@@ -178,6 +179,14 @@ pub struct Playing {
     pub again: i64 = 0
 }
 
+/// What a form turns on and off.
+@derive(Eq, Show, Copy)
+pub enum Switch { Download, Strips, Nearby }
+
+/// A server that answered on this network. `id` stays the same when its name or address changes.
+@derive(Eq, Show)
+pub struct Near { pub id: str, pub name: str, pub address: str }
+
 @derive(Eq, Show)
 pub struct Toast { pub text: str, pub bad: bool, pub until: i64 }
 
@@ -198,6 +207,9 @@ pub struct App {
     pub env: Env
     pub saved: Saved
     pub info: Option<bleam.api.ServerInfo>
+    /// Servers on this network, while someone is choosing one, and whether the host is listening for them.
+    pub nearby: Vec<Near>
+    pub browsing: bool
     pub me: Option<bleam.api.User>
     /// Where the viewer is, and the pages behind it.
     pub pages: Vec<Page>
@@ -261,6 +273,9 @@ pub enum Msg {
     Back
     Key(str)
     Moved
+    /// A server was found on this network, or left it.
+    Near(Near)
+    Far(str)
     Video(Video)
 
     // From forms.
@@ -269,12 +284,13 @@ pub enum Msg {
     Pick(i64)
     Days(i64)
     Plays(i64)
-    Download(bool)
     Height(i64)
-    Strips(bool)
+    Set(Switch, bool)
     AddPath(str)
     DropPath(str)
     Submit
+    /// Connects to a server that was found.
+    Reach(str)
 
     // Moving around.
     Go(Page)
@@ -379,4 +395,6 @@ pub enum Effect {
     /// Scroll a page back to its top.
     Top(str)
     Nudge { key: str, by: i64 }
+    /// Listen for servers on this network, or stop.
+    Browse(bool)
 }

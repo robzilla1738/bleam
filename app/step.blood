@@ -2,6 +2,21 @@
 namespace bleam.app
 
 pub fn App.step(mut a: App, msg: Msg) -> Vec<Effect> {
+    let fx = a.take(msg)
+    a.browse(mut fx)
+    fx
+}
+
+/// Listens for servers on this network while someone is choosing one. A web page has its server already.
+fn App.browse(mut a: App, mut fx: Vec<Effect>) {
+    let on = a.env.origin == "" && a.page() is .Connect
+    if on == a.browsing { return }
+    a.browsing = on
+    a.nearby = []
+    fx.push(.Browse(on))
+}
+
+fn App.take(mut a: App, msg: Msg) -> Vec<Effect> {
     let fx: Vec<Effect> = []
     a.dirty = true
     match msg {
@@ -21,6 +36,8 @@ pub fn App.step(mut a: App, msg: Msg) -> Vec<Effect> {
             a.dirty = a.on() && (a.playing[0].shown_until <= a.env.now || a.playing[0].drag >= 0)
             a.wake()
         },
+        .Near(n) => if a.browsing { match a.nearby.find_index({ x => x.id == n.id }) { .Some(i) => a.nearby[i] = n.clone(), .None => a.nearby.push(n.clone()) } },
+        .Far(id) => a.nearby.retain({ n => n.id != id }),
         .Video(v) => a.video(mut fx, v),
 
         .Type(b, text) => {
@@ -31,15 +48,18 @@ pub fn App.step(mut a: App, msg: Msg) -> Vec<Effect> {
         .Pick(id) => if a.forms.picked.contains(id) { a.forms.picked.retain({ p => p != id }) } else { a.forms.picked.push(id) },
         .Days(n) => a.forms.days = n,
         .Plays(n) => a.forms.plays = n,
-        .Download(on) => a.forms.download = on,
         .Height(n) => a.forms.height = n,
-        .Strips(on) => a.forms.strips = on,
+        .Set(what, on) => match what { .Download => a.forms.download = on, .Strips => a.forms.strips = on, .Nearby => a.forms.nearby = on },
         .AddPath(p) => {
             if !a.forms.paths.contains(p) { a.forms.paths.push(p.clone()) }
             if a.forms.library_name == "" { a.forms.library_name = p[(p.rfind("/") ?? 0) + 1..].clone() }
         },
         .DropPath(p) => a.forms.paths.retain({ x => x != p }),
         .Submit => a.submit(mut fx),
+        .Reach(to) => {
+            a.forms.address = to.clone()
+            a.submit(mut fx)
+        },
 
         .Go(p) => a.go(mut fx, p.clone()),
         .Tab(p) => {
@@ -349,6 +369,7 @@ fn App.answered(mut a: App, mut fx: Vec<Effect>, want: Want, body: str) -> bool 
             a.forms.public_url = s.public_url.clone()
             a.forms.height = s.transcode_height
             a.forms.strips = s.strips
+            a.forms.nearby = s.nearby
             a.forms.tmdb_key = ""
             if a.info is .Some(i) { a.info = .Some(bleam.api.ServerInfo { name: s.server_name.clone(), address: s.public_url.clone(), ..i.clone() }) }
             a.settings = .Some(s)

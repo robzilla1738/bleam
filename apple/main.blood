@@ -17,7 +17,8 @@ fn define() needs { Ui, objc.Runtime, objc.ClassRuntime, std.Unsafe } {
         method(mut b, c"application:didFinishLaunchingWithOptions:", objc.Imp.from_c_fn(Ui.launched_cb()), "B@:@@")
         let heard = objc.Imp.from_c_fn(Ui.heard_cb())
         for name in [c"tick:", c"tapped:", c"chosen:", c"pressed:", c"lifted:", c"slid:", c"typed:", c"back:", c"keys:", c"aside:", c"arrived:", c"nowhere:", c"ended:", c"awake:", c"refit:",
-            c"textViewDidChange:", c"scrollViewDidScroll:", c"playerViewControllerDidEndDismissalTransition:"] { method(mut b, name, heard, "v@:@") }
+            c"met:", c"parted:", c"netServiceDidResolveAddress:", c"textViewDidChange:", c"scrollViewDidScroll:", c"playerViewControllerDidEndDismissalTransition:"] { method(mut b, name, heard, "v@:@") }
+        for name in [c"netServiceBrowser:didFindService:moreComing:", c"netServiceBrowser:didRemoveService:moreComing:"] { method(mut b, name, objc.Imp.from_c_fn(Ui.met_cb()), "v@:@@B") }
         method(mut b, c"textFieldShouldReturn:", objc.Imp.from_c_fn(Ui.asked_cb()), "B@:@")
         method(mut b, c"command:", objc.Imp.from_c_fn(Ui.command_cb()), "q@:@")
         promise(mut b, "UIApplicationDelegate")
@@ -116,7 +117,7 @@ fn open(scene: Obj) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRunti
         shelf: Shelf { fonts: std.Map.new<str, Obj>(), sizes: std.Map.new<str, (f32, f32)>() }, window, root, stage: floor,
         session: Ui.retain(Ui.session(Ui.session_cls(), quick, .None, .Some(Ui.main_queue(Ui.queue_cls())))),
         gallery: Ui.retain(Ui.session(Ui.session_cls(), slow, .None, .None)), pictures, ring, lit: 0, before: 0, menu: .None, ticks: 0,
-        player: .None, theatre: .None, pip: .None, start: -1, said: "", quiet: 0, menus: "", words: "", film: "", about: "",
+        seeker: .None, neighbours: .None, player: .None, theatre: .None, pip: .None, start: -1, said: "", quiet: 0, menus: "", words: "", film: "", about: "",
     }
 
     // The way back: the remote's button, or a finger from the left edge.

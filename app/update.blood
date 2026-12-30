@@ -9,7 +9,7 @@ priv const LINGER: i64 = 3_200
 /// The app as it starts, and what to do first.
 pub fn start(env: Env, saved: Saved) -> (App, Vec<Effect>) {
     let a = App {
-        env: env.clone(), saved: saved.clone(), info: .None, me: .None, pages: [.Start], forms: Forms {}, sheet: .None, toast: .None,
+        env: env.clone(), saved: saved.clone(), info: .None, nearby: [], browsing: false, me: .None, pages: [.Start], forms: Forms {}, sheet: .None, toast: .None,
         playing: [], queue: [], turn: 0, opening: false, scrolled: false, resume: -1, home: .Waiting, hero: 0, hero_since: env.now, libraries: [], grids: [], titles: [],
         title_error: "", results: .Waiting, list: .Waiting, collections: [], opened: [], arranging: false, shared: .Waiting, welcome: .Waiting, pair: .None, activity: .None, people: [],
         invites: [], shares: [], settings: .None, devices: [], folder: .None, requests: [], next_request: 1, dirty: true,
@@ -17,6 +17,7 @@ pub fn start(env: Env, saved: Saved) -> (App, Vec<Effect>) {
     let fx: Vec<Effect> = []
     if env.origin != "" { a.saved.server = env.origin.clone() }
     if a.saved.server == "" { a.pages = [.Connect] } else { a.ask(mut fx, .Info, "GET", "/api/info", "") }
+    a.browse(mut fx)
     (a, fx)
 }
 
@@ -459,6 +460,11 @@ fn App.submit(mut a: App, mut fx: Vec<Effect>) {
                 .Connect => {
                     let to = address(f.address)
                     if to == "" { a.forms.error = "Type your server's address, such as 192.168.1.20 or films.example.com." } else {
+                        // What signs someone in to one server is no other server's business.
+                        if to != a.saved.server && a.saved.token != "" {
+                            a.saved.token = ""
+                            fx.push(.Save { key: "token", value: "" })
+                        }
                         a.saved.server = to
                         a.send_form(mut fx, .Info, "GET", "/api/info", "")
                     }
@@ -475,7 +481,7 @@ fn App.submit(mut a: App, mut fx: Vec<Effect>) {
                 .You => if f.code.trim() != "" { a.send_form(mut fx, .Approved, "POST", "/api/link/${f.code.trim()}/approve", "") }
                     else { a.send_form(mut fx, .PasswordChanged, "POST", "/api/me/password", std.json.encode(bleam.api.PasswordChange { current: f.password, password: f.new_password })) },
                 .Server(_) => a.send_form(mut fx, .SettingsSaved, "PUT", "/api/settings", std.json.encode(bleam.api.SettingsDraft {
-                    server_name: f.server_name, public_url: f.public_url, tmdb_key: f.tmdb_key, transcode_height: f.height, strips: f.strips,
+                    server_name: f.server_name, public_url: f.public_url, tmdb_key: f.tmdb_key, transcode_height: f.height, strips: f.strips, nearby: f.nearby,
                 })),
                 _ => {},
             }

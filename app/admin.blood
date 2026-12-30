@@ -165,6 +165,14 @@ priv fn settings(mut v: stage.Ui<Msg>, a: App, l: Look) {
             v.text("Invitations and shared titles start with this. Leave it empty to use the address you're on now.", l.small())
         }
         v.col(stage.Style { gap: 8.0 }) { mut v =>
+            v.text("Apps on your network", stage.Type { weight: 600, ..l.small() })
+            v.row(stage.Style { gap: 8.0, wrap: true }) { mut v =>
+                choice(mut v, l, "Find this server", a.forms.nearby, .Set(.Nearby, true))
+                choice(mut v, l, "Need its address", !a.forms.nearby, .Set(.Nearby, false))
+            }
+            v.text("Bleam on an iPhone, iPad or Apple TV then lists this server by name.", l.small())
+        }
+        v.col(stage.Style { gap: 8.0 }) { mut v =>
             v.text("Convert video to at most", stage.Type { weight: 600, ..l.small() })
             v.row(stage.Style { gap: 8.0, wrap: true }) { mut v => for h in [0i64, 2160, 1080, 720] { choice(mut v, l, if h == 0 { "Its own size" } else { quality_name(h) }, a.forms.height == h, .Height(h)) } }
             v.text("Files that play as they are aren't affected.", l.small())
@@ -172,8 +180,8 @@ priv fn settings(mut v: stage.Ui<Msg>, a: App, l: Look) {
         v.col(stage.Style { gap: 8.0 }) { mut v =>
             v.text("Pictures while seeking", stage.Type { weight: 600, ..l.small() })
             v.row(stage.Style { gap: 8.0, wrap: true }) { mut v =>
-                choice(mut v, l, "Make them", a.forms.strips, .Strips(true))
-                choice(mut v, l, "Leave them out", !a.forms.strips, .Strips(false))
+                choice(mut v, l, "Make them", a.forms.strips, .Set(.Strips, true))
+                choice(mut v, l, "Leave them out", !a.forms.strips, .Set(.Strips, false))
             }
             v.text("Made once for each title, the first time it plays. That takes some work, and about 1 MB for each hour of film.", l.small())
         }
@@ -289,7 +297,7 @@ priv fn panel(mut v: stage.Ui<Msg>, a: App, l: Look) {
             for u in a.people { if u.id == id { name = u.name.clone() } }
             panel_title(mut v, l, name, "")
             access(mut v, a, l)
-            tick(mut v, l, "Can download files", a.forms.download, .Download(!a.forms.download))
+            tick(mut v, l, "Can download files", a.forms.download, .Set(.Download, !a.forms.download))
             panel_end(mut v, a, l, "Save")
             v.stack(stage.Style { h: .Px(1.0), fill: .Flat(l.hair) }) { _ => }
             v.col(stage.Style {}) { mut v =>

@@ -1,0 +1,85 @@
+namespace bleam.server.nearby
+
+priv fn here() -> std.sys.Ipv4Addr { std.sys.Ipv4Addr.from_octets([192, 168, 1, 20]) }
+
+priv fn attic() -> Sign { Sign { title: "The Attic", label: "bleam-1a2b3c4d", port: 8_420 } }
+
+/// A question as an app sends it.
+priv fn question(names: Vec<(str, u16)>, id: u64 = 0) -> Vec<u8> {
+    let out: Vec<u8> = []
+    put_short(mut out, id)
+    put_short(mut out, 0)
+    put_short(mut out, names.len())
+    for _ in 0..3u64 { put_short(mut out, 0) }
+    for n in names {
+        put_name(mut out, n.0)
+        put_short(mut out, n.1.to_u64())
+        put_short(mut out, 1)
+    }
+    out
+}
+
+/// What a message asks. One that can't be read asks nothing.
+priv fn heard(p: Vec<u8>) -> Query { read(p) ?? Query { id: 0, asks: [], knows: [] } }
+
+priv fn said(p: Vec<u8>, simple: bool = false) -> Vec<u8> { attic().answer(heard(p), here(), simple) ?? [] }
+
+priv fn holds(p: Vec<u8>, text: str) -> bool {
+    let t = std.bytes.of_str(text)
+    if p.len() < t.len() { return false }
+    for i in 0..p.len() - t.len() + 1 { if p[i..i + t.len()] == t { return true } }
+    false
+}
+
+test "an app that asks who is here learns the name and the address" {
+    let a = said(question([("_Bleam._tcp.local", PTR)]))
+    // One answer, and the rest of what it needs beside it.
+    assert short(a, 2) == .Some(0x8400) && short(a, 4) == .Some(0) && short(a, 6) == .Some(1) && short(a, 10) == .Some(3)
+    assert holds(a, "name=The Attic") && holds(a, "url=http://192.168.1.20:8420") && holds(a, "bleam-1a2b3c4d")
+    // Answers are not questions.
+    assert read(a) is .None
+}
+
+test "questions about other things get no answer" {
+    for n in ["_airplay._tcp.local", "other._bleam._tcp.local", "bleam-ffffffff.local"] {
+        assert heard(question([(n.clone(), ANY)])).asks.len() == 1 && said(question([(n.clone(), ANY)])) == []
+    }
+}
+
+test "someone who knows the server already isn't told again" {
+    let p = question([(SERVICE, PTR)])
+    p[7] = 1
+    let there: Vec<u8> = []
+    put_name(mut there, attic().instance())
+    put_record(mut p, SERVICE, PTR, false, 100, there)
+    assert heard(p).knows.len() == 1 && said(p) == []
+}
+
+test "a plain DNS client gets its number and its question back" {
+    let a = said(question([(SERVICE, PTR)], 0x1234), true)
+    assert short(a, 0) == .Some(0x1234) && short(a, 4) == .Some(1)
+}
+
+test "malformed messages are ignored" {
+    assert read([]) is .None && read([0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0]) is .None
+    // A name that points at itself.
+    assert read([0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0xc0, 12, 0, 12, 0, 1]) is .None
+    // A part longer than the message.
+    assert read([0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 60, 1, 2]) is .None
+    let whole = question([(SERVICE, PTR)])
+    for n in 0..whole.len() { assert read(whole[0..n]) is .None }
+}
+
+test "a long name is cut between letters" {
+    let long = ""
+    for _ in 0..200u64 { long.push("é") }
+    let out: Vec<u8> = []
+    put_pair(mut out, "name", long)
+    assert out[0] == 255 && out.len() == 256 && std.text.from_utf8(out[1..].to_vec())?.ends_with("é")
+}
+
+test "someone is told the address on their own network" {
+    let ours = [std.sys.Ipv4Addr.from_octets([10, 0, 0, 5]), here(), std.sys.Ipv4Addr.from_octets([172, 17, 0, 1])].to_vec()
+    assert facing(std.sys.Ipv4Addr.from_octets([192, 168, 1, 77]), ours) == here()
+    assert facing(std.sys.Ipv4Addr.from_octets([10, 0, 0, 9]), ours) == ours[0]
+}

@@ -202,6 +202,35 @@ test "titles in a playlist move at once, and a refusal puts them back" {
     assert sends(again, "/api/collections/7")
 }
 
+test "an app without a server lists those nearby, and connects to the one pressed" {
+    let begun = start(Env { origin: "", ..env() }, Saved {})
+    let a = begun.0
+    assert begun.1 == [Effect.Browse(true)] && a.page() == .Connect
+    let _ = a.step(.Near(Near { id: "x", name: "Attic", address: "http://10.0.0.2:8420" }))
+    let _ = a.step(.Near(Near { id: "y", name: "Shed", address: "http://10.0.0.3:8420" }))
+    // The same server under a new name is still one server.
+    let _ = a.step(.Near(Near { id: "x", name: "The Attic", address: "http://10.0.0.2:8420" }))
+    assert a.nearby.len() == 2 && a.nearby[0].name == "The Attic"
+    let _ = a.step(.Far("y"))
+    assert a.nearby.len() == 1
+    let fx = a.step(.Reach("http://10.0.0.2:8420"))
+    let next = answer(mut a, fx, "10.0.0.2:8420/api/info", 200, INFO)
+    assert next.contains(Effect.Browse(false)) && a.nearby.len() == 0 && a.page() == .SignIn
+}
+
+test "a sign-in never travels to another server" {
+    let begun = start(Env { origin: "", ..env() }, Saved { server: "http://10.0.0.2:8420", token: "secret" })
+    let a = begun.0
+    let _ = answer(mut a, begun.1, "/api/info", 0, "")
+    assert a.page() == .Connect && a.browsing
+    // The same server again: still signed in.
+    let again = a.step(.Reach("http://10.0.0.2:8420"))
+    assert again.any({ f => f is .Send { token: "secret", .. } })
+    let _ = answer(mut a, again, "/api/info", 0, "")
+    let other = a.step(.Reach("http://10.0.0.9:8420"))
+    assert !other.any({ f => f is .Send { token: "secret", .. } }) && other.contains(Effect.Save { key: "token", value: "" })
+}
+
 test "a grid adds pages and starts over when the order changes" {
     let a = signed_in()
     let fx = a.step(.Go(.Library(1)))

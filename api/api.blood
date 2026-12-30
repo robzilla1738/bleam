@@ -457,6 +457,8 @@ pub struct Settings {
     pub transcode_height: i64
     /// Whether playing a title makes small pictures of it for seeking.
     pub strips: bool = true
+    /// Whether apps on the same network find the server by themselves.
+    pub nearby: bool = true
 }
 
 @derive(std.Json, Eq, Show)
@@ -467,6 +469,7 @@ pub struct SettingsDraft {
     pub tmdb_key: str
     pub transcode_height: i64
     pub strips: bool = true
+    pub nearby: bool = true
 }
 
 @derive(std.Json, Eq, Show, Copy)

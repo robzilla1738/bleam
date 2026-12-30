@@ -31,6 +31,8 @@ extern service Ui {
     @objc_class("NSURL") fn url_cls() -> objc.ObjcClass;
     @objc_class("NSCache") fn cache_cls() -> objc.ObjcClass;
     @objc_class("NSTimer") fn timer_cls() -> objc.ObjcClass;
+    @objc_class("NSNetServiceBrowser") fn seeker_cls() -> objc.ObjcClass;
+    @objc_class("NSNetService") fn neighbour_cls() -> objc.ObjcClass;
     @objc_class("NSUserDefaults") fn defaults_cls() -> objc.ObjcClass;
     @objc_class("NSNotificationCenter") fn news_cls() -> objc.ObjcClass;
     @objc_class("NSMutableURLRequest") fn request_cls() -> objc.ObjcClass;
@@ -68,6 +70,13 @@ extern service Ui {
     @objc("URLWithString:") fn url(c: objc.ObjcClass, s: Obj) -> Option<Obj>;
     @objc("scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:") fn every(c: objc.ObjcClass, seconds: f64, target: Obj, s: objc.ObjcSel, info: Option<Obj>, repeats: bool) -> Obj;
     @objc("standardUserDefaults") fn defaults(c: objc.ObjcClass) -> Obj;
+    // Servers on this network.
+    @objc("searchForServicesOfType:inDomain:") fn search(b: Obj, kind: Obj, domain: Obj);
+    @objc("stop") fn stop(o: Obj);
+    @objc("resolveWithTimeout:") fn resolve(n: Obj, seconds: f64);
+    @objc("TXTRecordData") fn record(n: Obj) -> Option<Obj>;
+    @objc("dictionaryFromTXTRecordData:") fn entries(c: objc.ObjcClass, record: Obj) -> Option<Obj>;
+
     @objc("stringForKey:") fn default_text(d: Obj, key: Obj) -> Option<Obj>;
     @objc("defaultCenter") fn center(c: objc.ObjcClass) -> Obj;
     @objc("addObserver:selector:name:object:") fn observe(n: Obj, who: Obj, s: objc.ObjcSel, name: Obj, of: Option<Obj>);
@@ -341,6 +350,7 @@ extern service Ui {
     @c_symbol("bleam_launched") fn launched_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>, Option<Obj>) -> bool>;
     @c_symbol("bleam_scene") fn scene_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Obj, Option<Obj>, Option<Obj>) -> ()>;
     @c_symbol("bleam_heard") fn heard_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>) -> ()>;
+    @c_symbol("bleam_met") fn met_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>, Option<Obj>, bool) -> ()>;
     @c_symbol("bleam_asked") fn asked_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>) -> bool>;
     @c_symbol("bleam_command") fn command_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel, Option<Obj>) -> i64>;
     @c_symbol("bleam_plain") fn plain_cb() -> std.ffi.CFn<fn(std.ffi.Ptr<u8>, objc.ObjcSel) -> ()>;

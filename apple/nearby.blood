@@ -1,0 +1,47 @@
+/// Finding servers on this network, by asking the system who offers `_bleam._tcp`.
+namespace bleam.apple
+
+/// Starts listening, or stops and forgets who was found.
+fn State.browse(mut s: State, on: bool) needs { Ui } {
+    if s.seeker is .Some(b) {
+        Ui.set_delegate(b, .None)
+        Ui.stop(b)
+        Ui.release(b)
+    }
+    if s.neighbours is .Some(all) { Ui.release(all) }
+    s.seeker = .None
+    s.neighbours = .None
+    if !on { return }
+    let host = Ui.delegate(Ui.app(Ui.app_cls()))
+    let b = Ui.init(Ui.alloc(Ui.seeker_cls()))
+    s.seeker = .Some(b)
+    s.neighbours = .Some(Ui.retain(array([])))
+    Ui.set_delegate(b, host)
+    Ui.search(b, ns("_bleam._tcp."), ns("local."))
+}
+
+/// The system found a server, or lost one. It may say so in the middle of something else, so the news waits its turn.
+@c_fn("bleam_met")
+pub fn met(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, browser: Option<Obj>, service: Option<Obj>, more: bool) {
+    provide { Ui, objc.Runtime } {
+        let here = (Ui.name_of(cmd) ?? "").contains("didFind")
+        Ui.later(Obj { raw: this.raw() }, if here { sel(c"met:") } else { sel(c"parted:") }, service, 0.0)
+    }
+}
+
+/// Asks a server that was found where it is.
+fn State.meet(s: State, n: Obj) needs { Ui } {
+    let .Some(all) = s.neighbours else { return }
+    Ui.push(all, n)
+    Ui.set_delegate(n, Ui.delegate(Ui.app(Ui.app_cls())))
+    Ui.resolve(n, 10.0)
+}
+
+/// It answered: its name and address are in what it says about itself.
+fn State.learn(mut s: State, n: Obj) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
+    let .Some(record) = Ui.record(n) else { return }
+    let .Some(d) = Ui.entries(Ui.neighbour_cls(), record) else { return }
+    let .Some(address) = Ui.get(d, ns("url")) else { return }
+    let title = match Ui.get(d, ns("name")) { .Some(t) => words_of(t), .None => "" }
+    s.step(.Near(bleam.app.Near { id: read(.Some(Ui.name(n))), name: if title == "" { "Bleam" } else { title }, address: words_of(address) }))
+}

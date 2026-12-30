@@ -14,7 +14,7 @@ Your own films and shows, on every screen. Bleam is a media server you run at ho
 
 **Share.** Invite people with a link and choose which libraries they see and whether they may download. Send one title to someone without an account, with a link that ends when you say. See who is watching, on what and how it reaches them, and stop it if you need to.
 
-**Sign in without typing.** A TV shows a short code. Confirm it on your phone and the TV is in.
+**Start without typing.** The Apple apps list the servers on your network by name. A TV then shows a short code: confirm it on your phone and the TV is in.
 
 | | |
 |---|---|

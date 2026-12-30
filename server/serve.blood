@@ -21,12 +21,17 @@ priv const RESCAN: i64 = 15 * 60 * SECOND
 
 /// Runs until standard input closes, which is how the parent process says to stop.
 pub fn run(o: Options) needs {
-    http.Client, sql.Db, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks
+    http.Client, sql.Db, std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks
 } fails { bleam.server.auth.Refused, sql.Error, std.sys.IoError } {
     let key = bleam.server.schema.setting("key")?
     if key == "" {
         key = bleam.server.auth.token()?
         bleam.server.schema.set_setting("key", key)?
+    }
+    let label = bleam.server.schema.setting("label")?
+    if label == "" {
+        label = "bleam-${bleam.server.auth.token()?[0..8]}"
+        bleam.server.schema.set_setting("label", label)?
     }
     for dir in ["art", "cache/art", "cache/subtitles", "cache/play", "cache/strips"] { std.sys.Fs.make_dir_all("${o.data}/$dir")? }
     // Pieces of playbacks from before a restart are of no use to anyone.
@@ -51,6 +56,7 @@ pub fn run(o: Options) needs {
         tasks.push_linear(fork { housekeeping(o.data, hub) })
         tasks.push_linear(fork { scanner(o.data, hub) })
         tasks.push_linear(fork { bleam.server.strip.maker(hub) })
+        tasks.push_linear(fork { bleam.server.nearby.board(label, ip, o.port, hub) })
         for _ in 0..CONVERTERS { tasks.push_linear(fork { bleam.server.stream.converter(hub, orders, site.tools) }) }
         for _ in 0..CONNECTIONS { tasks.push_linear(fork { greeter(line, site, hub, orders) }) }
         while !hub.with({ mut s => s.stopping }) {

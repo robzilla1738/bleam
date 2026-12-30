@@ -33,7 +33,7 @@ priv fn settings() -> bleam.api.Settings needs { sql.Db } fails { sql.Error } {
         server_name: server_name()?, public_url: bleam.server.schema.setting("public_url")?,
         tmdb_key_set: bleam.server.schema.setting("tmdb_key")? != "", tmdb_problem: bleam.server.schema.setting("tmdb_problem")?,
         transcode_height: std.num.parse_i64(bleam.server.schema.setting("transcode_height")?) ?? 0,
-        strips: bleam.server.schema.setting("strips")? != "0",
+        strips: bleam.server.schema.setting("strips")? != "0", nearby: bleam.server.schema.setting("nearby")? != "0",
     }
 }
 
@@ -46,6 +46,7 @@ priv fn save_settings(ask: bleam.server.wire.Ask, hub: std.sync.Mutex<bleam.serv
     bleam.server.schema.set_setting("public_url", url)?
     bleam.server.schema.set_setting("transcode_height", "${d.transcode_height}")?
     bleam.server.schema.set_setting("strips", if d.strips { "1" } else { "0" })?
+    bleam.server.schema.set_setting("nearby", if d.nearby { "1" } else { "0" })?
     if d.tmdb_key != "" {
         bleam.server.schema.set_setting("tmdb_key", if d.tmdb_key == "-" { "" } else { d.tmdb_key.trim() })?
         bleam.server.schema.set_setting("tmdb_problem", "")?

@@ -91,6 +91,8 @@ fn State.act(mut s: State, fx: Vec<bleam.app.Effect>) {
             .Share { title, url } => s.tell("share", [title.clone(), url.clone()]),
             .Download(url) => s.tell("download", [url.clone()]),
             .Top(path) => if s.screen.nodes.find_index({ n => n.key == path }) is .Some(i) { s.tell("scroll", ["${s.screen.nodes[i].id}", "0", "0", "1"]) },
+            // A page came from its server, so there is none to look for.
+            .Browse(_) => {},
             .Nudge { key, by } => if s.screen.nodes.find_index({ n => n.key == key }) is .Some(i) { s.tell("nudge", ["${s.screen.nodes[i].id}", "${(s.screen.nodes[i].width * 0.8).to_i64() * by}"]) },
         }
     }

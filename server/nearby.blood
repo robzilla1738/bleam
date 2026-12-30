@@ -1,0 +1,350 @@
+/// How apps on the same network find the server without anyone typing its address.
+///
+/// The server answers multicast DNS, as printers and speakers do. An app asks the network who offers
+/// [[SERVICE]], and learns the server's name and the address to open.
+namespace bleam.server.nearby
+
+priv const PORT: u16 = 5_353
+
+priv const SERVICE: str = "_bleam._tcp.local"
+
+/// What someone browsing for every kind of service asks.
+priv const KINDS: str = "_services._dns-sd._udp.local"
+
+/// How long others may remember what they were told, in seconds.
+priv const REMEMBER: u32 = 120
+
+/// The longest message that fits an ordinary network's packets.
+priv const LONGEST: u64 = 1_452
+
+// Record types.
+priv const A: u16 = 1
+priv const PTR: u16 = 12
+priv const TXT: u16 = 16
+priv const SRV: u16 = 33
+priv const ANY: u16 = 255
+
+/// What the server says about itself.
+@derive(Eq)
+pub struct Sign {
+    /// Its name, as its owner wrote it.
+    pub title: str
+    /// A name no other server on the network has, which stays when the owner renames it. Nobody sees it.
+    pub label: str
+    pub port: u16
+}
+
+/// One question, or one record someone already knows.
+@derive(Eq, Show)
+priv struct Entry {
+    name: str
+    kind: u16
+    ttl: u32 = 0
+    target: str = ""
+    /// Whether whoever asks would rather be answered alone.
+    direct: bool = false
+}
+
+/// What a message asks, and what its sender knows already.
+@derive(Eq, Show)
+priv struct Query { id: u16, asks: Vec<Entry>, knows: Vec<Entry> }
+
+// Reading -----------------------------------------------------------------------------------------
+
+priv fn short(p: [u8], at: u64) -> Option<u16> { if at + 2 <= p.len() { .Some(p[at].to_u16() << 8 | p[at + 1].to_u16()) } else { .None } }
+
+/// The name at `at`, in small letters, and where what follows it starts.
+priv fn name(p: [u8], at: u64) -> Option<(str, u64)> {
+    let out: Vec<u8> = []
+    let i = at
+    let after: u64 = 0
+    // Names may point back at earlier ones; a limit stops a message that points in circles.
+    for _ in 0..64u64 {
+        if i >= p.len() { return .None }
+        let n = p[i].to_u64()
+        if n == 0 {
+            let text = std.text.from_utf8(out) catch { std.Malformed { .. } => return .None }
+            return .Some((std.text.ascii_lower_str(text).clone(), if after > 0 { after } else { i + 1 }))
+        }
+        if n >= 192 {
+            let .Some(to) = short(p, i) else { return .None }
+            if after == 0 { after = i + 2 }
+            i = (to & 0x3fff).to_u64()
+            continue
+        }
+        if n > 63 || i + 1 + n > p.len() { return .None }
+        if out.len() > 0 { out.push(46) }
+        for b in p[i + 1..i + 1 + n] { out.push(b) }
+        i += n + 1
+    }
+    .None
+}
+
+/// Reads a question from the network; `None` for answers and for anything malformed.
+priv fn read(p: [u8]) -> Option<Query> {
+    if p.len() < 12 || (p[2] & 0xf8) != 0 { return .None }
+    let .Some(id) = short(p, 0) else { return .None }
+    let .Some(questions) = short(p, 4) else { return .None }
+    let .Some(answers) = short(p, 6) else { return .None }
+    let q = Query { id, asks: [], knows: [] }
+    let at: u64 = 12
+    for _ in 0..questions {
+        let .Some(n) = name(p, at) else { return .None }
+        let .Some(kind) = short(p, n.1) else { return .None }
+        let .Some(class) = short(p, n.1 + 2) else { return .None }
+        q.asks.push(Entry { name: n.0.clone(), kind, direct: class >= 0x8000 })
+        at = n.1 + 4
+    }
+    for _ in 0..answers {
+        let .Some(n) = name(p, at) else { return .None }
+        let .Some(kind) = short(p, n.1) else { return .None }
+        let .Some(high) = short(p, n.1 + 4) else { return .None }
+        let .Some(low) = short(p, n.1 + 6) else { return .None }
+        let .Some(size) = short(p, n.1 + 8) else { return .None }
+        let target = if kind == PTR { match name(p, n.1 + 10) { .Some(t) => t.0.clone(), .None => "" } } else { "" }
+        q.knows.push(Entry { name: n.0.clone(), kind, ttl: high.to_u32() << 16 | low.to_u32(), target })
+        at = n.1 + 10 + size.to_u64()
+    }
+    .Some(q)
+}
+
+// Writing -----------------------------------------------------------------------------------------
+
+priv fn put_short(mut out: Vec<u8>, n: u64) {
+    out.push((n >> 8 & 0xff).to_u8())
+    out.push((n & 0xff).to_u8())
+}
+
+priv fn put_name(mut out: Vec<u8>, name: str) {
+    for part in name.split(".") {
+        out.push(part.len().to_u8())
+        for b in std.bytes.of_str(part) { out.push(b) }
+    }
+    out.push(0)
+}
+
+/// `alone` marks a record that replaces what others remembered under its name.
+priv fn put_record(mut out: Vec<u8>, name: str, kind: u16, alone: bool, ttl: u32, data: Vec<u8>) {
+    put_name(mut out, name)
+    put_short(mut out, kind.to_u64())
+    put_short(mut out, if alone { 0x8001 } else { 1 })
+    put_short(mut out, (ttl >> 16).to_u64())
+    put_short(mut out, (ttl & 0xffff).to_u64())
+    put_short(mut out, data.len())
+    for b in data { out.push(b) }
+}
+
+/// One `key=value` of a record that describes a service. Each has at most 255 bytes.
+priv fn put_pair(mut out: Vec<u8>, key: str, value: str) {
+    let most = 255 - key.len() - 1
+    let end = if value.len() < most { value.len() } else { most }
+    // Not in the middle of a letter.
+    while end > 0 && end < value.len() && (std.bytes.of_str(value)[end] & 0xc0) == 0x80 { end -= 1 }
+    let line = "$key=${value[0..end]}"
+    out.push(line.len().to_u8())
+    for b in std.bytes.of_str(line) { out.push(b) }
+}
+
+fn Sign.instance(s: Sign) -> str { "${s.label}.$SERVICE" }
+
+fn Sign.host(s: Sign) -> str { "${s.label}.local" }
+
+/// A record of ours as it goes on the wire, for the network that knows this server as `ip`.
+fn Sign.record(s: Sign, mut out: Vec<u8>, kind: u16, ip: std.sys.Ipv4Addr, ttl: u32, alone: bool) {
+    let data: Vec<u8> = []
+    match kind {
+        PTR => {
+            put_name(mut data, s.instance())
+            put_record(mut out, SERVICE, PTR, false, ttl, data)
+        },
+        SRV => {
+            // Priority and weight mean nothing with one server.
+            put_short(mut data, 0)
+            put_short(mut data, 0)
+            put_short(mut data, s.port.to_u64())
+            put_name(mut data, s.host())
+            put_record(mut out, s.instance(), SRV, alone, ttl, data)
+        },
+        TXT => {
+            put_pair(mut data, "name", s.title)
+            put_pair(mut data, "url", "http://${ip.text()}:${s.port}")
+            put_record(mut out, s.instance(), TXT, alone, ttl, data)
+        },
+        _ => {
+            for b in ip.octets() { data.push(b) }
+            put_record(mut out, s.host(), A, alone, ttl, data)
+        },
+    }
+}
+
+/// Says who is here without being asked: at the start, after a change, and with `ttl` 0 to say goodbye.
+fn Sign.hello(s: Sign, ip: std.sys.Ipv4Addr, ttl: u32) -> Vec<u8> {
+    let out: Vec<u8> = [0, 0, 0x84, 0, 0, 0, 0, 4, 0, 0, 0, 0]
+    for kind in [PTR, SRV, TXT, A] { s.record(mut out, kind, ip, ttl, true) }
+    out
+}
+
+/// What to say to `q`, or `None` when it's about something else or its sender knows it all.
+/// `simple` answers a plain DNS client, which expects its own question back.
+fn Sign.answer(s: Sign, q: Query, ip: std.sys.Ipv4Addr, simple: bool) -> Option<Vec<u8>> {
+    let kinds = false
+    let wanted: Vec<u16> = []
+    let asked: Vec<Entry> = []
+    for e in q.asks {
+        let ours: Vec<u16> = if e.name == SERVICE { [PTR] } else if e.name == s.instance() { [SRV, TXT] } else if e.name == s.host() { [A] } else { [] }
+        if e.name == KINDS && (e.kind == PTR || e.kind == ANY) {
+            kinds = true
+            asked.push(e.clone())
+        }
+        for kind in ours { if e.kind == kind || e.kind == ANY {
+            if !wanted.contains(kind) { wanted.push(kind) }
+            if !asked.contains(e) { asked.push(e.clone()) }
+        } }
+    }
+    // Someone who heard of this server lately doesn't need to hear of it again.
+    let known = q.knows.any({ e => e.kind == PTR && e.name == SERVICE && e.target == s.instance() && e.ttl >= REMEMBER / 2 })
+    if known { wanted.retain({ k => k != PTR }) }
+    if wanted.len() == 0 && !kinds { return .None }
+
+    let more: Vec<u16> = []
+    if wanted.contains(PTR) || wanted.contains(SRV) { for kind in [SRV, TXT, A] { if !wanted.contains(kind) { more.push(kind) } } }
+    let ttl: u32 = if simple { 10 } else { REMEMBER }
+    let out: Vec<u8> = []
+    put_short(mut out, if simple { q.id.to_u64() } else { 0 })
+    put_short(mut out, 0x8400)
+    put_short(mut out, if simple { asked.len() } else { 0 })
+    put_short(mut out, wanted.len() + (if kinds { 1u64 } else { 0u64 }))
+    put_short(mut out, 0)
+    put_short(mut out, more.len())
+    if simple { for e in asked {
+        put_name(mut out, e.name)
+        put_short(mut out, e.kind.to_u64())
+        put_short(mut out, 1)
+    } }
+    if kinds {
+        let data: Vec<u8> = []
+        put_name(mut data, SERVICE)
+        put_record(mut out, KINDS, PTR, false, ttl, data)
+    }
+    for kind in wanted { s.record(mut out, kind, ip, ttl, !simple) }
+    for kind in more { s.record(mut out, kind, ip, ttl, !simple) }
+    .Some(out)
+}
+
+/// The one of `ours` on the same network as `them`: the one that shares the most of its address.
+priv fn facing(them: std.sys.Ipv4Addr, ours: Vec<std.sys.Ipv4Addr>) -> std.sys.Ipv4Addr {
+    let best = ours[0]
+    for ip in ours { if (ip.bits() ^ them.bits()) < (best.bits() ^ them.bits()) { best = ip } }
+    best
+}
+
+// The network -------------------------------------------------------------------------------------
+
+priv const SECOND: u64 = 1_000_000_000
+
+/// Tells the network about this server and answers those who ask, until the server stops.
+/// `label` is the server's own name for good, and `host` the address it listens on.
+pub fn board(label: str, host: std.sys.Ipv4Addr, port: u16, hub: std.sync.Mutex<bleam.server.hub.State>)
+    needs { sql.Db, std.os.Libc, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Stdio }
+{
+    let said = false
+    while !hub.with({ mut s => s.stopping }) {
+        // Without a network, or with one that refuses, there is nobody to tell. That may change.
+        talk(label, port, host, hub) catch {
+            std.sys.IoError { kind, .. } => {
+                if !said { std.sys.Stdio.eprintln("nearby: apps can't find this server by themselves (${kind})") }
+                said = true
+            },
+            e => std.sys.Stdio.eprintln("nearby: $e"),
+        }
+        for _ in 0..20u64 { if !hub.with({ mut s => s.stopping }) { std.time.sleep(std.time.millis(500)) } }
+    }
+}
+
+/// Answers on the networks this machine is on now, until they or the owner's wishes change.
+priv fn talk(label: str, port: u16, host: std.sys.Ipv4Addr, hub: std.sync.Mutex<bleam.server.hub.State>)
+    needs { sql.Db, std.os.Libc, std.sys.Clock, std.sys.Net, std.sys.Poll } fails { sql.Error, std.sys.IoError }
+{
+    let ours = reachable(host)
+    if ours.len() == 0 || sign(label, port)? is .None { return }
+    let fd = std.sys.Net.socket(.V4, .Datagram)?
+    defer std.sys.Net.close_quiet(move fd)
+    // The system's own service, or another program, may be listening on the same port.
+    choose(fd, std.os.SOL_SOCKET, std.os.SO_REUSEADDR, 1)
+    choose(fd, std.os.SOL_SOCKET, std.os.SO_REUSEPORT, 1)
+    choose(fd, 0, MULTICAST_TTL, 255)
+    std.sys.Net.bind(fd, .V4 { ip: std.sys.Ipv4Addr.UNSPECIFIED, port: PORT })?
+    for ip in ours { std.sys.Net.join_multicast_v4(fd, group(), ip) ?? () }
+    std.sys.Net.set_nonblocking(fd, true)?
+    let poll = std.sys.Poll.open()?
+    std.sys.Poll.register_fd(mut poll, fd.borrow(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
+
+    let told: Option<Sign> = .None
+    let repeat = false
+    let looked: i64 = 0
+    // When each network last heard an answer. Once a second is enough for everyone there.
+    let spoke: Vec<i64> = Vec.filled(ours.len(), 0)
+    while !hub.with({ mut s => s.stopping }) {
+        let now = bleam.server.schema.now()
+        if now - looked >= 2_000 {
+            looked = now
+            let next = sign(label, port)?
+            if next is .None || reachable(host) != ours { break }
+            // Said twice, because a message can get lost.
+            if next != told || repeat {
+                repeat = next != told
+                told = next.clone()
+                if told is .Some(s) { for ip in ours { shout(fd, ip, s.hello(ip, REMEMBER)) } }
+            }
+        }
+        let events: Vec<std.sys.PollEvent> = []
+        if (std.sys.Poll.wait(mut poll, mut events, .Some(SECOND)) ?? 0) == 0 { continue }
+        let heard = std.bytes.Bytes.new()
+        let from = std.sys.Net.recv_from(fd, mut heard, LONGEST * 6) catch { std.sys.IoError { .. } => continue }
+        let .V4 { ip: them, port: their } = from.addr else { continue }
+        let .Some(q) = read(heard.view_of()) else { continue }
+        let .Some(s) = told else { continue }
+        let me = facing(them, ours)
+        let .Some(reply) = s.answer(q, me, their != PORT) else { continue }
+        if their != PORT || !(q.asks.any({ e => !e.direct })) {
+            let _ = std.sys.Net.send_to(fd, from.addr, reply) catch { std.sys.IoError { .. } => 0u64 }
+            continue
+        }
+        let i = ours.find_index({ ip => ip == me }) ?? 0
+        if now - spoke[i] < 1_000 { continue }
+        spoke[i] = now
+        shout(fd, me, reply)
+    }
+    if told is .Some(s) { for ip in ours { shout(fd, ip, s.hello(ip, 0)) } }
+}
+
+/// Which network to speak to, and how far: numbers each system chose for itself.
+priv const MULTICAST_IF: i32 = if std.os.target() is .Linux { 32 } else { 9 }
+priv const MULTICAST_TTL: i32 = if std.os.target() is .Linux { 33 } else { 10 }
+
+priv fn group() -> std.sys.Ipv4Addr { std.sys.Ipv4Addr.from_octets([224, 0, 0, 251]) }
+
+/// Sends to everyone on the network that knows this machine as `ip`.
+priv fn shout(fd: std.os.Fd, ip: std.sys.Ipv4Addr, words: Vec<u8>) needs { std.os.Libc, std.sys.Net } {
+    choose(fd, 0, MULTICAST_IF, std.os.htonl(ip.bits()).cast_signed())
+    let _ = std.sys.Net.send_to(fd, .V4 { ip: group(), port: PORT }, words) catch { std.sys.IoError { .. } => 0u64 }
+}
+
+/// Sets an option of a socket. One that a system doesn't have is done without.
+priv fn choose(fd: std.os.Fd, level: i32, option: i32, value: i32) needs { std.os.Libc } {
+    std.os.set_option(fd, level, option, value) ?? ()
+}
+
+/// What the server says about itself now, or `None` when its owner wants it quiet.
+priv fn sign(label: str, port: u16) -> Option<Sign> needs { sql.Db } fails { sql.Error } {
+    if bleam.server.schema.setting("nearby")? == "0" { return .None }
+    let title = bleam.server.schema.setting("server_name")?
+    .Some(Sign { title: if title == "" { "Bleam" } else { title }, label: label.clone(), port })
+}
+
+/// The addresses other devices can open.
+priv fn reachable(host: std.sys.Ipv4Addr) -> Vec<std.sys.Ipv4Addr> needs { std.sys.Net } {
+    let out: Vec<std.sys.Ipv4Addr> = []
+    for ip in std.sys.Net.local_addrs() ?? [] { if ip.octets()[0] != 127 && (host.bits() == 0 || ip == host) { out.push(ip) } }
+    out
+}
