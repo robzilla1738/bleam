@@ -347,7 +347,7 @@ fn State.face(s: State, v: Obj) -> Option<(Obj, stage.Node<vein.app.Msg>)> needs
         let c = s.screen.nodes[n.parent.to_u64()]
         if s.views.lookup(c.id) is .Some(x) { return .Some((x, c.clone())) }
     }
-    .Some((v, n.clone()))
+    .Some((s.views.lookup(n.id) ?? v, n.clone()))
 }
 
 fn State.dim(mut s: State, v: Obj) needs { Ui, objc.BlockRuntime } { if s.face(v) is .Some(f) { grow(f.0, 1.0, 180) } }

@@ -55,7 +55,7 @@ The first person to open it names the server and becomes its owner. To look arou
 ## Before you rely on it
 
 - **Blood is young.** The language calls itself pre-alpha, and its cryptography and TLS haven't been audited. Vein itself speaks plain HTTP. To reach it from outside your home, put it behind a proxy with HTTPS such as Caddy, or use a private network such as Tailscale.
-- **The Apple apps haven't been on a real device yet.** They build for iPhone, iPad and Apple TV. The iPhone app has run in Apple's simulator, and both have run on Linux against a stand-in for UIKit. A real screen may still turn something up.
+- **The Apple apps haven't been on a real device yet.** They build for iPhone, iPad and Apple TV, and GitHub opens every main page of the iPhone and Apple TV apps in Apple's simulator when they change. A real device may still turn something up.
 - **ffmpeg does the media work.** Vein decides what to do and speaks to players; ffmpeg reads, repackages and converts.
 - **Not every line is Blood.** A web page can't start without JavaScript, so `web/static/shim.js` (about 400 lines) passes events and changes between the browser and the app. The build scripts are shell.
 - **Looking up details is off until you add a key.** With a key from The Movie Database, Vein sends your titles' names and years there. This product uses the TMDB API but is not endorsed or certified by TMDB.

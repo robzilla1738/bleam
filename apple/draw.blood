@@ -373,8 +373,22 @@ fn State.build(mut s: State, n: stage.Node<vein.app.Msg>, host: Obj) -> (Obj, Ob
         .Field => {
             let v = make(if n.entry is .Long { Ui.long_cls() } else { class_named(c"VeinField") ?? Ui.field_cls() })
             Ui.set_delegate(v, .Some(host))
-            if !(n.entry is .Long) { Ui.target(v, host, sel(c"vein_typed:"), 1 << 17) }
-            (v, v)
+            if n.entry is .Long { return (v, v) }
+            Ui.target(v, host, sel(c"vein_typed:"), 1 << 17)
+            if !tv { return (v, v) }
+            // An Apple TV paints a bright capsule in the field that has focus. So the field, all but unseen, is there for
+            // focus and typing, and a label shows its words.
+            let outer = make(Ui.view_cls())
+            let words = make(Ui.label_cls())
+            Ui.set_bounds(outer, objc.CgRect.new(0.0, 0.0, 100.0, 100.0))
+            for x in [v, words] {
+                Ui.set_frame(x, objc.CgRect.new(0.0, 0.0, 100.0, 100.0))
+                Ui.set_autoresizing(x, 18)
+                Ui.add(outer, x)
+            }
+            Ui.set_alpha(v, 0.011)
+            Ui.set_spoken(words, false)
+            (outer, v)
         },
         .Video => {
             let v = make(class_named(c"VeinFilm") ?? Ui.view_cls())
@@ -422,8 +436,12 @@ fn State.paint(mut s: State, v: Obj, inner: Obj, n: stage.Node<vein.app.Msg>) ne
         },
         .Icon => if n.text != "airplay" { trace(v, n.text, n.text_type.size.to_f64(), n.text_type.color) },
         .Field => {
-            dress(v, inner, suit(n), false)
-            s.field(v, n)
+            dress(v, v, suit(n), false)
+            s.field(inner, n)
+            if inner.raw != v.raw {
+                mark(inner, n)
+                s.spell(v, n)
+            }
         },
     }
 }
@@ -462,6 +480,18 @@ fn State.field(mut s: State, v: Obj, n: stage.Node<vein.app.Msg>) needs { Ui } {
     Ui.set_return_key(v, if n.entry is .Search { 6 } else if s.screen.after(n.id) != 0 { 4 } else if n.submit is .Some(_) { 1 } else { 9 })
 }
 
+/// What a field on an Apple TV holds, or its hint while that is nothing.
+fn State.spell(mut s: State, outer: Obj, n: stage.Node<vein.app.Msg>) needs { Ui } {
+    let label = Ui.item_at(Ui.subviews(outer), 1)
+    let empty = n.text == ""
+    let t = stage.Type { lines: 1, color: if empty { n.text_type.color.fade(0.42) } else { n.text_type.color }, ..n.text_type }
+    let words = if empty { n.hint.clone() } else if n.entry is .Secret { "" } else { n.text.clone() }
+    if n.entry is .Secret { for _ in n.text.chars() { words.push("•") } }
+    let left = n.style.pad.left.to_f64()
+    Ui.set_frame(label, objc.CgRect.new(left, 0.0, n.width.to_f64() - left - n.style.pad.right.to_f64(), n.height.to_f64()))
+    Ui.set_styled(label, styled(words, t, s.shelf.font(t), true))
+}
+
 /// A node's text, picture or value.
 fn State.fill(mut s: State, v: Obj, n: stage.Node<vein.app.Msg>, fresh: bool) needs { Ui, objc.Runtime, objc.BlockRuntime } {
     match n.kind {
@@ -469,7 +499,11 @@ fn State.fill(mut s: State, v: Obj, n: stage.Node<vein.app.Msg>, fresh: bool) ne
         .Icon => if !fresh && n.text != "airplay" { trace(v, n.text, n.text_type.size.to_f64(), n.text_type.color) },
         .Image => s.picture(v, n.id, n.text),
         // Writing the same text back would move the cursor to its end.
-        .Field => if read(Ui.text(v)) != n.text { Ui.set_text(v, ns(n.text)) },
+        .Field => {
+            let f = s.room(n.id) ?? v
+            if read(Ui.text(f)) != n.text { Ui.set_text(f, ns(n.text)) }
+            if f.raw != v.raw { s.spell(v, n) }
+        },
         .Video => s.screen_it(v),
         .Box => if n.tap is .Some(_) { Ui.set_label(v, ns(n.hint)) },
     }

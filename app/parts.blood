@@ -108,7 +108,7 @@ pub fn field(mut v: stage.Ui<Msg>, l: Look, label: str, move input: stage.Input<
 }
 
 /// What someone types. A phone zooms in on anything smaller than this.
-pub fn Look.typed(l: Look) -> stage.Type { stage.Type { size: 16.0, ..l.strong() } }
+pub fn Look.typed(l: Look) -> stage.Type { stage.Type { size: 16.0 * l.k, ..l.strong() } }
 
 /// What went wrong with a form, where the person is looking.
 pub fn trouble(mut v: stage.Ui<Msg>, l: Look, text: str) {

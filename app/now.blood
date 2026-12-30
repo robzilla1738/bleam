@@ -229,7 +229,7 @@ priv fn verses(mut v: stage.Ui<Msg>, a: App, l: Look) {
         v.keyed("line$i")
         if !w.timed {
             v.row(stage.Style { pad: stage.sides(10.0, 0.0), min_h: 14.0 }) { mut v =>
-                v.text(x.text, stage.Type { size: 16.0, ..l.prose() }, stage.Style { grow: 1.0 })
+                v.text(x.text, stage.Type { size: 16.0 * l.k, ..l.prose() }, stage.Style { grow: 1.0 })
             }
         } else if x.text == "" { v.gap(18.0) } else {
             v.tap(stage.Tap { send: .Seek(x.at), label: x.text.clone(), on }, stage.Style {
