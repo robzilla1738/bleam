@@ -79,7 +79,7 @@ priv fn controls(mut v: stage.Ui<Msg>, a: App, l: Look, p: Playing) {
         }
 
         v.col(stage.Style { pin: .Some(stage.Pin { left: .Some(l.gutter), right: .Some(l.gutter), bottom: .Some(l.bottom + (if phone { 14.0f32 } else { 24.0f32 })) }), gap: if phone { 4.0 } else { 10.0 } }) { mut v =>
-            scrubber(mut v, l, p)
+            scrubber(mut v, a, l, p)
             v.row(stage.Style { gap: 4.0, align: .Center }) { mut v =>
                 if !a.env.touch {
                     big_play(mut v, l, p, 48.0)
@@ -121,7 +121,7 @@ priv fn tool(mut v: stage.Ui<Msg>, l: Look, icon: str, label: str, send: Msg, la
 }
 
 /// The line showing the whole film, with a gap where each chapter starts.
-priv fn scrubber(mut v: stage.Ui<Msg>, l: Look, p: Playing) {
+priv fn scrubber(mut v: stage.Ui<Msg>, a: App, l: Look, p: Playing) {
     if p.info.duration <= 0 { return }
     let whole = p.info.duration.to_f32()
     let at = if p.drag >= 0 { p.drag } else { p.position }
@@ -130,7 +130,7 @@ priv fn scrubber(mut v: stage.Ui<Msg>, l: Look, p: Playing) {
     let ready = (p.buffered.to_f32() / whole).clamp(0.0, 1.0)
     let thick: f32 = if p.drag >= 0 { 7.0 } else { 5.0 }
     v.keyed("scrubber")
-    v.slider("Place in the film", Msg.Slide(0.0, false), stage.Style { h: .Px(30.0), justify: .Center, hover: .Glow }) { mut v =>
+    v.slider("Place in the film", Msg.Slide(0.0, .Held), stage.Style { h: .Px(30.0), justify: .Center, hover: .Glow }) { mut v =>
         v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0) }), h: .Px(thick), radius: thick / 2.0, clip: true, fill: .Flat(l.ink.fade(0.24)), ease: 120, ghost: true }) { mut v =>
             v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), top: .Some(0.0), bottom: .Some(0.0) }), w: .Px(wide * ready), fill: .Flat(l.ink.fade(0.26)) }) { _ => }
             v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), top: .Some(0.0), bottom: .Some(0.0) }), w: .Px(wide * done), fill: .Flat(l.tint) }) { _ => }
@@ -140,20 +140,53 @@ priv fn scrubber(mut v: stage.Ui<Msg>, l: Look, p: Playing) {
         }
         let knob: f32 = if p.drag >= 0 { 20.0 } else { 14.0 }
         v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some((wide * done - knob / 2.0).clamp(0.0, wide - knob)) }), w: .Px(knob), h: .Px(knob), radius: knob / 2.0, fill: .Flat(l.tint), shadow: .Soft, ghost: true }) { _ => }
-        if p.drag >= 0 {
-            let name = ""
-            for c in p.info.chapters { if at >= c.start { name = c.title.clone() } }
-            v.col(stage.Style { pin: .Some(stage.Pin { left: .Some((wide * done - 80.0).clamp(0.0, wide - 160.0)), bottom: .Some(34.0) }), w: .Px(160.0), align: .Center, ghost: true, gap: 1.0 }) { mut v =>
-                v.text(clock(at), stage.Type { size: 19.0, weight: 750, tabular: true, stretch: 112, leading: 1.2, color: l.ink, lines: 1 })
-                if name != "" { v.text(name, one_line(centered(l.small()))) }
+        let there = if p.drag >= 0 { p.drag } else { p.peek }
+        if there >= 0 { glimpse(mut v, a, l, p, there, wide) }
+    }
+}
+
+/// What the film shows at `there`: its picture when there is one, the time and the chapter.
+priv fn glimpse(mut v: stage.Ui<Msg>, a: App, l: Look, p: Playing, there: i64, wide: f32) {
+    let name = ""
+    for c in p.info.chapters { if there >= c.start { name = c.title.clone() } }
+    let view = strip_at(p, there)
+    let width: f32 = if view is .None { 160.0 } else if l.form is .Phone { 156.0 } else { 224.0 }
+    let left = (wide * there.to_f32() / p.info.duration.to_f32() - width / 2.0).clamp(0.0, wide - width)
+    v.keyed("glimpse")
+    v.col(stage.Style { pin: .Some(stage.Pin { left: .Some(left), bottom: .Some(36.0) }), w: .Px(width), align: .Center, ghost: true, gap: 6.0 }) { mut v =>
+        if view is .Some(x) {
+            let tall = width * x.strip.height.to_f32() / x.strip.width.to_f32()
+            v.stack(stage.Style {
+                w: .Px(width), h: .Px(tall), radius: 10.0, clip: true, fill: .Flat(DARK), shadow: .Deep, border: 1.0, line: l.ink.fade(0.22),
+            }) { mut v =>
+                v.image("${a.saved.server}${x.strip.url}${x.sheet}.jpg", stage.Style {
+                    pin: .Some(stage.Pin { left: .Some(0.0 - width * x.column.to_f32()), top: .Some(0.0 - tall * x.row.to_f32()) }),
+                    w: .Px(width * x.strip.columns.to_f32()), h: .Px(tall * x.strip.rows.to_f32()),
+                })
             }
+        }
+        v.col(stage.Style { align: .Center, w: .Full }) { mut v =>
+            v.text(clock(there), stage.Type { size: 17.0, weight: 750, tabular: true, stretch: 112, leading: 1.2, color: l.ink, lines: 1 })
+            if name != "" { v.text(name, one_line(centered(l.small()))) }
         }
     }
 }
 
+pub struct Glimpse { pub strip: bleam.api.Strip, pub sheet: i64, pub column: i64, pub row: i64 }
+
+/// Which small picture shows the film at `there`, once its sheet has been made.
+pub fn strip_at(p: Playing, there: i64) -> Option<Glimpse> {
+    let .Some(s) = p.info.strip else { return .None }
+    let n = there / s.every
+    let sheet = n / (s.columns * s.rows)
+    if sheet >= s.ready { return .None }
+    let left = n % (s.columns * s.rows)
+    .Some(Glimpse { strip: s.clone(), sheet, column: left % s.columns, row: left / s.columns })
+}
+
 priv fn volume(mut v: stage.Ui<Msg>, a: App, l: Look, p: Playing) {
     let level: f32 = if p.muted { 0.0 } else { a.saved.volume.to_f32() / 100.0 }
-    v.slider("Volume", Msg.SetVolume(0.0, false), stage.Style { w: .Px(88.0), h: .Px(44.0), justify: .Center, hover: .Glow }) { mut v =>
+    v.slider("Volume", Msg.SetVolume(0.0, .Held), stage.Style { w: .Px(88.0), h: .Px(44.0), justify: .Center, hover: .Glow }) { mut v =>
         v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0) }), h: .Px(4.0), radius: 2.0, clip: true, fill: .Flat(l.ink.fade(0.26)), ghost: true }) { mut v =>
             v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), top: .Some(0.0), bottom: .Some(0.0) }), w: .Px(88.0 * level), fill: .Flat(l.ink) }) { _ => }
         }

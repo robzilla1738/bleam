@@ -46,6 +46,8 @@ pub struct Play {
     pub next_run: u64
     /// The share link it was opened through, or empty.
     pub share: str
+    /// Where its small pictures are, or empty.
+    pub strip: str = ""
 }
 
 pub struct Pending {
@@ -65,15 +67,15 @@ pub struct State {
     pub failures: Vec<Failures>
     /// Libraries waiting to be scanned.
     pub queue: Vec<i64>
-    /// Files whose subtitles are being extracted.
-    pub extracting: Vec<i64>
+    /// Films waiting for their small pictures; the first is being worked on.
+    pub strips: Vec<bleam.server.strip.Job>
     pub stopping: bool
     /// Playbacks the owner ended, kept so their players are told why.
     pub halted: Vec<str>
 }
 
 pub fn State.new() -> State {
-    State { plays: [], scans: [], pending: [], failures: [], queue: [], extracting: [], stopping: false, halted: [] }
+    State { plays: [], scans: [], pending: [], failures: [], queue: [], strips: [], stopping: false, halted: [] }
 }
 
 /// A converter run to start, by playback and run number.
@@ -134,6 +136,12 @@ pub fn State.failed(mut s: State, key: str, now: i64) {
 }
 
 pub fn State.succeeded(mut s: State, key: str) { s.failures.retain({ f => f.key != key }) }
+
+/// Queues small pictures for a film unless they are already on their way.
+pub fn State.request_strip(mut s: State, j: bleam.server.strip.Job) {
+    for x in s.strips { if x.folder == j.folder { return } }
+    s.strips.push(j.clone())
+}
 
 /// Queues a scan unless one is already waiting or running.
 pub fn State.request_scan(mut s: State, library: i64) {

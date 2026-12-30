@@ -273,6 +273,16 @@ root.addEventListener('pointerdown', e => {
   s.addEventListener('pointermove', move); s.addEventListener('pointerup', up); s.addEventListener('pointercancel', up)
   move(e)
 })
+// A mouse above a slider, with nothing pressed, shows what is there.
+let above = null
+root.addEventListener('pointermove', e => {
+  if (e.pointerType !== 'mouse' || e.buttons) return
+  const s = e.target.closest('.slide')
+  if (above && above !== s && above.isConnected) tell(SLIDE, idOf(above), 0, 3)
+  above = s
+  if (s) { const r = s.getBoundingClientRect(); tell(SLIDE, idOf(s), Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), 2) }
+})
+root.addEventListener('pointerleave', () => { if (above?.isConnected) tell(SLIDE, idOf(above), 0, 3); above = null })
 const moved = new Set()
 root.addEventListener('scroll', e => {
   if (!e.target.dataset?.id) return

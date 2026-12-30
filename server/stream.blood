@@ -26,10 +26,12 @@ pub struct Opening {
     /// The tallest picture the owner lets this server convert to, or 0.
     pub most: i64 = 0
     pub share: str = ""
+    /// Whether to make small pictures of it for seeking.
+    pub strips: bool = true
 }
 
 /// Opens a playback and says how to play it.
-pub fn open(o: Opening, tools: bleam.server.convert.Tools, hub: std.sync.Mutex<bleam.server.hub.State>) -> bleam.api.PlayInfo
+pub fn open(o: Opening, data: str, tools: bleam.server.convert.Tools, hub: std.sync.Mutex<bleam.server.hub.State>) -> bleam.api.PlayInfo
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Random } fails { bleam.server.auth.Refused, sql.Error }
 {
     let path = o.file.path.clone()
@@ -77,6 +79,7 @@ pub fn open(o: Opening, tools: bleam.server.convert.Tools, hub: std.sync.Mutex<b
     let near_end = card.duration > 0 && card.position > card.duration * 95 / 100
     let start = if card.position < 15_000 || near_end || o.user == 0 { 0 } else { card.position }
     let direct = plan.mode == bleam.server.decide.DIRECT
+    let strip = if tools.ffmpeg { bleam.server.strip.job(data, o.file.id, path, p) } else { Option<bleam.server.strip.Job>.None }
     let info = bleam.api.PlayInfo {
         session: id.clone(), item: card.clone(), mode: plan.mode.clone(), reason: plan.reason.clone(),
         url: if direct { "/play/$id/file" } else { "/play/$id/index.m3u8" },
@@ -84,14 +87,18 @@ pub fn open(o: Opening, tools: bleam.server.convert.Tools, hub: std.sync.Mutex<b
         duration: p.duration, start, quality: o.request.quality,
         qualities: if tools.ffmpeg { bleam.server.decide.qualities(v.height) } else { [0] },
         audio: plan.audio_index, audio_tracks, subtitles: subtitles.clone(), chapters: bleam.server.catalog.chapters_of(p), next: o.next.clone(),
+        strip: match strip { .Some(j) => .Some(bleam.server.strip.describe(j, "/play/$id/strip-")), .None => .None },
     }
     let _ = sql"INSERT INTO history(session, user, item, device, mode, started_at) VALUES($id, ${o.user}, ${card.id}, ${o.device}, ${plan.mode}, $now)".exec()?
     let play = bleam.server.hub.Play {
         id, user: o.user, user_name: o.user_name.clone(), hue: o.hue, device: o.device.clone(), item: card.id, card: card.clone(),
         file: o.file.id, path, probe: p, plan, bounds, subtitles, started_at: now, seen: now, position: start, state: "playing",
         watched: 0, reported: now, runs: [], wanted: 0, next_run: 1, share: o.share.clone(),
+        strip: match strip { .Some(j) => j.folder.clone(), .None => "" },
     }
+    let making = o.strips && match strip { .Some(j) => !bleam.server.strip.finished(j.folder), .None => false }
     hub.with({ mut s =>
+        if making { if strip is .Some(j) { s.request_strip(j) } }
         if s.play(o.request.instead_of) is .Some(i) { s.plays[i].state = "stopped" }
         s.plays.push(play.clone())
     })

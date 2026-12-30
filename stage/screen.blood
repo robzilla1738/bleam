@@ -133,10 +133,10 @@ pub fn Screen.typed<M: Carry>(s: Screen<M>, id: u32, text: str) -> Option<M> {
 }
 
 /// What dragging to `at` on node `id` sends.
-pub fn Screen.slid<M: Carry>(s: Screen<M>, id: u32, at: f32, done: bool) -> Option<M> {
+pub fn Screen.slid<M: Carry>(s: Screen<M>, id: u32, at: f32, how: Touch) -> Option<M> {
     let .Some(i) = s.find(id) else { return .None }
     let .Some(f) = s.nodes[i].slide else { return .None }
-    .Some(Carry.slid(f, at, done))
+    .Some(Carry.slid(f, at, how))
 }
 
 pub fn Screen.submitted<M: std.Clone>(s: Screen<M>, id: u32) -> Option<M> {

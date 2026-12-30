@@ -320,7 +320,7 @@ fn State.happened(mut s: State, kind: u32, id: u32, x: f64, y: f64, text: str) -
         TAP => if s.screen.tapped(id) is .Some(m) { return s.step(m) },
         TYPE => if s.screen.typed(id, text) is .Some(m) { return s.step(m) },
         SUBMIT => if s.screen.submitted(id) is .Some(m) { return s.step(m) },
-        SLIDE => if s.screen.slid(id, x.to_f32(), y > 0.0) is .Some(m) { return s.step(m) },
+        SLIDE => if s.screen.slid(id, x.to_f32(), match y.to_i64() { 0 => .Held, 1 => .Released, 2 => .Over, _ => .Away }) is .Some(m) { return s.step(m) },
         SCROLL => {
             if s.screen.scrolled(id, x.to_f32(), y.to_f32()) is .Some(m) { let _ = s.step(m) }
             return s.app.scrolled != (s.screen.offset(s.app.scroller()).1 > 24.0)

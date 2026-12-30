@@ -446,7 +446,7 @@ fn App.submit(mut a: App, mut fx: Vec<Effect>) {
                 .You => if f.code.trim() != "" { a.send_form(mut fx, .Approved, "POST", "/api/link/${f.code.trim()}/approve", "") }
                     else { a.send_form(mut fx, .PasswordChanged, "POST", "/api/me/password", std.json.encode(bleam.api.PasswordChange { current: f.password, password: f.new_password })) },
                 .Server(_) => a.send_form(mut fx, .SettingsSaved, "PUT", "/api/settings", std.json.encode(bleam.api.SettingsDraft {
-                    server_name: f.server_name, public_url: f.public_url, tmdb_key: f.tmdb_key, transcode_height: f.height,
+                    server_name: f.server_name, public_url: f.public_url, tmdb_key: f.tmdb_key, transcode_height: f.height, strips: f.strips,
                 })),
                 _ => {},
             }

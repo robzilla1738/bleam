@@ -92,6 +92,7 @@ pub struct Forms {
     pub plays: i64 = 0
     pub download: bool = false
     pub height: i64 = 0
+    pub strips: bool = true
     pub busy: bool = false
     pub error: str = ""
 }
@@ -150,6 +151,8 @@ pub struct Playing {
     pub buffered: i64 = 0
     /// Where the viewer is dragging to, or -1.
     pub drag: i64 = -1
+    /// Where a pointer rests above the line, or -1.
+    pub peek: i64 = -1
     /// When the controls hide again.
     pub shown_until: i64 = 0
     pub menu: Menu = .None
@@ -253,6 +256,7 @@ pub enum Msg {
     Plays(i64)
     Download(bool)
     Height(i64)
+    Strips(bool)
     AddPath(str)
     DropPath(str)
     Submit
@@ -293,8 +297,8 @@ pub enum Msg {
     Toggle
     Skip(i64)
     Seek(i64)
-    Slide(f32, bool)
-    SetVolume(f32, bool)
+    Slide(f32, stage.Touch)
+    SetVolume(f32, stage.Touch)
     Mute
     Pull(Menu)
     Captions(i64)
@@ -307,7 +311,9 @@ pub enum Msg {
 
 impl stage.Carry for Msg {
     fn typed(m: Self, text: str) -> Self { match m { .Type(b, _) => .Type(b, text.clone()), _ => m.clone() } }
-    fn slid(m: Self, at: f32, done: bool) -> Self { match m { .Slide(_, _) => .Slide(at, done), .SetVolume(_, _) => .SetVolume(at, done), _ => m.clone() } }
+    fn slid(m: Self, at: f32, how: stage.Touch) -> Self {
+        match m { .Slide(_, _) => .Slide(at, how), .SetVolume(_, _) => .SetVolume(at, how), _ => m.clone() }
+    }
 }
 
 /// What the host's video says.

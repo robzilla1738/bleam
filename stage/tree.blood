@@ -62,11 +62,22 @@ pub struct Ui<M> {
     priv key: str
 }
 
+/// What a finger or a pointer is doing on a slider.
+@derive(Eq, Show, Copy)
+pub enum Touch {
+    /// A pointer is above it, with nothing pressed.
+    Over
+    /// The pointer left.
+    Away
+    Held
+    Released
+}
+
 /// Messages that can take what someone typed or how far they dragged. A view gives each field a message
 /// to use as a mould; the host's value goes in when it is sent.
 pub trait Carry {
     fn typed(m: Self, text: str) -> Self;
-    fn slid(m: Self, at: f32, done: bool) -> Self;
+    fn slid(m: Self, at: f32, how: Touch) -> Self;
 }
 
 pub struct Input<M> {

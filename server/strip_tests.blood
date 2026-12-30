@@ -1,0 +1,20 @@
+namespace bleam.server.strip
+
+test "pictures keep the film's shape" {
+    assert height(1_920, 1_080) == 134
+    assert height(1_920, 800) == 100
+    assert height(720, 1_280) == 426
+    assert height(0, 0) == 134
+}
+
+test "a short film gets its pictures closer together" {
+    assert every(60_000) == 2_000
+    assert every(1_200_000) == 5_000
+    assert every(7_200_000) == 10_000
+}
+
+test "a file's name can't pass for an option, and the time between pictures is exact" {
+    let args = command(Job { path: "-y.mkv", folder: "/data/s", duration: 7_200_000, height: 134 })
+    assert args.contains("file:-y.mkv")
+    assert args.contains("fps=1000/10000:start_time=0,scale=240:134:flags=area,setsar=1,format=yuvj420p,tile=8x8")
+}

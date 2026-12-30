@@ -96,6 +96,26 @@ test "playing resumes, offers to skip the intro, and moves on to the next one" {
     assert left.contains(Effect.Unload) && a.page() == .Home && !a.on()
 }
 
+test "pictures for seeking show once their sheet is made" {
+    let a = signed_in()
+    let info = std.json.decode<bleam.api.PlayInfo>(play_info(.None))?
+    let strip = bleam.api.Strip { every: 5_000, width: 240, height: 100, columns: 8, rows: 8, url: "/play/s1/strip-", ready: 1 }
+    let fx = a.step(.Play(4))
+    let _ = answer(mut a, fx, "/api/play", 200, std.json.encode(bleam.api.PlayInfo { strip: .Some(strip), ..info }))
+    // Picture 41 of the first sheet: the sixth row's second.
+    assert strip_at(a.playing[0], 206_000) is .Some(Glimpse { sheet: 0, column: 1, row: 5, .. })
+    assert strip_at(a.playing[0], 321_000) is .None
+    let told = a.step(.Video(.Playing))
+    let _ = answer(mut a, told, "/api/progress", 200, "{\"strips\":2}")
+    assert strip_at(a.playing[0], 321_000) is .Some(Glimpse { sheet: 1, column: 0, row: 0, .. })
+    let _ = a.step(.Slide(0.5, .Over))
+    assert a.playing[0].peek == 300_000 && a.playing[0].drag == -1
+    let _ = a.step(.Slide(0.0, .Away))
+    assert a.playing[0].peek == -1
+    let sought = a.step(.Slide(0.25, .Released))
+    assert sought.contains(Effect.SeekTo(150_000))
+}
+
 test "only movement someone can see draws the page again" {
     let a = signed_in()
     let fx = a.step(.Play(4))

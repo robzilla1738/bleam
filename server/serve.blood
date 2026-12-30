@@ -28,7 +28,7 @@ pub fn run(o: Options) needs {
         key = bleam.server.auth.token()?
         bleam.server.schema.set_setting("key", key)?
     }
-    for dir in ["art", "cache/art", "cache/subtitles", "cache/play"] { std.sys.Fs.make_dir_all("${o.data}/$dir")? }
+    for dir in ["art", "cache/art", "cache/subtitles", "cache/play", "cache/strips"] { std.sys.Fs.make_dir_all("${o.data}/$dir")? }
     // Pieces of playbacks from before a restart are of no use to anyone.
     for e in std.sys.Fs.list("${o.data}/cache/play")? { std.sys.Fs.remove_tree("${o.data}/cache/play/${e.name}") ?? () }
 
@@ -50,6 +50,7 @@ pub fn run(o: Options) needs {
         tasks.push_linear(fork { watch_parent(hub) })
         tasks.push_linear(fork { housekeeping(o.data, hub) })
         tasks.push_linear(fork { scanner(o.data, hub) })
+        tasks.push_linear(fork { bleam.server.strip.maker(hub) })
         for _ in 0..CONVERTERS { tasks.push_linear(fork { bleam.server.stream.converter(hub, orders, site.tools) }) }
         for _ in 0..CONNECTIONS { tasks.push_linear(fork { greeter(line, site, hub, orders) }) }
         while !hub.with({ mut s => s.stopping }) {
@@ -93,18 +94,19 @@ priv fn housekeeping(data: str, hub: std.sync.Mutex<bleam.server.hub.State>) nee
         if now - last > RESCAN {
             last = now
             for r in sql"SELECT id FROM libraries ORDER BY id".query_as<bleam.server.auth.Id>() ?? [] { hub.with({ mut s => s.request_scan(r.id) }) }
-            sweep(now) catch { e => std.sys.Stdio.eprintln("housekeeping: $e") }
+            sweep(now, data) catch { e => std.sys.Stdio.eprintln("housekeeping: $e") }
         }
         std.time.sleep(std.time.seconds(5))
     }
 }
 
-/// Forgets sessions unused for half a year, and invitations and links long expired.
-priv fn sweep(now: i64) needs { sql.Db } fails { sql.Error } {
+/// Forgets sessions unused for half a year, invitations and links long expired, and pictures of films that are gone.
+priv fn sweep(now: i64, data: str) needs { sql.Db, std.sys.Fs } fails { sql.Error } {
     let day: i64 = 86_400 * SECOND
     let _ = sql"DELETE FROM sessions WHERE seen_at < ${now - 180 * day}".exec()?
     let _ = sql"DELETE FROM invites WHERE expires_at < ${now - 30 * day}".exec()?
     let _ = sql"DELETE FROM shares WHERE expires_at < ${now - 30 * day}".exec()?
+    bleam.server.strip.tidy(data)?
 }
 
 priv fn scanner(data: str, hub: std.sync.Mutex<bleam.server.hub.State>) needs { http.Client, sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {

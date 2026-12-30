@@ -170,6 +170,14 @@ priv fn settings(mut v: stage.Ui<Msg>, a: App, l: Look) {
             v.text("Files that play as they are aren't affected.", l.small())
         }
         v.col(stage.Style { gap: 8.0 }) { mut v =>
+            v.text("Pictures while seeking", stage.Type { weight: 600, ..l.small() })
+            v.row(stage.Style { gap: 8.0, wrap: true }) { mut v =>
+                choice(mut v, l, "Make them", a.forms.strips, .Strips(true))
+                choice(mut v, l, "Leave them out", !a.forms.strips, .Strips(false))
+            }
+            v.text("Made once for each title, the first time it plays. That takes some work, and about 1 MB for each hour of film.", l.small())
+        }
+        v.col(stage.Style { gap: 8.0 }) { mut v =>
             entry(mut v, l, "TMDB key", .TmdbKey, a.forms.tmdb_key, if s.tmdb_key_set { "A key is saved" } else { "Optional" }, .Secret)
             v.text("With a key from The Movie Database, Bleam fills in missing descriptions, credits and posters. It then sends your titles' names and years there.", l.small())
             if s.tmdb_problem != "" { trouble(mut v, l, s.tmdb_problem) }

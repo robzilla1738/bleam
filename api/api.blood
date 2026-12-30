@@ -226,6 +226,20 @@ pub struct Subtitle {
     pub default: bool
 }
 
+/// Small pictures of a film for finding a place in it: sheets of `columns` by `rows`, a picture for `every`
+/// stretch of time. Sheet 0 is at `url` followed by `0.jpg`.
+@derive(std.Json, Eq, Show)
+pub struct Strip {
+    pub every: i64
+    pub width: i64
+    pub height: i64
+    pub columns: i64
+    pub rows: i64
+    pub url: str
+    /// How many sheets there are so far. An answer to a progress report brings the newest count.
+    pub ready: i64
+}
+
 /// Everything a player needs to start. `mode` is `direct`, `remux` or `transcode`.
 @derive(std.Json, Eq, Show)
 pub struct PlayInfo {
@@ -244,6 +258,7 @@ pub struct PlayInfo {
     pub subtitles: Vec<Subtitle>
     pub chapters: Vec<Chapter>
     pub next: Option<Card>
+    pub strip: Option<Strip> = .None
 }
 
 /// `state` is `playing`, `paused` or `stopped`.
@@ -254,6 +269,13 @@ pub struct Progress {
     pub position: i64
     pub duration: i64
     pub state: str
+}
+
+/// The answer to a progress report.
+@derive(std.Json, Eq, Show, Copy)
+pub struct Noted {
+    /// Sheets of small pictures there so far.
+    pub strips: i64 = 0
 }
 
 @derive(std.Json, Eq, Show)
@@ -395,6 +417,8 @@ pub struct Settings {
     /// Why the last lookup stopped, or empty.
     pub tmdb_problem: str = ""
     pub transcode_height: i64
+    /// Whether playing a title makes small pictures of it for seeking.
+    pub strips: bool = true
 }
 
 @derive(std.Json, Eq, Show)
@@ -404,6 +428,7 @@ pub struct SettingsDraft {
     /// Empty keeps the stored key; `-` clears it.
     pub tmdb_key: str
     pub transcode_height: i64
+    pub strips: bool = true
 }
 
 @derive(std.Json, Eq, Show, Copy)

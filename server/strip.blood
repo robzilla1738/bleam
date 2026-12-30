@@ -1,0 +1,99 @@
+/// Small pictures of a film, for finding a place in it without watching.
+///
+/// They are made the first time a title is played, from its keyframes alone, so even a long film takes
+/// a minute or two. They come as sheets of many pictures, and a sheet can be used as soon as it is there.
+namespace bleam.server.strip
+
+/// Pictures across and down one sheet.
+pub const COLUMNS: i64 = 8
+pub const ROWS: i64 = 8
+
+/// How wide one picture is.
+priv const WIDTH: i64 = 240
+
+/// Written when every sheet is there.
+priv const FINISHED: str = "finished"
+
+/// A strip to make: `folder` is where its sheets go.
+@derive(Eq, Show)
+pub struct Job { pub path: str, pub folder: str, pub duration: i64, pub height: i64 }
+
+/// The time between two pictures. A short film gets them closer together.
+pub fn every(duration: i64) -> i64 { if duration < 180_000 { 2_000 } else if duration < 1_500_000 { 5_000 } else { 10_000 } }
+
+/// How tall one picture is for a video of this shape, kept even because video needs it to be.
+pub fn height(width: i64, tall: i64) -> i64 {
+    if width <= 0 || tall <= 0 { return WIDTH * 9 / 16 / 2 * 2 }
+    let h = WIDTH * tall / width / 2 * 2
+    if h < 40 { 40 } else if h > 426 { 426 } else { h }
+}
+
+/// The work for one file, unless it has no picture to show.
+pub fn job(data: str, file: i64, path: str, p: bleam.server.media.Probe) -> Option<Job> needs { std.sys.Fs } {
+    let .Some(v) = p.video() else { return .None }
+    if p.duration < 20_000 { return .None }
+    let st = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => return .None }
+    let version = bleam.server.art.version_of(path, st.modified.ns)
+    .Some(Job { path: path.clone(), folder: "$data/cache/strips/$file-$version", duration: p.duration, height: height(v.width, v.height) })
+}
+
+/// What a player is told about a strip.
+pub fn describe(j: Job, address: str) -> bleam.api.Strip needs { std.sys.Fs } {
+    bleam.api.Strip { every: every(j.duration), width: WIDTH, height: j.height, columns: COLUMNS, rows: ROWS, url: address.clone(), ready: ready(j.folder) }
+}
+
+/// How many sheets are there so far.
+pub fn ready(folder: str) -> i64 needs { std.sys.Fs } {
+    let n: i64 = 0
+    for e in std.sys.Fs.list(folder) ?? [] { if e.name.ends_with(".jpg") { n += 1 } }
+    n
+}
+
+pub fn finished(folder: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists("$folder/$FINISHED") ?? false }
+
+/// Makes strips one at a time, giving way to everything else the machine does.
+pub fn maker(hub: std.sync.Mutex<bleam.server.hub.State>) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    while !hub.with({ mut s => s.stopping }) {
+        let next = hub.with({ mut s => if s.strips.len() > 0 { Option<Job>.Some(s.strips[0].clone()) } else { Option<Job>.None } })
+        let .Some(j) = next else {
+            std.time.sleep(std.time.millis(500))
+            continue
+        }
+        if !finished(j.folder) { make(j) }
+        hub.with({ mut s => s.strips.retain({ x => x.folder != j.folder }) })
+    }
+}
+
+priv fn make(j: Job) needs { std.sys.Fs, std.sys.Process } {
+    std.sys.Fs.remove_tree(j.folder) ?? ()
+    std.sys.Fs.make_dir_all(j.folder) catch { std.sys.IoError { .. } => return }
+    let cmd = std.sys.command("nice")
+    for a in command(j) { cmd.args.push(a.clone()) }
+    std.sys.timeout(mut cmd, 7_200_000_000_000)
+    let done: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+    // A file that breaks off keeps the sheets it gave, and isn't tried again.
+    if done is .Some(_) || ready(j.folder) > 0 { std.sys.Fs.write("${j.folder}/$FINISHED", std.bytes.of_str("")) ?? () }
+}
+
+/// What to run, after `nice`.
+pub fn command(j: Job) -> Vec<str> {
+    [
+        "-n", "15", "ffmpeg", "-v", "error", "-nostdin", "-y", "-threads", "1", "-skip_frame", "nokey", "-i", "file:${j.path}", "-map", "0:V:0", "-an", "-sn", "-dn",
+        "-vf", "fps=1000/${every(j.duration)}:start_time=0,scale=$WIDTH:${j.height}:flags=area,setsar=1,format=yuvj420p,tile=${COLUMNS}x$ROWS",
+        "-fps_mode", "passthrough", "-q:v", "5", "-atomic_writing", "1", "-start_number", "0", "file:${j.folder}/%d.jpg",
+    ]
+}
+
+/// Forgets the strips of files that are gone or have changed.
+pub fn tidy(data: str) needs { sql.Db, std.sys.Fs } fails { sql.Error } {
+    for e in std.sys.Fs.list("$data/cache/strips") ?? [] {
+        let file = std.num.parse_i64(e.name[0..e.name.find("-") ?? e.name.len()]) ?? 0
+        let path = sql"SELECT path FROM files WHERE id = $file".scalar_opt<str>()? ?? ""
+        let keep = path != "" && match (try std.sys.Fs.stat(path)) {
+            .Ok(st) => e.name == "$file-${bleam.server.art.version_of(path, st.modified.ns)}",
+            // Its drive may only be away.
+            .Err(_) => true,
+        }
+        if !keep { std.sys.Fs.remove_tree("$data/cache/strips/${e.name}") ?? () }
+    }
+}

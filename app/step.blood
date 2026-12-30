@@ -33,6 +33,7 @@ pub fn App.step(mut a: App, msg: Msg) -> Vec<Effect> {
         .Plays(n) => a.forms.plays = n,
         .Download(on) => a.forms.download = on,
         .Height(n) => a.forms.height = n,
+        .Strips(on) => a.forms.strips = on,
         .AddPath(p) => {
             if !a.forms.paths.contains(p) { a.forms.paths.push(p.clone()) }
             if a.forms.library_name == "" { a.forms.library_name = p[(p.rfind("/") ?? 0) + 1..].clone() }
@@ -129,19 +130,22 @@ pub fn App.step(mut a: App, msg: Msg) -> Vec<Effect> {
         .Toggle => a.toggle(mut fx),
         .Skip(by) => a.skip(mut fx, by),
         .Seek(to) => a.seek(mut fx, to),
-        .Slide(at, done) => if a.on() {
+        .Slide(at, how) => if a.on() {
             let to = (at.to_f64() * a.playing[0].info.duration.to_f64()).to_i64()
-            if done {
-                a.playing[0].drag = -1
-                a.seek(mut fx, to)
-            } else { a.playing[0].drag = to }
+            a.playing[0].drag = if how is .Held { to } else { -1 }
+            a.playing[0].peek = if how is .Over { to } else { -1 }
+            if how is .Released { a.seek(mut fx, to) }
             a.wake()
         },
-        .SetVolume(at, done) => {
+        .SetVolume(at, how) => {
+            if how is .Over | .Away {
+                a.dirty = false
+                return fx
+            }
             a.saved.volume = (at.clamp(0.0, 1.0) * 100.0 + 0.5).to_i64()
             if a.on() { a.playing[0].muted = false }
             fx.push(.Volume(a.saved.volume))
-            if done { fx.push(.Save { key: "volume", value: "${a.saved.volume}" }) }
+            if how is .Released { fx.push(.Save { key: "volume", value: "${a.saved.volume}" }) }
             a.wake()
         },
         .Mute => {
@@ -320,6 +324,7 @@ fn App.answered(mut a: App, mut fx: Vec<Effect>, want: Want, body: str) -> bool 
             a.forms.server_name = s.server_name.clone()
             a.forms.public_url = s.public_url.clone()
             a.forms.height = s.transcode_height
+            a.forms.strips = s.strips
             a.forms.tmdb_key = ""
             if a.info is .Some(i) { a.info = .Some(bleam.api.ServerInfo { name: s.server_name.clone(), address: s.public_url.clone(), ..i.clone() }) }
             a.settings = .Some(s)
@@ -357,7 +362,10 @@ fn App.answered(mut a: App, mut fx: Vec<Effect>, want: Want, body: str) -> bool 
             a.visit(mut fx, p)
         },
         .Listed(_) => a.ask(mut fx, .List, "GET", "/api/list", ""),
-        .Report(_) => {},
+        .Report(_) => {
+            let n = match read<bleam.api.Noted>(body) { .Some(x) => x.strips, .None => 0 }
+            if a.on() { if a.playing[0].info.strip is .Some(s) { if n > s.ready { a.playing[0].info.strip = .Some(bleam.api.Strip { ready: n, ..s.clone() }) } } }
+        },
     }
     true
 }
