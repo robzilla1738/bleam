@@ -24,7 +24,7 @@ It has three layouts, chosen from the kind of device and the room it has: a phon
 
 `stage` lays the tree out itself, the same everywhere, and compares it with the last one. A host only gets a list of small changes: add, move, repaint, remove. Because positions are worked out here and not by CSS or Auto Layout, the hosts stay small and the three apps agree to the pixel. The host's one part in layout is measuring text, with the fonts it draws with.
 
-On a TV, `stage` also decides which item is nearest in the direction pressed, for browsers. On an Apple TV that is left to the system.
+On a TV, `stage` also decides which item is nearest in the direction pressed, for browsers. On an Apple TV that is left to the system. For both it remembers what had focus on each page, so going back returns there.
 
 ## Two hosts
 

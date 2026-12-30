@@ -20,6 +20,8 @@ Your own films and shows, on every screen. Bleam is a media server you run at ho
 
 ![Bleam on a phone: home, a film and a library](docs/images/phone.jpg)
 
+![Bleam on a TV: a white line shows which poster has focus](docs/images/tv.jpg)
+
 ## Start a server
 
 You need [Blood 0.0.27](https://blood-lang.org) and ffmpeg.
@@ -42,6 +44,7 @@ The first person to open it names the server and becomes its owner. To look arou
 ## Before you rely on it
 
 - **Blood is young.** The language calls itself pre-alpha, and its cryptography and TLS haven't been audited. Bleam itself speaks plain HTTP. To reach it from outside your home, put it behind a proxy with HTTPS such as Caddy, or use a private network such as Tailscale.
+- **The Apple apps haven't been on an Apple device yet.** They build for iPhone, iPad and Apple TV, and their code has been run on Linux against a stand-in for UIKit. Xcode's own build and a real screen may still turn something up.
 - **ffmpeg does the media work.** Bleam decides what to do and speaks to players; ffmpeg reads, repackages and converts.
 - **Not every line is Blood.** A web page can't start without JavaScript, so `web/static/shim.js` (about 360 lines) passes events and changes between the browser and the app. The build scripts are shell.
 - **Looking up details is off until you add a key.** With a key from The Movie Database, Bleam sends your titles' names and years there. This product uses the TMDB API but is not endorsed or certified by TMDB.
