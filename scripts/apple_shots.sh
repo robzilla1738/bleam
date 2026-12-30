@@ -13,7 +13,7 @@ trap 'kill $server 2>/dev/null || true' EXIT
 for _ in 1 2 3 4 5 6 7 8 9 10; do curl -fs "$at/api/info" > /dev/null && break; sleep 1; done
 token=$(curl -fsS "$at/api/setup" -d '{"server_name":"Lantern House","name":"Ada","password":"correct horse","device":"Mac"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
 auth="Authorization: Bearer $token"
-for l in "Films:movies" "Shows:shows" "Home videos:home"; do
+for l in "Films:movies" "Shows:shows" "Home videos:videos"; do
     curl -fsS -H "$auth" "$at/api/libraries" -d "{\"name\":\"${l%%:*}\",\"kind\":\"${l##*:}\",\"paths\":[\"$PWD/build/demo/${l%%:*}\"]}" > /dev/null
 done
 for _ in $(seq 60); do
