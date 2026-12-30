@@ -1,0 +1,214 @@
+/// Accounts, signing in a TV, and invitations.
+namespace bleam.server.routes
+
+@derive(sql.Row, Copy)
+priv struct Count { n: i64 }
+
+priv fn server_name() -> str needs { sql.Db } fails { sql.Error } {
+    let name = bleam.server.schema.setting("server_name")?
+    if name == "" { "Bleam" } else { name }
+}
+
+priv fn info(site: Site) -> bleam.api.ServerInfo needs { sql.Db } fails { sql.Error } {
+    let users = sql"SELECT count(*) AS n FROM users".query_one<Count>()?
+    bleam.api.ServerInfo { name: server_name()?, version: bleam.api.VERSION, needs_setup: users.n == 0, ffmpeg: site.tools.ffmpeg, address: bleam.server.schema.setting("public_url")? }
+}
+
+@derive(sql.Row)
+priv struct UserRow { id: i64, name: str, owner: bool, hue: i64, created_at: i64, last_seen: i64, can_download: bool }
+
+priv fn user(id: i64) -> bleam.api.User needs { sql.Db } fails { bleam.server.auth.Refused, sql.Error } {
+    let row = sql"SELECT id, name, owner, hue, created_at, last_seen, can_download FROM users WHERE id = $id".query_opt<UserRow>()?
+    let .Some(r) = row else { fail bleam.server.auth.no(404, "That person isn't on this server.") }
+    let who = bleam.server.auth.Person { id: r.id, name: r.name.clone(), owner: r.owner, hue: r.hue, can_download: r.can_download }
+    bleam.api.User {
+        id: r.id, name: r.name.clone(), owner: r.owner, hue: r.hue.to_u32(), created_at: r.created_at, last_seen: r.last_seen,
+        libraries: bleam.server.auth.libraries(who)?, can_download: r.can_download,
+    }
+}
+
+priv fn session(id: i64, device: str, site: Site) -> bleam.api.Session
+    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { bleam.server.auth.Refused, sql.Error }
+{
+    bleam.api.Session { token: bleam.server.auth.open_session(id, device)?, user: user(id)?, server: info(site)? }
+}
+
+priv fn setup(ask: bleam.server.wire.Ask, site: Site) -> bleam.server.wire.Answer
+    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { bleam.server.auth.Refused, sql.Error }
+{
+    let d = body<bleam.api.Setup>(ask)?
+    if !info(site)?.needs_setup { fail bleam.server.auth.no(409, "This server already has an owner.") }
+    let who = bleam.server.auth.create_user(d.name, d.password, true, [])?
+    // Two people may race through setup. The first account is the owner; a second one is undone.
+    let owners = sql"SELECT count(*) AS n FROM users WHERE owner = 1 AND id < ${who.id}".query_one<Count>()?
+    if owners.n > 0 {
+        let _ = sql"DELETE FROM users WHERE id = ${who.id}".exec()?
+        fail bleam.server.auth.no(409, "This server already has an owner.")
+    }
+    bleam.server.schema.set_setting("server_name", if d.server_name.trim() == "" { "Bleam" } else { d.server_name.trim() })?
+    bleam.server.wire.json(session(who.id, d.device, site)?)
+}
+
+priv fn sign_in(ask: bleam.server.wire.Ask, site: Site, hub: std.sync.Mutex<bleam.server.hub.State>) -> bleam.server.wire.Answer
+    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { bleam.server.auth.Refused, sql.Error }
+{
+    let c = body<bleam.api.Credentials>(ask)?
+    let key = bleam.server.auth.name_key(c.name)
+    let now = bleam.server.schema.now()
+    if hub.with({ mut s => s.blocked(key, now) }) {
+        fail bleam.server.auth.no(429, "Too many wrong passwords. Wait fifteen minutes, then try again.")
+    }
+    let who = bleam.server.auth.sign_in(c.name, c.password) catch {
+        bleam.server.auth.Refused { status, message } => {
+            hub.with({ mut s => s.failed(key, now) })
+            fail bleam.server.auth.no(status, message)
+        },
+        e => fail e,
+    }
+    hub.with({ mut s => s.succeeded(key) })
+    bleam.server.wire.json(session(who.id, c.device, site)?)
+}
+
+priv fn set_password(id: i64, password: str) needs { sql.Db, std.sys.Random } fails { bleam.server.auth.Refused, sql.Error } {
+    if password.char_count() < bleam.server.auth.MIN_PASSWORD { fail bleam.server.auth.no(400, "Use a password of at least ${bleam.server.auth.MIN_PASSWORD} characters.") }
+    let hashed = bleam.server.auth.hash_password(password)?
+    let _ = sql"UPDATE users SET password = $hashed WHERE id = $id".exec()?
+}
+
+priv fn change_password(ask: bleam.server.wire.Ask, me: bleam.server.auth.Caller) -> bleam.server.wire.Answer
+    needs { sql.Db, std.sys.Random } fails { bleam.server.auth.Refused, sql.Error }
+{
+    let d = body<bleam.api.PasswordChange>(ask)?
+    let stored = sql"SELECT password FROM users WHERE id = ${me.person.id}".scalar_opt<str>()? ?? ""
+    if !bleam.server.auth.check_password(d.current, stored) { fail bleam.server.auth.no(403, "Your current password isn't right.") }
+    set_password(me.person.id, d.password)?
+    let _ = sql"DELETE FROM sessions WHERE user = ${me.person.id} AND id <> ${me.session}".exec()?
+    bleam.server.wire.done()
+}
+
+@derive(sql.Row)
+priv struct DeviceRow { id: i64, device: str, seen_at: i64 }
+
+priv fn devices(me: bleam.server.auth.Caller) -> bleam.server.wire.Answer needs { sql.Db } fails { sql.Error } {
+    let out: Vec<bleam.api.Device> = []
+    for r in sql"SELECT id, device, seen_at FROM sessions WHERE user = ${me.person.id} ORDER BY seen_at DESC".query_as<DeviceRow>()? {
+        out.push(bleam.api.Device { id: r.id, name: r.device.clone(), seen_at: r.seen_at, current: r.id == me.session })
+    }
+    bleam.server.wire.json(bleam.api.Devices { devices: out })
+}
+
+priv fn link(ask: bleam.server.wire.Ask, hub: std.sync.Mutex<bleam.server.hub.State>) -> bleam.server.wire.Answer
+    needs { std.sys.Clock, std.sys.Random } fails { bleam.server.auth.Refused }
+{
+    let d = body<bleam.api.LinkDraft>(ask)?
+    let code = bleam.server.auth.code(6)?
+    let secret = bleam.server.auth.token()?
+    let now = bleam.server.schema.now()
+    let waiting = bleam.server.hub.Pending { code: code.clone(), secret: secret.clone(), device: d.device.clone(), created_at: now, user: 0 }
+    let full = hub.with({ mut s =>
+        if s.pending.len() >= 200 { true } else { s.pending.push(waiting.clone()); false }
+    })
+    if full { fail bleam.server.auth.no(429, "Too many devices are signing in. Try again in a few minutes.") }
+    bleam.server.wire.json(bleam.api.Link { code, secret })
+}
+
+priv fn link_state(ask: bleam.server.wire.Ask, site: Site, hub: std.sync.Mutex<bleam.server.hub.State>) -> bleam.server.wire.Answer
+    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { bleam.server.auth.Refused, sql.Error }
+{
+    let code = seg(ask, 2)
+    let secret = ask.param("secret")
+    let found = hub.with({ mut s =>
+        let at = s.pending.find_index({ p => p.code == code && std.crypto.ct_eq(p.secret, secret) })
+        match at {
+            .Some(i) => {
+                let who = s.pending[i].user
+                let device = s.pending[i].device.clone()
+                // An approved code works once.
+                if who > 0 { s.pending.retain({ p => p.code != code }) }
+                Option<(i64, str)>.Some((who, device))
+            },
+            .None => Option<(i64, str)>.None,
+        }
+    })
+    let .Some(state) = found else { fail bleam.server.auth.no(404, "That code has expired.") }
+    if state.0 == 0 { return bleam.server.wire.json(bleam.api.LinkState { approved: false, session: .None }) }
+    bleam.server.wire.json(bleam.api.LinkState { approved: true, session: .Some(session(state.0, state.1, site)?) })
+}
+
+priv fn approve(ask: bleam.server.wire.Ask, me: bleam.server.auth.Caller, hub: std.sync.Mutex<bleam.server.hub.State>) -> bleam.server.wire.Answer fails { bleam.server.auth.Refused } {
+    let code = std.text.ascii_upper_str(seg(ask, 2)).clone()
+    let who = me.person.id
+    let name = hub.with({ mut s =>
+        let out = ""
+        for p in mut s.pending { if p.code == code && p.user == 0 { p.user = who; out = if p.device == "" { "device" } else { p.device.clone() } } }
+        out
+    })
+    if name == "" { fail bleam.server.auth.no(404, "That code isn't waiting for approval. Codes last ten minutes.") }
+    bleam.server.wire.json(bleam.api.LinkDraft { device: name })
+}
+
+@derive(sql.Row)
+priv struct InviteRow { code: str, note: str, libraries: str, created_at: i64, expires_at: i64, used_by: str }
+
+priv fn invite(r: InviteRow) -> bleam.api.Invite {
+    bleam.api.Invite {
+        code: r.code.clone(), note: r.note.clone(), libraries: std.json.decode<Vec<i64>>(r.libraries) ?? [],
+        created_at: r.created_at, expires_at: r.expires_at, used_by: r.used_by.clone(),
+    }
+}
+
+priv fn invites(ask: bleam.server.wire.Ask) -> bleam.server.wire.Answer
+    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { bleam.server.auth.Refused, sql.Error }
+{
+    let now = bleam.server.schema.now()
+    if ask.method is .Post {
+        let d = body<bleam.api.InviteDraft>(ask)?
+        let code = bleam.server.auth.code(10)?
+        let libs = std.json.encode(d.libraries)
+        let days = if d.days < 1 { 7 } else if d.days > 90 { 90 } else { d.days }
+        let _ = sql"INSERT INTO invites(code, note, libraries, created_at, expires_at) VALUES($code, ${d.note}, $libs, $now, ${now + days * DAY})".exec()?
+    }
+    if ask.method is .Delete {
+        let code = seg(ask, 2)
+        let _ = sql"DELETE FROM invites WHERE code = $code".exec()?
+    }
+    let out: Vec<bleam.api.Invite> = []
+    for r in sql"SELECT code, note, libraries, created_at, expires_at, used_by FROM invites ORDER BY created_at DESC, rowid DESC LIMIT 100".query_as<InviteRow>()? { out.push(invite(r)) }
+    bleam.server.wire.json(bleam.api.Invites { invites: out })
+}
+
+priv fn open_invite(code: str) -> bleam.api.Invite needs { sql.Db, std.sys.Clock } fails { bleam.server.auth.Refused, sql.Error } {
+    let clean = std.text.ascii_upper_str(code.trim()).clone()
+    let now = bleam.server.schema.now()
+    let row = sql"SELECT code, note, libraries, created_at, expires_at, used_by FROM invites WHERE code = $clean AND used_by = '' AND expires_at > $now".query_opt<InviteRow>()?
+    let .Some(r) = row else { fail bleam.server.auth.no(404, "This invitation was used or has expired. Ask for a new one.") }
+    invite(r)
+}
+
+priv fn owner_name() -> str needs { sql.Db } fails { sql.Error } { sql"SELECT name FROM users WHERE owner = 1 ORDER BY id LIMIT 1".scalar_opt<str>()? ?? "" }
+
+priv fn welcome(ask: bleam.server.wire.Ask) -> bleam.server.wire.Answer needs { sql.Db, std.sys.Clock } fails { bleam.server.auth.Refused, sql.Error } {
+    let i = open_invite(seg(ask, 2))?
+    let names: Vec<str> = []
+    for lib in i.libraries { if sql"SELECT name FROM libraries WHERE id = $lib".scalar_opt<str>()? is .Some(n) { names.push(n.clone()) } }
+    bleam.server.wire.json(bleam.api.Welcome { server: server_name()?, from: owner_name()?, note: i.note.clone(), libraries: names })
+}
+
+priv fn join(ask: bleam.server.wire.Ask, site: Site) -> bleam.server.wire.Answer
+    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { bleam.server.auth.Refused, sql.Error }
+{
+    let d = body<bleam.api.Join>(ask)?
+    let i = open_invite(d.code)?
+    let name = bleam.server.auth.check_name(d.name)?
+    // Claim the invitation first, so it can't be used twice at once.
+    let claimed = sql"UPDATE invites SET used_by = $name WHERE code = ${i.code} AND used_by = '' RETURNING rowid AS id".returning_opt<bleam.server.auth.Id>()?
+    if claimed is .None { fail bleam.server.auth.no(404, "This invitation was used or has expired. Ask for a new one.") }
+    let who = bleam.server.auth.create_user(name, d.password, false, i.libraries) catch {
+        bleam.server.auth.Refused { status, message } => {
+            let _ = sql"UPDATE invites SET used_by = '' WHERE code = ${i.code}".exec()?
+            fail bleam.server.auth.no(status, message)
+        },
+        e => fail e,
+    }
+    bleam.server.wire.json(session(who.id, d.device, site)?)
+}

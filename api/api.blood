@@ -2,26 +2,15 @@
 ///
 /// Both sides compile against these types, so a field can't drift between them.
 /// Times are Unix milliseconds. Durations and positions are milliseconds.
+/// A title's `kind` is `movie`, `show`, `season`, `episode` or `video`; a library's is `movies`, `shows` or `videos`.
 namespace bleam.api
 
 pub const VERSION: str = "0.1.0"
 
-/// Item kinds stored in `items.kind`.
-pub const MOVIE: str = "movie"
-pub const SHOW: str = "show"
-pub const SEASON: str = "season"
-pub const EPISODE: str = "episode"
-pub const VIDEO: str = "video"
-
-/// Library kinds.
-pub const LIB_MOVIES: str = "movies"
-pub const LIB_SHOWS: str = "shows"
-pub const LIB_VIDEOS: str = "videos"
-
 @derive(std.Json, Eq, Show)
 pub struct Fault { pub error: str }
 
-@derive(std.Json, Eq, Show)
+@derive(std.Json, Eq, Show, Copy)
 pub struct Done { pub ok: bool = true }
 
 /// What an unauthenticated client may know about a server.
@@ -316,7 +305,7 @@ pub struct Share {
     pub max_views: i64
 }
 
-@derive(std.Json, Eq, Show)
+@derive(std.Json, Eq, Show, Copy)
 pub struct ShareDraft {
     pub item: i64
     pub days: i64
@@ -417,7 +406,7 @@ pub struct SettingsDraft {
     pub transcode_height: i64
 }
 
-@derive(std.Json, Eq, Show)
+@derive(std.Json, Eq, Show, Copy)
 pub struct Flag { pub on: bool }
 
 @derive(std.Json, Eq, Show)
@@ -449,9 +438,6 @@ pub struct PasswordChange {
     pub current: str
     pub password: str
 }
-
-@derive(std.Json, Eq, Show)
-pub struct Approval { pub code: str }
 
 /// An owner's correction to a title.
 @derive(std.Json, Eq, Show)

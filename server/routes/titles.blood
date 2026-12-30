@@ -1,0 +1,145 @@
+/// Libraries and the titles in them.
+namespace bleam.server.routes
+
+@derive(sql.Row)
+priv struct LibraryRow { id: i64, name: str, kind: str, paths: str, scanned_at: i64, n: i64 }
+
+priv fn libraries(who: bleam.server.auth.Person, hub: std.sync.Mutex<bleam.server.hub.State>) -> bleam.server.wire.Answer needs { sql.Db } fails { sql.Error } {
+    let mine = bleam.server.auth.libraries(who)?
+    let rows = sql"SELECT l.id, l.name, l.kind, l.paths, l.scanned_at,
+        (SELECT count(*) FROM items i WHERE i.library = l.id AND i.kind IN ('movie', 'show', 'video')) AS n FROM libraries l ORDER BY l.id".query_as<LibraryRow>()?
+    let busy = hub.with({ mut s =>
+        let ids = s.queue.clone()
+        for r in s.scans { ids.push(r.library) }
+        ids
+    })
+    let out: Vec<bleam.api.Library> = []
+    for r in rows {
+        if !mine.contains(r.id) { continue }
+        out.push(bleam.api.Library {
+            id: r.id, name: r.name.clone(), kind: r.kind.clone(),
+            // Where files live is the owner's business.
+            paths: if who.owner { std.json.decode<Vec<str>>(r.paths) ?? [] } else { [] },
+            count: r.n, scanning: busy.contains(r.id), scanned_at: r.scanned_at,
+        })
+    }
+    bleam.server.wire.json(bleam.api.Libraries { libraries: out })
+}
+
+priv fn grid(ask: bleam.server.wire.Ask, lens: bleam.server.catalog.Lens, id: i64) -> bleam.server.wire.Answer needs { sql.Db } fails { bleam.server.auth.Refused, sql.Error } {
+    let kind = sql"SELECT kind FROM libraries WHERE id = $id".scalar_opt<str>()? ?? ""
+    if kind == "" { fail bleam.server.auth.no(404, "That library is gone.") }
+    let limit = ask.number("limit", 60)
+    bleam.server.wire.json(bleam.server.catalog.library(lens, id, kind, bleam.server.catalog.Filter {
+        sort: ask.param("sort"), genre: ask.param("genre"), unwatched: ask.param("unwatched") == "1",
+        offset: ask.number("offset", 0), limit: if limit < 1 || limit > 200 { 60 } else { limit },
+    })?)
+}
+
+priv fn save_library(ask: bleam.server.wire.Ask, id: i64, me: bleam.server.auth.Caller, hub: std.sync.Mutex<bleam.server.hub.State>) -> bleam.server.wire.Answer
+    needs { sql.Db, std.sys.Clock, std.sys.Fs } fails { bleam.server.auth.Refused, sql.Error }
+{
+    let d = body<bleam.api.LibraryDraft>(ask)?
+    let name = d.name.trim()
+    if name == "" { fail bleam.server.auth.no(400, "Give the library a name.") }
+    if !(d.kind == "movies" || d.kind == "shows" || d.kind == "videos") { fail bleam.server.auth.no(400, "A library holds films, shows or videos.") }
+    let paths: Vec<str> = []
+    for p in d.paths {
+        let clean = p.trim()
+        while clean.len() > 1 && clean.ends_with("/") { clean = clean[0..clean.len() - 1].clone() }
+        if clean == "" || paths.contains(clean) { continue }
+        if !clean.starts_with("/") { fail bleam.server.auth.no(400, "Use a full path that starts with a slash: $clean") }
+        let st = std.sys.Fs.stat(clean) catch { std.sys.IoError { .. } => fail bleam.server.auth.no(400, "The server can't open $clean.") }
+        if !(st.kind is .Dir) { fail bleam.server.auth.no(400, "$clean isn't a folder.") }
+        paths.push(clean)
+    }
+    if paths.len() == 0 { fail bleam.server.auth.no(400, "Choose at least one folder.") }
+    let text = std.json.encode(paths)
+    let now = bleam.server.schema.now()
+    let saved = if id > 0 {
+        // The kind decides how files are matched, so it stays what it was.
+        let _ = sql"UPDATE libraries SET name = $name, paths = $text WHERE id = $id".exec()?
+        id
+    } else {
+        sql"INSERT INTO libraries(name, kind, paths, created_at) VALUES($name, ${d.kind}, $text, $now) RETURNING id".returning_one<bleam.server.auth.Id>()?.id
+    }
+    hub.with({ mut s => s.request_scan(saved) })
+    libraries(me.person, hub)?
+}
+
+priv fn folders(ask: bleam.server.wire.Ask, site: Site) -> bleam.server.wire.Answer needs { std.sys.Fs } fails { bleam.server.auth.Refused } {
+    let path = ask.param("path").trim()
+    if path == "" { path = site.home.clone() }
+    while path.len() > 1 && path.ends_with("/") { path = path[0..path.len() - 1].clone() }
+    let entries = std.sys.Fs.list(path) catch { _ => fail bleam.server.auth.no(404, "The server can't open $path.") }
+    let names: Vec<str> = []
+    for e in entries {
+        if e.name.starts_with(".") { continue }
+        let dir = match e.kind {
+            .Dir => true,
+            .Symlink => match (std.sys.Fs.stat("$path/${e.name}") catch { std.sys.IoError { .. } => continue }).kind { .Dir => true, _ => false },
+            _ => false,
+        }
+        if dir { names.push(e.name.clone()) }
+    }
+    names.sort()
+    let slash = path.rfind("/") ?? 0
+    let parent = if path == "/" { "" } else if slash == 0 { "/" } else { path[0..slash].clone() }
+    bleam.server.wire.json(bleam.api.Folder { path, parent, folders: names })
+}
+
+priv fn act(ask: bleam.server.wire.Ask, me: bleam.server.auth.Caller, lens: bleam.server.catalog.Lens, site: Site, hub: std.sync.Mutex<bleam.server.hub.State>, id: i64, verb: str) -> bleam.server.wire.Answer
+    needs { sql.Db, std.sys.Clock } fails { bleam.server.auth.Refused, sql.Error }
+{
+    let r = bleam.server.catalog.item(lens, id)?
+    let now = bleam.server.schema.now()
+    match verb {
+        "watched" => {
+            let on = body<bleam.api.Flag>(ask)?.on
+            let _ = if on {
+                sql"INSERT INTO plays(user, item, position, watched, times, updated_at)
+                    SELECT ${lens.user}, id, 0, 1, 1, $now FROM items WHERE kind NOT IN ('show', 'season') AND (id = $id OR parent = $id OR show = $id)
+                    ON CONFLICT(user, item) DO UPDATE SET position = 0, watched = 1, times = max(times, 1), updated_at = $now".exec()?
+            } else {
+                sql"DELETE FROM plays WHERE user = ${lens.user} AND item IN (SELECT id FROM items WHERE id = $id OR parent = $id OR show = $id)".exec()?
+            }
+            bleam.server.wire.json(bleam.server.catalog.detail(lens, id)?)
+        },
+        "list" => {
+            // Lists hold films and shows, so saving an episode saves its show.
+            let what = if r.show > 0 { r.show } else { id }
+            let _ = if body<bleam.api.Flag>(ask)?.on {
+                sql"INSERT OR IGNORE INTO watchlist(user, item, added_at) VALUES(${lens.user}, $what, $now)".exec()?
+            } else { sql"DELETE FROM watchlist WHERE user = ${lens.user} AND item = $what".exec()? }
+            bleam.server.wire.done()
+        },
+        "refresh" => {
+            owner(me)?
+            let _ = sql"UPDATE items SET detailed = 0, locked = 0 WHERE id = $id OR parent = $id OR show = $id".exec()?
+            let lib = r.library
+            hub.with({ mut s => s.request_scan(lib) })
+            bleam.server.wire.done()
+        },
+        "download" => {
+            if !me.person.can_download && !me.person.owner { fail bleam.server.auth.no(403, "Downloads are turned off for your account.") }
+            let wanted = ask.number("file", 0)
+            for f in bleam.server.catalog.files(id)? {
+                if wanted == 0 || f.id == wanted {
+                    let path = "/download/${f.id}/${now + DAY / 4}"
+                    return bleam.server.wire.json(bleam.api.Address { url: "$path/${bleam.server.catalog.signature(site.key, path)}" })
+                }
+            }
+            fail bleam.server.auth.no(404, "Choose a single title to download.")
+        },
+        _ => fail missing(),
+    }
+}
+
+priv fn correct(ask: bleam.server.wire.Ask, lens: bleam.server.catalog.Lens, id: i64) -> bleam.server.wire.Answer needs { sql.Db } fails { bleam.server.auth.Refused, sql.Error } {
+    let d = body<bleam.api.ItemDraft>(ask)?
+    let title = d.title.trim()
+    if title == "" { fail bleam.server.auth.no(400, "Give it a title.") }
+    let sort = bleam.server.names.sort_key(title)
+    let _ = sql"UPDATE items SET title = $title, sort_title = $sort, year = ${d.year}, overview = ${d.overview}, locked = 1 WHERE id = $id".exec()?
+    bleam.server.wire.json(bleam.server.catalog.detail(lens, id)?)
+}

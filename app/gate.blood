@@ -11,7 +11,7 @@ pub fn entry(mut v: stage.Ui<Msg>, l: Look, label: str, b: Box, value: str, hint
 priv fn booth(mut v: stage.Ui<Msg>, l: Look, key: str, wide: f32, f: (mut stage.Ui<Msg>) -> ()) {
     v.scroll(key, stage.Style { w: .Full, h: .Full }, .None) { mut v =>
         v.stack(stage.Style { min_h: l.h }) { mut v =>
-            v.stack(stage.Style { pin: stage.cover(), fill: .Glow { x: 0.04, y: 0.02, reach: 0.95, from: l.glow.fade(0.85), to: l.glow.fade(0.0) } }) { mut v => }
+            v.stack(stage.Style { pin: stage.cover(), fill: .Glow { x: 0.04, y: 0.02, reach: 0.95, from: l.glow.fade(0.85), to: l.glow.fade(0.0) } }) { _ => }
             v.col(stage.Style { min_h: l.h, align: .Center, justify: .Center, pad: stage.edges(l.top + 40.0, l.gutter, l.bottom + 40.0, l.gutter) }) { mut v =>
                 v.col(stage.Style { w: .Px((l.w - l.gutter * 2.0).min(wide * l.k)), gap: 22.0 * l.k, enter: .Rise }) { mut v => f(mut v) }
             }

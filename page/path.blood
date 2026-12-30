@@ -123,7 +123,7 @@ pub fn outline(d: str) -> Vec<Stroke> {
 }
 
 /// An elliptic arc as cubics of a quarter turn at most, by the method in SVG's own appendix.
-fn arc(mut out: Vec<Stroke>, from: (f64, f64), to: (f64, f64), radius_x: f64, radius_y: f64, turn: f64, large: bool, sweep: bool) {
+priv fn arc(mut out: Vec<Stroke>, from: (f64, f64), to: (f64, f64), radius_x: f64, radius_y: f64, turn: f64, large: bool, sweep: bool) {
     let rx = radius_x.abs()
     let ry = radius_y.abs()
     if rx == 0.0 || ry == 0.0 {

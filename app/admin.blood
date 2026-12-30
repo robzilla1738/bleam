@@ -188,7 +188,7 @@ pub fn sheet(mut v: stage.Ui<Msg>, a: App, l: Look) {
     let phone = l.form is .Phone
     v.keyed("sheet")
     v.stack(stage.Style { pin: stage.cover() }) { mut v =>
-        v.tap(stage.Tap { send: .Close, label: "Close" }, stage.Style { pin: stage.cover(), fill: .Flat(DARK.fade(0.66)), enter: .Fade }) { mut v => }
+        v.tap(stage.Tap { send: .Close, label: "Close" }, stage.Style { pin: stage.cover(), fill: .Flat(DARK.fade(0.66)), enter: .Fade }) { _ => }
         let body: stage.Style = if phone {
             stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), bottom: .Some(0.0) }), max_h: l.h * 0.88, radius: 24.0, fill: .Flat(l.panel), shadow: .Deep, enter: .Slide, clip: true }
         } else {
@@ -283,7 +283,7 @@ priv fn panel(mut v: stage.Ui<Msg>, a: App, l: Look) {
             access(mut v, a, l)
             tick(mut v, l, "Can download files", a.forms.download, .Download(!a.forms.download))
             panel_end(mut v, a, l, "Save")
-            v.stack(stage.Style { h: .Px(1.0), fill: .Flat(l.hair) }) { mut v => }
+            v.stack(stage.Style { h: .Px(1.0), fill: .Flat(l.hair) }) { _ => }
             v.col(stage.Style {}) { mut v =>
                 act(mut v, l, "key", "Set a new password", .Open(.Reset(id)))
                 act(mut v, l, "trash", "Remove $name", .Open(.Confirm { title: "Remove $name?", text: "Their account, list and history go with them.", yes: "Remove", then: .DropPerson(id) }))

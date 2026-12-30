@@ -8,7 +8,7 @@ namespace bleam.apple
 fn ms(t: CmTime) -> i64 { if (t.flags & 1) == 0 || t.timescale == 0 { 0 } else { t.value * 1_000 / t.timescale.to_i64() } }
 fn moment(at: i64) -> CmTime { CmTime { value: at, timescale: 1_000, flags: 1, epoch: 0 } }
 
-fn State.load(mut s: State, address: str, start: i64, title: str, detail: str, art: str, volume: i64) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
+fn State.load(mut s: State, address: str, start: i64, title: str, detail: str, art: str, volume: i64) needs { Ui, objc.Runtime, objc.ClassRuntime, std.Unsafe } {
     // The captions are Bleam's own, so this asks for the picture without the player's list of them.
     let .Some(u) = url(address.replace("/index.m3u8", "/video.m3u8")) else { return }
     let p = match s.player {

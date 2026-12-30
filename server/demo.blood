@@ -112,7 +112,10 @@ pub fn make(root: str, minutes: i64, tell: (str) -> ()) needs { std.sys.Fs, std.
         let dir = "$root/Films/$name"
         std.sys.Fs.make_dir_all(dir)?
         let ext = match f.make { "mkv" | "hevc" | "ac3" => "mkv", "vp9" => "webm", _ => "mp4" }
-        std.sys.Fs.write("$dir/$name.nfo", std.bytes.of_str(nfo("movie", f.title, f.year, f.genres, f.score, f.rating, f.tagline, f.plot, f.director, f.cast)))?
+        std.sys.Fs.write("$dir/$name.nfo", std.bytes.of_str(nfo("movie", About {
+            title: f.title.clone(), year: f.year, genres: f.genres.clone(), score: f.score, rating: f.rating.clone(),
+            tagline: f.tagline.clone(), plot: f.plot.clone(), director: f.director.clone(), cast: f.cast.clone(),
+        })))?
         jobs.push(Job { path: "$dir/$name.$ext", scene: f.scene, minutes: if minutes > 0 { minutes } else { f.minutes }, make: f.make.clone(), title: f.title.clone() })
         if f.make == "mp4" {
             std.sys.Fs.write("$dir/$name.en.srt", std.bytes.of_str(captions(f.title, false)))?
@@ -122,7 +125,9 @@ pub fn make(root: str, minutes: i64, tell: (str) -> ()) needs { std.sys.Fs, std.
     for s in series() {
         let dir = "$root/Shows/${s.title} (${s.year})"
         std.sys.Fs.make_dir_all(dir)?
-        std.sys.Fs.write("$dir/tvshow.nfo", std.bytes.of_str(nfo("tvshow", s.title, s.year, s.genres, s.score, s.rating, "", s.plot, "", s.cast)))?
+        std.sys.Fs.write("$dir/tvshow.nfo", std.bytes.of_str(nfo("tvshow", About {
+            title: s.title.clone(), year: s.year, genres: s.genres.clone(), score: s.score, rating: s.rating.clone(), plot: s.plot.clone(), cast: s.cast.clone(),
+        })))?
         for i in 0..s.seasons.len() {
             let folder = "$dir/Season 0${i + 1}"
             std.sys.Fs.make_dir_all(folder)?
@@ -177,7 +182,7 @@ priv fn film(j: Job) -> bool needs { std.sys.Fs, std.sys.Process } {
     ppm.append_move(bleam.server.paint.render(j.scene, 1_600, 900))
     let still = "${j.path}.ppm"
     let loop_file = "${j.path}.loop.mkv"
-    std.sys.Fs.write(still, ppm) catch { _ => return false }
+    std.sys.Fs.write(still, ppm) catch { std.sys.IoError { .. } => return false }
     defer std.sys.Fs.remove(still) ?? ()
     defer std.sys.Fs.remove(loop_file) ?? ()
     let video = match j.make {
@@ -200,8 +205,8 @@ priv fn film(j: Job) -> bool needs { std.sys.Fs, std.sys.Process } {
     let subs = "${j.path}.srt"
     defer std.sys.Fs.remove(meta) ?? ()
     defer std.sys.Fs.remove(subs) ?? ()
-    std.sys.Fs.write(meta, std.bytes.of_str(chapters(j.title, whole * 1_000))) catch { _ => return false }
-    std.sys.Fs.write(subs, std.bytes.of_str(captions(j.title, false))) catch { _ => return false }
+    std.sys.Fs.write(meta, std.bytes.of_str(chapters(j.title, whole * 1_000))) catch { std.sys.IoError { .. } => return false }
+    std.sys.Fs.write(subs, std.bytes.of_str(captions(j.title, false))) catch { std.sys.IoError { .. } => return false }
     let second: Vec<str> = ["-stream_loop", "${whole / 24 + 1}", "-i", "file:$loop_file", "-i", "file:$meta"]
     let rich = j.make == "mkv" || j.make == "ac3"
     if rich { second.append_move(["-i", "file:$subs"]) }
@@ -248,12 +253,16 @@ priv fn stamp(ms: i64) -> str {
     "${two(ms / 3_600_000)}:${two(ms / 60_000 % 60)}:${two(ms / 1_000 % 60)},000"
 }
 
-priv fn nfo(root: str, title: str, year: i64, genres: str, score: f64, rating: str, tagline: str, plot: str, director: str, cast: str) -> str {
-    let out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<$root>\n  <title>$title</title>\n  <year>$year</year>\n  <plot>$plot</plot>\n  <mpaa>$rating</mpaa>\n  <rating>$score</rating>\n"
-    if tagline != "" { out.push("  <tagline>$tagline</tagline>\n") }
-    if director != "" { out.push("  <director>$director</director>\n") }
-    for g in genres.split(",") { out.push("  <genre>$g</genre>\n") }
-    for c in cast.split(",") {
+/// What an NFO file says. Names in `cast` are followed by a colon and a role.
+priv struct About { title: str, year: i64, genres: str, score: f64, rating: str, tagline: str = "", plot: str, director: str = "", cast: str }
+
+priv fn nfo(root: str, a: About) -> str {
+    let out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<$root>\n"
+    out.push("  <title>${a.title}</title>\n  <year>${a.year}</year>\n  <plot>${a.plot}</plot>\n  <mpaa>${a.rating}</mpaa>\n  <rating>${a.score}</rating>\n")
+    if a.tagline != "" { out.push("  <tagline>${a.tagline}</tagline>\n") }
+    if a.director != "" { out.push("  <director>${a.director}</director>\n") }
+    for g in a.genres.split(",") { out.push("  <genre>$g</genre>\n") }
+    for c in a.cast.split(",") {
         let parts = c.split(":")
         out.push("  <actor><name>${parts[0]}</name><role>${if parts.len() > 1 { parts[1] } else { "" }}</role></actor>\n")
     }

@@ -1,14 +1,19 @@
 /// Turns folders of files into a library.
 ///
 /// A scan compares the disk with the database, so running it twice changes nothing. Files that
-/// vanished are only forgotten when their folder could be read, which keeps a library intact while
-/// a network drive is offline.
+/// vanished are only forgotten when their folder could be read, which keeps a library, and everyone's
+/// place in it, intact while a network drive is away.
 namespace bleam.server.scan
 
 /// Settings a scan needs from the server.
 pub struct Setup { pub data: str }
 
 priv struct Found { path: str, root: str, size: i64, modified: i64 }
+
+/// The videos found, and the folders and files that couldn't be read this time.
+priv struct Disk { found: Vec<Found> = [], unread: Vec<str> = [] }
+
+priv struct News { fresh: Vec<Found>, gone: Vec<i64> }
 
 @derive(sql.Row)
 priv struct LibraryRow { id: i64, name: str, kind: str, paths: str }
@@ -26,27 +31,13 @@ pub fn library(id: i64, setup: Setup, hub: std.sync.Mutex<bleam.server.hub.State
     let row = sql"SELECT id, name, kind, paths FROM libraries WHERE id = $id".query_opt<LibraryRow>()?
     let .Some(lib) = row else { return }
     let roots: Vec<str> = std.json.decode<Vec<str>>(lib.paths) ?? []
-    let found: Vec<Found> = []
-    let offline: Vec<str> = []
-    for root in roots { if !walk(root, root, 0, mut found) { offline.push(root.clone()) } }
+    let disk = Disk {}
+    for root in roots { walk(root, root, 0, mut disk) }
 
     let known = sql"SELECT id, item, path, size, modified FROM files WHERE library = $id".query_as<Known>()?
-    let by_path = Map.new<str, u64>()
-    for i in 0..known.len() { by_path.insert(known[i].path.clone(), i) }
-    let present = Map.new<str, bool>()
-    let fresh: Vec<Found> = []
-    for f in found {
-        present.insert(f.path.clone(), true)
-        let same = match by_path.lookup(f.path) {
-            .Some(i) => known[i].size == f.size && known[i].modified == f.modified,
-            .None => false,
-        }
-        if !same { fresh.push(f.clone()) }
-    }
-    for k in known {
-        if present.contains(k.path) || under_any(k.path, offline) { continue }
-        let _ = sql"DELETE FROM files WHERE id = ${k.id}".exec()?
-    }
+    let news = compare(disk, known)
+    for gone in news.gone { let _ = sql"DELETE FROM files WHERE id = $gone".exec()? }
+    let fresh = news.fresh
 
     let total = fresh.len().to_i64()
     report(hub, bleam.api.Scan { library: id, name: lib.name.clone(), done: 0, total, current: "" })
@@ -85,21 +76,52 @@ priv fn under_any(path: str, roots: Vec<str>) -> bool {
     false
 }
 
-/// Collects videos under `dir`; answers `false` when it couldn't be read.
-priv fn walk(root: str, dir: str, depth: u64, mut out: Vec<Found>) -> bool needs { std.sys.Fs } {
-    if depth > DEPTH { return true }
-    let entries = std.sys.Fs.list(dir) catch { _ => return false }
+/// What differs between the disk and the database: files to look at, and rows whose file is gone.
+priv fn compare(disk: Disk, known: Vec<Known>) -> News {
+    let by_path = Map.new<str, u64>()
+    for i in 0..known.len() { by_path.insert(known[i].path.clone(), i) }
+    let present = Map.new<str, bool>()
+    let news = News { fresh: [], gone: [] }
+    for f in disk.found {
+        present.insert(f.path.clone(), true)
+        let same = match by_path.lookup(f.path) {
+            .Some(i) => known[i].size == f.size && known[i].modified == f.modified,
+            .None => false,
+        }
+        if !same { news.fresh.push(f.clone()) }
+    }
+    for k in known {
+        if !present.contains(k.path) && !disk.unread.contains(k.path) && !under_any(k.path, disk.unread) { news.gone.push(k.id) }
+    }
+    news
+}
+
+/// Collects the videos under `dir`, and notes what couldn't be read.
+priv fn walk(root: str, dir: str, depth: u64, mut out: Disk) needs { std.sys.Fs } {
+    if depth > DEPTH { return }
+    let entries = std.sys.Fs.list(dir) catch {
+        std.sys.IoError { .. } => {
+            out.unread.push(dir.clone())
+            return
+        },
+    }
     for e in entries {
         if e.name.starts_with(".") || e.name.starts_with("@") { continue }
         let path = "$dir/${e.name}"
-        let st = std.sys.Fs.stat(path) catch { _ => continue }
+        let st = std.sys.Fs.stat(path) catch {
+            // A link to nowhere, or gone since the folder was read.
+            std.sys.IoError { kind: std.sys.IoKind.NotFound, .. } => continue,
+            std.sys.IoError { .. } => {
+                out.unread.push(path)
+                continue
+            },
+        }
         if st.kind is .Dir {
-            if !bleam.server.names.is_extra(e.name) { let _ = walk(root, path, depth + 1, mut out) }
+            if !bleam.server.names.is_extra(e.name) { walk(root, path, depth + 1, mut out) }
         } else if st.kind is .File && bleam.server.names.is_video(e.name) && !bleam.server.names.is_extra(bleam.server.names.stem(e.name)) {
-            out.push(Found { path, root: root.clone(), size: st.len.to_i64(), modified: st.modified.ns / 1_000_000 })
+            out.found.push(Found { path, root: root.clone(), size: st.len.to_i64(), modified: st.modified.ns / 1_000_000 })
         }
     }
-    true
 }
 
 /// Finds or makes the item a file belongs to, and records the file.
@@ -161,7 +183,7 @@ pub struct Bare { pub id: i64, pub kind: str, pub title: str, pub year: i64, pub
 /// Gives every item that lacks them its details and artwork: episodes first, so a show can borrow
 /// a frame from one of them.
 priv fn dress(library: i64, setup: Setup, hub: std.sync.Mutex<bleam.server.hub.State>)
-    needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks } fails { sql.Error }
+    needs { sql.Db, std.sys.Fs, std.sys.Process } fails { sql.Error }
 {
     let waiting = sql"SELECT id, kind, title, year, season, show, locked FROM items WHERE library = $library AND detailed = 0
         ORDER BY kind IN ('season', 'show'), id".query_as<Bare>()?
@@ -175,7 +197,7 @@ priv fn dress(library: i64, setup: Setup, hub: std.sync.Mutex<bleam.server.hub.S
 priv struct Source { path: str, probe: str }
 
 /// Reads details and artwork for one item.
-priv fn one(b: Bare, setup: Setup) needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process } fails { sql.Error } {
+priv fn one(b: Bare, setup: Setup) needs { sql.Db, std.sys.Fs, std.sys.Process } fails { sql.Error } {
     let files = match b.kind {
         "show" => sql"SELECT f.path, f.probe FROM files f JOIN items e ON e.id = f.item WHERE e.show = ${b.id} ORDER BY e.season = 0, e.season, e.episode LIMIT 1".query_as<Source>()?,
         "season" => sql"SELECT f.path, f.probe FROM files f JOIN items e ON e.id = f.item WHERE e.parent = ${b.id} ORDER BY e.episode LIMIT 1".query_as<Source>()?,
@@ -246,7 +268,7 @@ priv fn one(b: Bare, setup: Setup) needs { sql.Db, std.sys.Clock, std.sys.Fs, st
 
 /// Stores a picture unless this exact one is stored already; answers its version, or nothing.
 priv fn keep(item: i64, kind: str, source: str, setup: Setup, write: (str) -> bool) -> str needs { std.sys.Fs } {
-    let st = std.sys.Fs.stat(source) catch { _ => return "" }
+    let st = std.sys.Fs.stat(source) catch { std.sys.IoError { .. } => return "" }
     let version = bleam.server.art.version_of("$kind:$source:${st.len}", st.modified.ns / 1_000_000)
     let out = bleam.server.art.stored(setup.data, item, kind, version)
     if std.sys.Fs.exists(out) ?? false { return version }

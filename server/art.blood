@@ -65,7 +65,7 @@ pub fn colours(path: str, seed: u64) -> bleam.server.palette.Palette needs { std
     let cmd = std.sys.command("ffmpeg")
     for a in ["-v", "error", "-nostdin", "-i", "file:$path", "-vf", "scale=40:40:flags=area", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"] { cmd.args.push(a.clone()) }
     std.sys.timeout(mut cmd, 30_000_000_000)
-    let out = std.sys.run_bytes(cmd, 65_536) catch { _ => return bleam.server.palette.fallback(seed) }
+    let out = std.sys.run_bytes(cmd, 65_536) catch { std.sys.IoError { .. } => return bleam.server.palette.fallback(seed) }
     if out.stdout.len() < 4_800 { return bleam.server.palette.fallback(seed) }
     bleam.server.palette.from_pixels(out.stdout, seed)
 }

@@ -22,7 +22,6 @@ pub fn home(mut v: stage.Ui<Msg>, a: App, l: Look) {
                 blank(mut v, l, "warning", "The server didn't answer", why, .Some(("Try again", Msg.Retry)))
             },
             .Ready(h) => if h.shelves.len() == 0 { welcome_home(mut v, a, l) } else {
-                let shown: u64 = 0
                 v.col(stage.Style { gap: (if l.form is .Phone { 30.0f32 } else { 38.0f32 }) * l.k, pad: stage.edges(0.0, 0.0, l.foot(), 0.0) }) { mut v =>
                     for s in h.shelves {
                         if s.id == "hero" { hero(mut v, a, l, s.items) } else {
@@ -75,7 +74,7 @@ priv fn hero(mut v: stage.Ui<Msg>, a: App, l: Look, items: Vec<bleam.api.Card>) 
         if items.len() > 1 {
             if l.form is .Phone {
                 v.row(stage.Style { pin: .Some(stage.Pin { right: .Some(l.gutter), bottom: .Some(22.0) }), gap: 6.0, align: .Center }) { mut v =>
-                    for i in 0..items.len() { v.stack(stage.Style { w: .Px(if i == a.hero { 16.0 } else { 6.0 }), h: .Px(6.0), radius: 3.0, fill: .Flat(if i == a.hero { l.tint } else { l.ink.fade(0.34) }), ease: 300 }) { mut v => } }
+                    for i in 0..items.len() { v.stack(stage.Style { w: .Px(if i == a.hero { 16.0 } else { 6.0 }), h: .Px(6.0), radius: 3.0, fill: .Flat(if i == a.hero { l.tint } else { l.ink.fade(0.34) }), ease: 300 }) { _ => } }
                 }
             } else if l.w > 980.0 && l.form is .Wide {
                 v.row(stage.Style { pin: .Some(stage.Pin { right: .Some(l.gutter), bottom: .Some(38.0) }), gap: 8.0, align: .End }) { mut v =>
@@ -94,19 +93,19 @@ priv fn hero(mut v: stage.Ui<Msg>, a: App, l: Look, items: Vec<bleam.api.Card>) 
 /// A title's picture, melting into the page at its foot and on its reading side.
 pub fn backdrop(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Card, tall: f32) {
     if c.wide != "" { v.image(a.picture(c.wide, l.w), stage.Style { pin: stage.cover(), enter: .Fade }) } else {
-        v.stack(stage.Style { pin: stage.cover(), fill: .Glow { x: 0.7, y: 0.2, reach: 0.8, from: l.glow, to: l.paper } }) { mut v => }
+        v.stack(stage.Style { pin: stage.cover(), fill: .Glow { x: 0.7, y: 0.2, reach: 0.8, from: l.glow, to: l.paper } }) { _ => }
     }
     let p = l.paper
     // The beam: this title's own light, falling across its page.
-    v.stack(stage.Style { pin: stage.cover(), ease: 700, fill: .Glow { x: 0.06, y: 0.9, reach: 0.62, from: l.glow.fade(0.50), to: l.glow.fade(0.0) } }) { mut v => }
+    v.stack(stage.Style { pin: stage.cover(), ease: 700, fill: .Glow { x: 0.06, y: 0.9, reach: 0.62, from: l.glow.fade(0.50), to: l.glow.fade(0.0) } }) { _ => }
     if l.form is .Phone {
-        v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), bottom: .Some(0.0) }), h: .Px(tall * 0.62), ease: 700, fill: .Fade { angle: 180.0, from: p.fade(0.0), to: p.fade(0.92) } }) { mut v => }
+        v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), bottom: .Some(0.0) }), h: .Px(tall * 0.62), ease: 700, fill: .Fade { angle: 180.0, from: p.fade(0.0), to: p.fade(0.92) } }) { _ => }
     } else {
-        v.stack(stage.Style { pin: stage.cover(), ease: 700, fill: .Blend { angle: 90.0, from: p.fade(0.76), mid: p.fade(0.24), at: 0.42, to: p.fade(0.0) } }) { mut v => }
+        v.stack(stage.Style { pin: stage.cover(), ease: 700, fill: .Blend { angle: 90.0, from: p.fade(0.76), mid: p.fade(0.24), at: 0.42, to: p.fade(0.0) } }) { _ => }
     }
-    v.stack(stage.Style { pin: stage.cover(), ease: 700, fill: .Fade { angle: 180.0, from: p.fade(if l.form is .Phone { 0.24 } else { 0.30 }), to: p.fade(0.0) } }) { mut v => }
+    v.stack(stage.Style { pin: stage.cover(), ease: 700, fill: .Fade { angle: 180.0, from: p.fade(if l.form is .Phone { 0.24 } else { 0.30 }), to: p.fade(0.0) } }) { _ => }
     // The foot becomes the page itself, so no edge shows where the picture ends.
-    v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), bottom: .Some(-1.0) }), h: .Px(tall * 0.52), ease: 700, fill: .Blend { angle: 180.0, from: p.fade(0.0), mid: p.fade(0.50), at: 0.52, to: p } }) { mut v => }
+    v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), bottom: .Some(-1.0) }), h: .Px(tall * 0.52), ease: 700, fill: .Blend { angle: 180.0, from: p.fade(0.0), mid: p.fade(0.50), at: 0.52, to: p } }) { _ => }
 }
 
 /// Year, length and the like, on one line.
@@ -146,7 +145,7 @@ priv fn columns(l: Look, wide: bool) -> (u64, f32) {
 }
 
 /// Tiles in rows.
-pub fn tiles(mut v: stage.Ui<Msg>, a: App, l: Look, items: Vec<bleam.api.Card>, wide: bool, focus: bool = false) {
+priv fn tiles(mut v: stage.Ui<Msg>, a: App, l: Look, items: Vec<bleam.api.Card>, wide: bool, focus: bool = false) {
     let c = columns(l, wide)
     v.col(stage.Style { pad: stage.sides(l.gutter, 0.0), gap: (if l.form is .Phone { 18.0f32 } else { 26.0f32 }) * l.k }) { mut v =>
         let at: u64 = 0
@@ -182,7 +181,7 @@ pub fn library(mut v: stage.Ui<Msg>, a: App, l: Look, id: i64) {
         page_title(mut v, l, name, many)
         v.shelf("filters-$id", stage.Style { pad: stage.sides(l.gutter, l.halo()), gap: 8.0 * l.k, align: .Center }) { mut v =>
             for s in ["title", "added", "year", "score"] { choice(mut v, l, sort_name(s), g.sort == s, .SetSort(id, s.clone())) }
-            v.stack(stage.Style { w: .Px(1.0), h: .Px(22.0 * l.k), fill: .Flat(l.hair) }) { mut v => }
+            v.stack(stage.Style { w: .Px(1.0), h: .Px(22.0 * l.k), fill: .Flat(l.hair) }) { _ => }
             choice(mut v, l, "Not watched", g.unwatched, .SetUnwatched(id, !g.unwatched))
             for x in g.genres { choice(mut v, l, x, g.genre == x, .SetGenre(id, if g.genre == x { "" } else { x.clone() })) }
         }
@@ -206,7 +205,7 @@ pub fn browse(mut v: stage.Ui<Msg>, a: App, l: Look) {
             v.tap(stage.Tap { send: .Go(.Library(x.id)), label: x.name.clone() }, stage.Style { h: .Px(92.0), radius: 14.0, clip: true, fill: .Flat(l.panel), align: .Center, hover: .Glow }) { mut v =>
                 v.stack(stage.Style { pin: stage.cover() }) { mut v =>
                     if art != "" { v.image(a.picture(art, l.w), stage.Style { pin: stage.cover() }) }
-                    v.stack(stage.Style { pin: stage.cover(), fill: .Fade { angle: 90.0, from: DARK.fade(0.86), to: DARK.fade(0.18) } }) { mut v => }
+                    v.stack(stage.Style { pin: stage.cover(), fill: .Fade { angle: 90.0, from: DARK.fade(0.86), to: DARK.fade(0.18) } }) { _ => }
                 }
                 v.col(stage.Style { pad: stage.sides(20.0, 0.0), gap: 2.0, grow: 1.0 }) { mut v =>
                     v.text(x.name, one_line(l.display(21.0)))

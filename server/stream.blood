@@ -223,7 +223,7 @@ pub fn look(mut p: bleam.server.hub.Play, k: i64, data: str) -> Look {
 
 /// The bytes of segment `k`, converting them first when needed.
 pub fn segment(data: str, hub: std.sync.Mutex<bleam.server.hub.State>, orders: std.sync.Channel<bleam.server.hub.Order>, id: str, k: i64) -> Vec<u8>
-    needs { std.sys.Clock, std.sys.Fs, std.sys.Random } fails { bleam.server.auth.Refused }
+    needs { std.sys.Clock, std.sys.Fs } fails { bleam.server.auth.Refused }
 {
     let ready = await_segment(data, hub, orders, id, k)?
     let head = read(ready.0, "init.mp4")?
@@ -235,7 +235,7 @@ pub fn segment(data: str, hub: std.sync.Mutex<bleam.server.hub.State>, orders: s
 
 /// The header every segment of this playback shares.
 pub fn header(data: str, hub: std.sync.Mutex<bleam.server.hub.State>, orders: std.sync.Channel<bleam.server.hub.Order>, id: str) -> Vec<u8>
-    needs { std.sys.Clock, std.sys.Fs, std.sys.Random } fails { bleam.server.auth.Refused }
+    needs { std.sys.Clock, std.sys.Fs } fails { bleam.server.auth.Refused }
 {
     // Any run's header will do. Without one, start where the viewer is about to.
     let from = hub.with({ mut s => match s.play(id) {
@@ -280,23 +280,23 @@ priv fn await_segment(data: str, hub: std.sync.Mutex<bleam.server.hub.State>, or
 // The converter -----------------------------------------------------------------------------------
 
 /// Runs orders one after another until the channel closes. Several of these work side by side.
-pub fn converter(hub: std.sync.Mutex<bleam.server.hub.State>, orders: std.sync.Channel<bleam.server.hub.Order>, tools: bleam.server.convert.Tools) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+pub fn converter(hub: std.sync.Mutex<bleam.server.hub.State>, orders: std.sync.Channel<bleam.server.hub.Order>, tools: bleam.server.convert.Tools) needs { std.sys.Fs, std.sys.Process } {
     while (try orders.recv()) is .Ok(o) { convert(o, hub, tools) }
 }
 
 priv struct Task { args: Vec<str>, folder: str, from: i64 }
 
-priv fn convert(o: bleam.server.hub.Order, hub: std.sync.Mutex<bleam.server.hub.State>, tools: bleam.server.convert.Tools) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+priv fn convert(o: bleam.server.hub.Order, hub: std.sync.Mutex<bleam.server.hub.State>, tools: bleam.server.convert.Tools) needs { std.sys.Fs, std.sys.Process } {
     let task = hub.with({ mut s => match s.play(o.play) {
         .Some(i) => find_task(s.plays[i], o.run, tools),
         .None => Option<Task>.None,
     } })
     let .Some(t) = task else { return }
-    std.sys.Fs.make_dir_all(t.folder) catch { _ => return finish(hub, o, "The data folder isn't writable.") }
+    std.sys.Fs.make_dir_all(t.folder) catch { std.sys.IoError { .. } => return finish(hub, o, "The data folder isn't writable.") }
     let cmd = std.sys.command("ffmpeg")
     cmd.args = t.args.clone()
     let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .File { path: "${t.folder}/log.txt" }, own_group: false, reset_sigpipe: true }
-    let child = std.sys.spawn_io(cmd, options) catch { _ => return finish(hub, o, "ffmpeg isn't installed.") }
+    let child = std.sys.spawn_io(cmd, options) catch { std.sys.IoError { .. } => return finish(hub, o, "ffmpeg isn't installed.") }
     let pid = child.pid().to_u64()
     let origin: i64 = -1
     let paused = false
@@ -316,7 +316,8 @@ priv fn convert(o: bleam.server.hub.Order, hub: std.sync.Mutex<bleam.server.hub.
         } })
         if ended {
             if pieces.len() == 0 && ahead is .Some(_) { finish(hub, o, last_line(std.sys.Fs.read_text("${t.folder}/log.txt") ?? "")) }
-            let _: Option<std.sys.Exit> = try child.close_exit()
+            // The log says how it ended; closing only lets the program go.
+            let _ = child.close_exit() catch { std.sys.IoError { .. } => return }
             return
         }
         let .Some(gap) = ahead else { child.abort(); return }

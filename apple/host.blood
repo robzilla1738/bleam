@@ -104,18 +104,20 @@ fn words_of(data: Obj) -> str needs { Ui } {
 
 // Requests ----------------------------------------------------------------------------------------
 
-fn State.fetch(s: State, id: u32, method: str, address: str, token: str, body: str) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
-    let .Some(u) = url(address) else {
+struct Ask { method: str, address: str, token: str, body: str }
+
+fn State.fetch(s: State, id: u32, a: Ask) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
+    let .Some(u) = url(a.address) else {
         // An address that can't be one gets the same answer as one where nobody is home, a moment later.
         if Ui.delegate(Ui.app(Ui.app_cls())) is .Some(h) { Ui.later(h, sel(c"nowhere:"), .Some(whole(id.to_i64())), 0.05) }
         return
     }
     let r = Ui.request(Ui.request_cls(), u)
-    Ui.set_method(r, ns(method))
-    if token != "" { Ui.set_header(r, ns("Bearer $token"), ns("Authorization")) }
-    if body != "" {
+    Ui.set_method(r, ns(a.method))
+    if a.token != "" { Ui.set_header(r, ns("Bearer ${a.token}"), ns("Authorization")) }
+    if a.body != "" {
         Ui.set_header(r, ns("application/json"), ns("Content-Type"))
-        Ui.set_body(r, Ui.data(Ui.data_cls(), std.bytes.of_str(body)))
+        Ui.set_body(r, Ui.data(Ui.data_cls(), std.bytes.of_str(a.body)))
     }
     let b = Ui.on_reply({ data, response, error =>
         let status: i64 = match response { .Some(x) => if error is .None { Ui.status_code(x) } else { 0i64 }, .None => 0i64 }
@@ -136,7 +138,7 @@ fn State.picture(s: State, v: Obj, id: u32, address: str) needs { Ui, objc.Runti
     let .Some(u) = url(address) else { return }
     let .Some(host) = Ui.delegate(Ui.app(Ui.app_cls())) else { return }
     let _ = Ui.retain(key)
-    let b = Ui.on_reply({ data, response, error =>
+    let b = Ui.on_reply({ data, _, _ =>
         // Unpacked here, away from the main thread, so scrolling stays smooth.
         let note = array([whole(id.to_i64()), key])
         if data is .Some(d) { if Ui.image(Ui.image_cls(), d) is .Some(i) { Ui.push(note, Ui.ready(i) ?? i) } }
@@ -152,7 +154,7 @@ fn State.picture(s: State, v: Obj, id: u32, address: str) needs { Ui, objc.Runti
 fn State.act(mut s: State, fx: Vec<bleam.app.Effect>) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
     for f in fx {
         match f {
-            .Send { id, method, url, token, body } => s.fetch(id, method, url, token, body),
+            .Send { id, method, url, token, body } => s.fetch(id, Ask { method: method.clone(), address: url.clone(), token: token.clone(), body: body.clone() }),
             .Save { key, value } => if key == "token" { save_token(value) } else { save(key, value) },
             .Path { .. } => {},
             .Load { url, start, title, detail, art, volume, .. } => s.load(url, start, title, detail, art, volume),

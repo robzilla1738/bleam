@@ -18,7 +18,7 @@ pub fn player(mut v: stage.Ui<Msg>, a: App, page: Look) {
 
         // Touching or clicking the picture itself.
         v.keyed("glass")
-        if !a.env.native_player { v.tap(stage.Tap { send: if a.env.touch { if shown { .Pull(.None) } else { .Moved } } else { .Toggle }, label: if a.env.touch { if shown { "Hide the controls" } else { "Show the controls" } } else if p.phase is .Playing { "Pause" } else { "Play" }, focus: true }, stage.Style { pin: stage.cover() }) { mut v => } }
+        if !a.env.native_player { v.tap(stage.Tap { send: if a.env.touch { if shown { .Pull(.None) } else { .Moved } } else { .Toggle }, label: if a.env.touch { if shown { "Hide the controls" } else { "Show the controls" } } else if p.phase is .Playing { "Pause" } else { "Play" }, focus: true }, stage.Style { pin: stage.cover() }) { _ => } }
         captions(mut v, l, p, shown)
 
         if p.phase is .Broken {
@@ -59,8 +59,8 @@ priv fn controls(mut v: stage.Ui<Msg>, a: App, l: Look, p: Playing) {
     let phone = l.form is .Phone
     v.keyed("controls")
     v.stack(stage.Style { pin: stage.cover(), enter: .Fade, ghost: true }) { mut v =>
-        v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), top: .Some(0.0) }), h: .Px(150.0 * l.k), fill: .Fade { angle: 180.0, from: DARK.fade(0.82), to: DARK.fade(0.0) }, ghost: true }) { mut v => }
-        v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), bottom: .Some(0.0) }), h: .Px(230.0 * l.k), fill: .Fade { angle: 180.0, from: DARK.fade(0.0), to: DARK.fade(0.90) }, ghost: true }) { mut v => }
+        v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), top: .Some(0.0) }), h: .Px(150.0 * l.k), fill: .Fade { angle: 180.0, from: DARK.fade(0.82), to: DARK.fade(0.0) }, ghost: true }) { _ => }
+        v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), bottom: .Some(0.0) }), h: .Px(230.0 * l.k), fill: .Fade { angle: 180.0, from: DARK.fade(0.0), to: DARK.fade(0.90) }, ghost: true }) { _ => }
 
         v.row(stage.Style { pin: .Some(stage.Pin { left: .Some(l.gutter - 12.0), right: .Some(l.gutter), top: .Some(l.top + 16.0) }), gap: 10.0, align: .Center }) { mut v =>
             tool(mut v, l, "back", "Close the player", .Leave, false)
@@ -132,14 +132,14 @@ priv fn scrubber(mut v: stage.Ui<Msg>, l: Look, p: Playing) {
     v.keyed("scrubber")
     v.slider("Place in the film", Msg.Slide(0.0, false), stage.Style { h: .Px(30.0), justify: .Center, hover: .Glow }) { mut v =>
         v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0) }), h: .Px(thick), radius: thick / 2.0, clip: true, fill: .Flat(l.ink.fade(0.24)), ease: 120, ghost: true }) { mut v =>
-            v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), top: .Some(0.0), bottom: .Some(0.0) }), w: .Px(wide * ready), fill: .Flat(l.ink.fade(0.26)) }) { mut v => }
-            v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), top: .Some(0.0), bottom: .Some(0.0) }), w: .Px(wide * done), fill: .Flat(l.tint) }) { mut v => }
+            v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), top: .Some(0.0), bottom: .Some(0.0) }), w: .Px(wide * ready), fill: .Flat(l.ink.fade(0.26)) }) { _ => }
+            v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), top: .Some(0.0), bottom: .Some(0.0) }), w: .Px(wide * done), fill: .Flat(l.tint) }) { _ => }
             for c in p.info.chapters { if c.start > 1_000 {
-                v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(wide * c.start.to_f32() / whole - 1.0), top: .Some(0.0), bottom: .Some(0.0) }), w: .Px(2.5), fill: .Flat(DARK.fade(0.9)) }) { mut v => }
+                v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(wide * c.start.to_f32() / whole - 1.0), top: .Some(0.0), bottom: .Some(0.0) }), w: .Px(2.5), fill: .Flat(DARK.fade(0.9)) }) { _ => }
             } }
         }
         let knob: f32 = if p.drag >= 0 { 20.0 } else { 14.0 }
-        v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some((wide * done - knob / 2.0).clamp(0.0, wide - knob)) }), w: .Px(knob), h: .Px(knob), radius: knob / 2.0, fill: .Flat(l.tint), shadow: .Soft, ghost: true }) { mut v => }
+        v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some((wide * done - knob / 2.0).clamp(0.0, wide - knob)) }), w: .Px(knob), h: .Px(knob), radius: knob / 2.0, fill: .Flat(l.tint), shadow: .Soft, ghost: true }) { _ => }
         if p.drag >= 0 {
             let name = ""
             for c in p.info.chapters { if at >= c.start { name = c.title.clone() } }
@@ -155,9 +155,9 @@ priv fn volume(mut v: stage.Ui<Msg>, a: App, l: Look, p: Playing) {
     let level: f32 = if p.muted { 0.0 } else { a.saved.volume.to_f32() / 100.0 }
     v.slider("Volume", Msg.SetVolume(0.0, false), stage.Style { w: .Px(88.0), h: .Px(44.0), justify: .Center, hover: .Glow }) { mut v =>
         v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0) }), h: .Px(4.0), radius: 2.0, clip: true, fill: .Flat(l.ink.fade(0.26)), ghost: true }) { mut v =>
-            v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), top: .Some(0.0), bottom: .Some(0.0) }), w: .Px(88.0 * level), fill: .Flat(l.ink) }) { mut v => }
+            v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), top: .Some(0.0), bottom: .Some(0.0) }), w: .Px(88.0 * level), fill: .Flat(l.ink) }) { _ => }
         }
-        v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(76.0 * level) }), w: .Px(12.0), h: .Px(12.0), radius: 6.0, fill: .Flat(l.ink), ghost: true }) { mut v => }
+        v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(76.0 * level) }), w: .Px(12.0), h: .Px(12.0), radius: 6.0, fill: .Flat(l.ink), ghost: true }) { _ => }
     }
 }
 

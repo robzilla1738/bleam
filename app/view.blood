@@ -74,8 +74,8 @@ priv fn masthead(mut v: stage.Ui<Msg>, a: App, l: Look, page: Page) {
     v.keyed(BAR)
     v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), top: .Some(0.0) }), h: .Px(tall), ghost: true }) { mut v =>
         // Over a picture the bar is only a shade. Once the page moves beneath it, it gets a ground of its own.
-        v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), top: .Some(0.0) }), h: .Px(tall * 1.5), ghost: true, fill: .Fade { angle: 180.0, from: l.paper.fade(0.80), to: l.paper.fade(0.0) }, opacity: if a.scrolled && !tv { 0.0 } else { 1.0 }, ease: 260 }) { mut v => }
-        if !tv { v.stack(stage.Style { pin: stage.cover(), ghost: true, fill: .Flat(l.paper.fade(0.80)), blur: 24.0, opacity: if a.scrolled { 1.0 } else { 0.0 }, ease: 260 }) { mut v => } }
+        v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), top: .Some(0.0) }), h: .Px(tall * 1.5), ghost: true, fill: .Fade { angle: 180.0, from: l.paper.fade(0.80), to: l.paper.fade(0.0) }, opacity: if a.scrolled && !tv { 0.0 } else { 1.0 }, ease: 260 }) { _ => }
+        if !tv { v.stack(stage.Style { pin: stage.cover(), ghost: true, fill: .Flat(l.paper.fade(0.80)), blur: 24.0, opacity: if a.scrolled { 1.0 } else { 0.0 }, ease: 260 }) { _ => } }
         v.row(stage.Style { pin: stage.cover(), pad: stage.edges(l.top, l.gutter, 0.0, l.gutter), gap: 6.0 * l.k, align: .Center, ghost: true }) { mut v =>
             v.tap(stage.Tap { send: .Tab(.Home), label: "Bleam, home" }, stage.Style { hover: .Glow, align: .Center }) { mut v => wordmark(mut v, l, 20.0 * l.k) }
             v.gap(18.0 * l.k)
@@ -110,7 +110,7 @@ priv fn tabs(mut v: stage.Ui<Msg>, a: App, l: Look, page: Page) {
     if l.top > 0.0 {
         // Keeps the clock and the battery readable over a page that has moved up under them.
         v.keyed("sky")
-        v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), top: .Some(0.0) }), h: .Px(l.top + 22.0), ghost: true, fill: .Fade { angle: 180.0, from: l.paper.fade(0.92), to: l.paper.fade(0.0) }, opacity: if a.scrolled { 1.0 } else { 0.0 }, ease: 260 }) { mut v => }
+        v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), top: .Some(0.0) }), h: .Px(l.top + 22.0), ghost: true, fill: .Fade { angle: 180.0, from: l.paper.fade(0.92), to: l.paper.fade(0.0) }, opacity: if a.scrolled { 1.0 } else { 0.0 }, ease: 260 }) { _ => }
     }
     v.keyed("tabs")
     v.row(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), bottom: .Some(0.0) }), h: .Px(58.0 + l.bottom), pad: stage.edges(0.0, 8.0, l.bottom, 8.0), fill: .Flat(l.paper.fade(0.78)), blur: 22.0, align: .Center, ease: 700 }) { mut v =>

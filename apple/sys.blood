@@ -360,7 +360,7 @@ extern service Ui {
 /// An `NSString`. Text with a NUL inside comes out empty.
 fn ns(s: str) -> Obj needs { Ui } {
     provide { std.mem.Arena } {
-        let c = try { std.ffi.CStr.from_str(s)? } catch { _ => std.ffi.cstr_static("") }
+        let c = try { std.ffi.CStr.from_str(s)? } catch { std.Malformed { .. } => std.ffi.cstr_static("") }
         match Ui.string(Ui.string_cls(), c) { .Some(o) => o, .None => make(Ui.string_cls()) }
     }
 }

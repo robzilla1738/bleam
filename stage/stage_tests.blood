@@ -102,7 +102,7 @@ test "arrow keys go to the nearest neighbour" {
             v.col(Style { gap: 10.0 }) { mut v =>
                 for row in 0..2i64 {
                     v.row(Style { gap: 10.0 }) { mut v =>
-                        for i in 0..3i64 { v.tap(Tap { send: Msg.Go(row * 10 + i), label: "x" }, Style { w: .Px(50.0), h: .Px(50.0) }) { mut v => } }
+                        for i in 0..3i64 { v.tap(Tap { send: Msg.Go(row * 10 + i), label: "x" }, Style { w: .Px(50.0), h: .Px(50.0) }) { _ => } }
                     }
                 }
             }
@@ -121,8 +121,8 @@ fn paged(mut s: Screen<Msg>, key: str, titles: Vec<str>) needs { Measure } {
         v.keyed(key)
         v.col(Style {}) { mut v =>
             v.keyed("bar")
-            v.row(Style {}) { mut v => for name in ["Home", "Films"] { v.tap(Tap { send: Msg.Go(0), label: name.clone() }, Style { w: .Px(50.0), h: .Px(20.0) }) { mut v => } } }
-            for name in titles { v.tap(Tap { send: Msg.Go(1), label: name.clone() }, Style { w: .Px(50.0), h: .Px(50.0) }) { mut v => } }
+            v.row(Style {}) { mut v => for name in ["Home", "Films"] { v.tap(Tap { send: Msg.Go(0), label: name.clone() }, Style { w: .Px(50.0), h: .Px(20.0) }) { _ => } } }
+            for name in titles { v.tap(Tap { send: Msg.Go(1), label: name.clone() }, Style { w: .Px(50.0), h: .Px(50.0) }) { _ => } }
         }
     }), 400.0, 400.0)
 }

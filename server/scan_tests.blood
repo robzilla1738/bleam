@@ -1,0 +1,40 @@
+namespace bleam.server.scan
+
+priv fn file(path: str, size: i64) -> Found { Found { path: path.clone(), root: "/films", size, modified: 1 } }
+priv fn row(id: i64, path: str, size: i64) -> Known { Known { id, item: id, path: path.clone(), size, modified: 1 } }
+
+test "a second scan of the same files has nothing to do" {
+    let news = compare(Disk { found: [file("/films/a.mkv", 10)] }, [row(1, "/films/a.mkv", 10)])
+    assert news.fresh.len() == 0
+    assert news.gone.len() == 0
+}
+
+test "new and changed files are looked at, and missing ones forgotten" {
+    let disk = Disk { found: [file("/films/a.mkv", 11), file("/films/b.mkv", 5)] }
+    let news = compare(disk, [row(1, "/films/a.mkv", 10), row(2, "/films/c.mkv", 7)])
+    assert news.fresh.len() == 2
+    assert news.gone == [2]
+}
+
+test "what couldn't be read isn't forgotten" {
+    let known: Vec<Known> = [row(1, "/films/sagas/one.mkv", 10), row(2, "/films/sagas/deep/two.mkv", 10), row(3, "/films/odd.mkv", 10), row(4, "/films/sagas-old.mkv", 10)]
+    let news = compare(Disk { unread: ["/films/sagas", "/films/odd.mkv"] }, known)
+    assert news.gone == [4]
+}
+
+test "a folder that's away is noted, and samples and hidden files are passed over" {
+    provide { std.sys.Host } {
+        let root = "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/bleam-scan-${std.time.wall_ns()}"
+        std.sys.Fs.make_dir_all("$root/Heat (1995)/extras")?
+        defer { std.sys.Fs.remove_tree(root) ?? () }
+        for name in ["Heat (1995)/Heat.mkv", "Heat (1995)/Heat-sample.mkv", "Heat (1995)/extras/cut.mkv", "Heat (1995)/notes.txt", ".hidden.mkv"] {
+            std.sys.Fs.write("$root/$name", std.bytes.of_str("x"))?
+        }
+        let disk = Disk {}
+        walk(root, root, 0, mut disk)
+        walk("$root-away", "$root-away", 0, mut disk)
+        assert disk.found.len() == 1
+        assert disk.found[0].path == "$root/Heat (1995)/Heat.mkv"
+        assert disk.unread == ["$root-away"]
+    }
+}

@@ -5,9 +5,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# Macs are scarce: a run that waits for one keeps its place, and only the newest change waits behind it.
 concurrency:
   group: apple-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   simulator:
     strategy:
@@ -17,7 +18,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install Blood 0.0.27
         run: curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.27
       - name: Install ffmpeg
@@ -33,7 +34,7 @@ jobs:
           case ${{ matrix.target }} in ios-sim) t="Bleam"; s=iphoneos ;; *) t="Bleam TV"; s=appletvos ;; esac
           xcodebuild -quiet -project apple/Bleam.xcodeproj -target "$t" -sdk $s -configuration Debug CODE_SIGNING_ALLOWED=NO SYMROOT="$PWD/build/xcode" build
           ls -la build/xcode/Debug-$s/Bleam.app
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: ${{ matrix.target }}

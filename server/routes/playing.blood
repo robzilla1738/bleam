@@ -1,0 +1,135 @@
+/// Starting a film, feeding it to a player, and keeping the viewer's place.
+namespace bleam.server.routes
+
+priv fn play(r: bleam.api.PlayRequest, lens: bleam.server.catalog.Lens, who: bleam.server.auth.Person, device: str, share: str, site: Site, hub: std.sync.Mutex<bleam.server.hub.State>) -> bleam.api.PlayInfo
+    needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Random } fails { bleam.server.auth.Refused, sql.Error }
+{
+    let row = bleam.server.catalog.item(lens, r.item)?
+    let card = bleam.server.catalog.card(lens.key, row)
+    if row.kind == "show" || row.kind == "season" {
+        let d = bleam.server.catalog.detail(lens, row.id)?
+        let .Some(n) = d.next else { fail bleam.server.auth.no(404, "There's nothing to play here yet.") }
+        card = n.clone()
+    }
+    let files = bleam.server.catalog.files(card.id)?
+    if files.len() == 0 { fail bleam.server.auth.no(404, "The file for this title is missing.") }
+    let most = std.num.parse_i64(bleam.server.schema.setting("transcode_height")?) ?? 0
+    let next = if card.kind == "episode" { bleam.server.catalog.next_after(lens, card.show, card.id)? } else { Option<bleam.api.Card>.None }
+    bleam.server.stream.open(bleam.server.stream.Opening {
+        user: who.id, user_name: who.name.clone(), hue: who.hue, device: device.clone(), card, file: best(files, r), request: r.clone(), next, most, share: share.clone(),
+    }, site.tools, hub)?
+}
+
+/// The version asked for, or the largest one this device plays untouched, or the largest.
+priv fn best(files: Vec<bleam.server.catalog.FileRow>, r: bleam.api.PlayRequest) -> bleam.server.catalog.FileRow {
+    for f in files { if f.id == r.file { return f.clone() } }
+    for f in files {
+        if bleam.server.decide.plan(f.read(), r.caps, r.quality, r.audio, true).mode != bleam.server.decide.TRANSCODE { return f.clone() }
+    }
+    files[0].clone()
+}
+
+priv const M3U8: str = "application/vnd.apple.mpegurl"
+
+/// `/play/{session}/…`: what a player fetches. The session's name is the permission.
+priv fn playback(ask: bleam.server.wire.Ask, site: Site, hub: std.sync.Mutex<bleam.server.hub.State>, orders: std.sync.Channel<bleam.server.hub.Order>) -> bleam.server.wire.Answer
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { bleam.server.auth.Refused }
+{
+    let id = seg(ask, 1)
+    let name = seg(ask, 2)
+    let now = bleam.server.schema.now()
+    let found = hub.with({ mut s => match s.play(id) {
+        .Some(i) => { s.plays[i].seen = now; Option<Brief>.Some(brief(s.plays[i])) },
+        .None => Option<Brief>.None,
+    } })
+    let .Some(p) = found else { fail bleam.server.auth.no(404, "This playback has ended.") }
+    if name == "file" && p.direct { return bleam.server.wire.file(p.path, mime_of(p.path), "private, no-store") }
+    if name == "index.m3u8" { return text(bleam.server.hls.master(p.codecs, p.width, p.height, p.kbps, p.subtitles), M3U8) }
+    if name == "video.m3u8" { return text(bleam.server.hls.media(p.bounds), M3U8) }
+    if name == "init.mp4" { return bytes(bleam.server.stream.header(site.data, hub, orders, id)?, "video/mp4") }
+    if name.ends_with(".m4s") {
+        let k = std.num.parse_i64(name[0..name.len() - 4]) catch { _ => fail missing() }
+        return bytes(bleam.server.stream.segment(site.data, hub, orders, id, k)?, "video/iso.segment")
+    }
+    if name.starts_with("sub-") {
+        let dot = name.rfind(".") ?? name.len()
+        let index = std.num.parse_i64(name[4..dot]) catch { _ => fail missing() }
+        if name.ends_with(".m3u8") { return text(bleam.server.hls.subtitle(index, p.duration), M3U8) }
+        let path = bleam.server.stream.subtitle(site.data, hub, id, index)?
+        // Apple's player needs to be told where captions sit on the video's clock.
+        if ask.param("apple") == "1" {
+            let vtt = std.sys.Fs.read_text(path) catch { _ => fail bleam.server.auth.no(500, "The subtitles couldn't be read.") }
+            let cut = vtt.find("\n") ?? vtt.len()
+            return text("WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:${bleam.server.fmp4.BASE_MS * 90},LOCAL:00:00:00.000${vtt[cut..]}", "text/vtt; charset=utf-8")
+        }
+        return bleam.server.wire.file(path, "text/vtt; charset=utf-8", "private, max-age=3600")
+    }
+    fail missing()
+}
+
+priv struct Brief {
+    path: str, direct: bool, codecs: str, width: i64, height: i64, kbps: i64
+    subtitles: Vec<bleam.api.Subtitle>, bounds: Vec<i64>, duration: i64
+}
+
+priv fn brief(p: bleam.server.hub.Play) -> Brief {
+    let v = p.probe.video() ?? bleam.server.media.Stream { index: 0, kind: "video", codec: "" }
+    let wide = if v.height > 0 { (v.width * p.plan.height / v.height) / 2 * 2 } else { 0 }
+    Brief {
+        path: p.path.clone(), direct: p.plan.mode == bleam.server.decide.DIRECT, codecs: bleam.server.convert.codecs(p.plan, p.probe),
+        width: wide, height: p.plan.height,
+        kbps: if p.plan.copy_video && p.probe.bitrate > 0 { p.probe.bitrate / 1_000 } else { bleam.server.decide.bitrate(p.plan.height) },
+        subtitles: p.subtitles.clone(), bounds: p.bounds.clone(), duration: p.probe.duration,
+    }
+}
+
+priv fn text(t: str, mime: str) -> bleam.server.wire.Answer { bleam.server.wire.Answer { mime: mime.clone(), content: .Text(t.clone()) } }
+priv fn bytes(move b: Vec<u8>, mime: str) -> bleam.server.wire.Answer { bleam.server.wire.Answer { mime: mime.clone(), content: .Bytes(b) } }
+
+/// A player's report of where it is. The session's name is the permission, so guests can report too.
+priv fn progress(ask: bleam.server.wire.Ask, hub: std.sync.Mutex<bleam.server.hub.State>) -> bleam.server.wire.Answer
+    needs { sql.Db, std.sys.Clock } fails { bleam.server.auth.Refused, sql.Error }
+{
+    let r = body<bleam.api.Progress>(ask)?
+    let now = bleam.server.schema.now()
+    let who = hub.with({ mut s => match s.play(r.session) {
+        .Some(i) => {
+            let since = now - s.plays[i].reported
+            if s.plays[i].state == "playing" && since > 0 { s.plays[i].watched += if since > 30_000 { 30_000 } else { since } }
+            s.plays[i].reported = now
+            s.plays[i].seen = now
+            s.plays[i].position = r.position
+            s.plays[i].state = r.state.clone()
+            Option<(i64, i64, i64, i64)>.Some((s.plays[i].user, s.plays[i].item, credits(s.plays[i].probe), s.plays[i].watched))
+        },
+        .None => Option<(i64, i64, i64, i64)>.None,
+    } })
+    let .Some(p) = who else {
+        // A player may carry on after a restart by asking again, but not after the owner stopped it.
+        if hub.with({ mut s => s.halted.contains(r.session) }) { fail bleam.server.auth.no(410, "The server's owner stopped this.") }
+        fail bleam.server.auth.no(404, "This playback has ended.")
+    }
+    let _ = sql"UPDATE history SET watched_ms = ${p.3} WHERE session = ${r.session}".exec()?
+    if p.0 > 0 { remember(p.0, p.1, r.position, p.2, now)? }
+    bleam.server.wire.done()
+}
+
+/// Where the end credits begin: a chapter that says so, or the last twentieth.
+pub fn credits(p: bleam.server.media.Probe) -> i64 {
+    for c in p.chapters {
+        let t = std.text.ascii_lower_str(c.title)
+        if c.start > p.duration * 3 / 4 && (t.contains("credits") || t == "outro") { return c.start }
+    }
+    p.duration * 95 / 100
+}
+
+/// Keeps a viewer's place. Reaching the credits counts as watched and clears the place.
+pub fn remember(user: i64, item: i64, position: i64, credits: i64, now: i64) needs { sql.Db } fails { sql.Error } {
+    let watched = credits > 0 && position >= credits
+    let place = if watched { 0 } else { position }
+    // A few seconds isn't a start worth resuming.
+    if !watched && position < 5_000 { return }
+    let _ = sql"INSERT INTO plays(user, item, position, watched, times, updated_at) VALUES($user, $item, $place, $watched, $watched, $now)
+        ON CONFLICT(user, item) DO UPDATE SET times = times + (CASE WHEN $watched AND position > 0 THEN 1 ELSE 0 END),
+        position = $place, watched = CASE WHEN $watched THEN 1 WHEN position = 0 AND watched = 1 AND $place < 60000 THEN 1 ELSE 0 END, updated_at = $now".exec()?
+}

@@ -36,7 +36,7 @@ pub fn parse(text: str) -> Nfo {
     // A step per token; the cap only stops a file made of nothing but tags.
     while steps < 200_000 {
         steps += 1
-        let step = s.next() catch { _ => break }
+        let .Ok(step) = (try s.next()) else { break }
         match step {
             .NeedMore | .Eof => break,
             .Token { token } => match token.kind {

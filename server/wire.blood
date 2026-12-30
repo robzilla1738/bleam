@@ -77,7 +77,7 @@ priv struct Line {
 priv fn Line.wait(mut l: Line, fd: std.os.Fd, writing: bool, limit: u64) -> bool needs { std.sys.Poll } {
     if l.writing != writing {
         let flag = if writing { std.sys.Interest.of(.Writable) } else { std.sys.Interest.of(.Readable) }
-        std.sys.Poll.modify_fd(mut l.poll, fd.borrow(), std.sys.Token { raw: 1 }, flag) catch { _ => return false }
+        std.sys.Poll.modify_fd(mut l.poll, fd.borrow(), std.sys.Token { raw: 1 }, flag) catch { std.sys.IoError { .. } => return false }
         l.writing = writing
     }
     let events: Vec<std.sys.PollEvent> = []
@@ -87,9 +87,9 @@ priv fn Line.wait(mut l: Line, fd: std.os.Fd, writing: bool, limit: u64) -> bool
 
 /// Serves requests on `fd` until either side closes it.
 pub fn talk(fd: std.os.Fd, answer: (Ask) -> Answer) needs { std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Clock } {
-    std.sys.Net.set_nonblocking(fd, true) catch { _ => return }
-    let poll = std.sys.Poll.open() catch { _ => return }
-    std.sys.Poll.register_fd(mut poll, fd.borrow(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable)) catch { _ => return }
+    std.sys.Net.set_nonblocking(fd, true) catch { std.sys.IoError { .. } => return }
+    let poll = std.sys.Poll.open() catch { std.sys.IoError { .. } => return }
+    std.sys.Poll.register_fd(mut poll, fd.borrow(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable)) catch { std.sys.IoError { .. } => return }
     let line = Line { poll, writing: false }
     let rx = std.bytes.Bytes.new()
     let scanned: u64 = 0
@@ -101,7 +101,7 @@ pub fn talk(fd: std.os.Fd, answer: (Ask) -> Answer) needs { std.sys.Net, std.sys
                         if !line.wait(fd, false, IDLE) { return }
                         continue
                     },
-                    _ => return,
+                    std.sys.IoError { .. } => return,
                 }
                 if got == 0 { return }
             },
@@ -125,7 +125,7 @@ pub fn talk(fd: std.os.Fd, answer: (Ask) -> Answer) needs { std.sys.Net, std.sys
 }
 
 priv fn field(rx: std.bytes.Bytes, req: http.WireRequest, name: str) -> str {
-    let span = http.header(rx, req.head, name) catch { _ => return "" }
+    let span = http.header(rx, req.head, name) catch { std.NotFound { .. } => return "" }
     rx.to_str_range(span.off.to_u64(), span.off.to_u64() + span.len.to_u64()) ?? ""
 }
 
@@ -136,7 +136,7 @@ priv fn read(req: http.WireRequest, rx: std.bytes.Bytes) -> Ask {
     for part in target.split("/") {
         if part == "" { continue }
         let text = ""
-        std.url.decode_segment(part, mut text) catch { _ => text = part.clone() }
+        std.url.decode_segment(part, mut text) catch { std.Malformed { .. } => text = part.clone() }
         path.push(text)
     }
     let auth = field(rx, req, "Authorization")
@@ -153,6 +153,10 @@ priv fn read(req: http.WireRequest, rx: std.bytes.Bytes) -> Ask {
 @derive(Eq, Show, Copy)
 pub enum Span { Whole, Part { from: u64, to: u64 }, Outside }
 
+priv fn whole(digits: str) -> Option<u64> {
+    .Some(std.num.parse_u64(digits) catch { std.Malformed { .. } | std.Overflow { .. } => return .None })
+}
+
 /// Reads `bytes=a-b`, `bytes=a-` and `bytes=-n`. `to` is exclusive.
 pub fn range(header: str, size: u64) -> Span {
     if !header.starts_with("bytes=") || header.contains(",") { return .Whole }
@@ -161,14 +165,14 @@ pub fn range(header: str, size: u64) -> Span {
     if dash == spec.len() { return .Whole }
     let last = spec[dash + 1..].trim()
     if dash == 0 {
-        let n = std.num.parse_u64(last) catch { _ => return .Whole }
+        let .Some(n) = whole(last) else { return .Whole }
         if n == 0 || size == 0 { return .Outside }
         return .Part { from: if n >= size { 0 } else { size - n }, to: size }
     }
-    let from = std.num.parse_u64(spec[0..dash].trim()) catch { _ => return .Whole }
+    let .Some(from) = whole(spec[0..dash].trim()) else { return .Whole }
     if from >= size { return .Outside }
     if last == "" { return .Part { from, to: size } }
-    let end = std.num.parse_u64(last) catch { _ => return .Whole }
+    let .Some(end) = whole(last) else { return .Whole }
     if end < from { return .Whole }
     .Part { from, to: if end >= size { size } else { end + 1 } }
 }
@@ -207,7 +211,7 @@ priv fn push(mut line: Line, fd: std.os.Fd, tx: std.bytes.Bytes) -> bool needs {
                 if !line.wait(fd, true, STALLED) { return false }
                 continue
             },
-            _ => return false,
+            std.sys.IoError { .. } => return false,
         }
         at += n
     }
@@ -217,9 +221,9 @@ priv fn push(mut line: Line, fd: std.os.Fd, tx: std.bytes.Bytes) -> bool needs {
 priv fn send_file(mut line: Line, fd: std.os.Fd, a: Answer, path: str, want: str, head_only: bool, close: bool) -> bool
     needs { std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Clock }
 {
-    let source = std.sys.Fs.open(path, .Read) catch { _ => return send(mut line, fd, refuse(404, "That file is gone."), "", head_only, close) }
+    let source = std.sys.Fs.open(path, .Read) catch { std.sys.IoError { .. } => return send(mut line, fd, refuse(404, "That file is gone."), "", head_only, close) }
     defer std.sys.Fs.close_quiet(move source)
-    let size = std.sys.Fs.size(source) catch { _ => return false }
+    let size = std.sys.Fs.size(source) catch { std.sys.IoError { .. } => return false }
     let span = range(want, size)
     let status: u16 = match span { .Whole => 200, .Part { .. } => 206, .Outside => 416 }
     let ends: (u64, u64) = match span { .Whole => (0u64, size), .Part { from, to } => (from, to), .Outside => (0u64, 0u64) }
@@ -240,7 +244,7 @@ priv fn send_file(mut line: Line, fd: std.os.Fd, a: Answer, path: str, want: str
                 if !line.wait(fd, true, STALLED) { return false }
                 continue
             },
-            _ => return false,
+            std.sys.IoError { .. } => return false,
         }
         if n == 0 { return false }
         at += n

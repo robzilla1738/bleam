@@ -54,7 +54,7 @@ pub fn fact(mut v: stage.Ui<Msg>, l: Look, text: str) {
 /// How far through something is.
 pub fn bar(mut v: stage.Ui<Msg>, l: Look, part: f32, color: stage.Color) {
     v.stack(stage.Style { h: .Px(3.0 * l.k), radius: 2.0 * l.k, fill: .Flat(l.ink.fade(0.26)), clip: true, align: .Start }) { mut v =>
-        v.stack(stage.Style { w: .Part(part.clamp(0.02, 1.0)), h: .Full, fill: .Flat(color), radius: 2.0 * l.k }) { mut v => }
+        v.stack(stage.Style { w: .Part(part.clamp(0.02, 1.0)), h: .Full, fill: .Flat(color), radius: 2.0 * l.k }) { _ => }
     }
 }
 
@@ -118,7 +118,7 @@ pub fn poster(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Card, width: f
             // Titles sit where the picture is quiet: at the foot of most posters, at the head of some.
             let head = c.id % 3 == 1 && !c.watched && c.unwatched == 0
             let dark = stage.mix(o.glow, DARK, 0.62)
-            v.stack(stage.Style { pin: stage.cover(), fill: .Blend { angle: if head { 0.0 } else { 180.0 }, from: dark.fade(0.0), mid: dark.fade(0.16), at: 0.42, to: dark.fade(0.94) } }) { mut v => }
+            v.stack(stage.Style { pin: stage.cover(), fill: .Blend { angle: if head { 0.0 } else { 180.0 }, from: dark.fade(0.0), mid: dark.fade(0.16), at: 0.42, to: dark.fade(0.94) } }) { _ => }
             let pad = width * 0.09
             v.col(stage.Style { pin: stage.cover(), pad: stage.all(pad), justify: if head { .Start } else { .End }, gap: width * 0.03 }) { mut v =>
                 let size = letters(c.title, width - pad * 2.0, width * 0.175)
@@ -196,7 +196,7 @@ pub fn poster_tile(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Card, wid
 }
 
 /// A 16:9 picture that opens or plays its title, for things in progress and episodes.
-pub fn wide_tile(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Card, width: f32, plays: bool, focus: bool = false) {
+priv fn wide_tile(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Card, width: f32, plays: bool, focus: bool = false) {
     let o = of(l, c)
     v.keyed("t${c.id}")
     v.tap_col(stage.Tap { send: if plays { .Play(c.id) } else { .Go(.Title(c.id)) }, label: if plays { "Play ${c.title}" } else { c.title.clone() }, focus }, stage.Style { w: .Px(width), gap: (if l.form is .Tv { 15.0f32 } else { 10.0f32 }) * l.k, hover: .Lift }) { mut v =>
@@ -219,7 +219,7 @@ pub fn frame(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Card, width: f3
     v.stack(stage.Style { w: .Px(width), ratio: 1.7778, radius: 9.0 * l.k, clip: true, fill: .Fade { angle: 160.0, from: l.glow, to: stage.mix(l.glow, DARK, 0.7) }, shadow: .Soft, ease: 220 }) { mut v =>
         if c.wide != "" { v.image(a.picture(c.wide, width), stage.Style { pin: stage.cover() }, c.title) }
         if plays {
-            v.stack(stage.Style { pin: stage.cover(), fill: .Fade { angle: 180.0, from: DARK.fade(0.0), to: DARK.fade(0.62) } }) { mut v => }
+            v.stack(stage.Style { pin: stage.cover(), fill: .Fade { angle: 180.0, from: DARK.fade(0.0), to: DARK.fade(0.62) } }) { _ => }
             let size = 40.0 * l.k
             v.row(stage.Style { pin: .Some(stage.Pin { left: .Some(12.0 * l.k), bottom: .Some(16.0 * l.k) }), w: .Px(size), h: .Px(size), radius: size / 2.0, fill: .Flat(l.tint), align: .Center, justify: .Center }) { mut v =>
                 v.icon("play", 17.0 * l.k, l.on_tint())

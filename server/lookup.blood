@@ -169,7 +169,7 @@ priv fn ask<T: std.Json>(path: str, key: str) -> Option<T> needs { http.Client }
     }
     let req = http.ClientRequest.get(url).with_timeout(http.ClientTimeout { total_ms: 20_000 }).with_max_response_bytes(MOST_JSON)
     if token { req = req.with_bearer(key) catch { _ => fail Stopped.Said { message: "The TMDB key isn't one: it has characters a key can't have." } } }
-    let r = http.Client.execute(req) catch { _ => fail Stopped.Said { message: "The Movie Database couldn't be reached. Bleam tries again at the next check." } }
+    let r = http.Client.execute(req) catch { http.ClientError.Request { .. } | http.ClientError.Response { .. } => fail Stopped.Said { message: "The Movie Database couldn't be reached. Bleam tries again at the next check." } }
     if r.status == 401 { fail Stopped.Said { message: "The Movie Database didn't accept the key." } }
     if r.status == 429 || r.status >= 500 { fail Stopped.Said { message: "The Movie Database is busy. Bleam tries again at the next check." } }
     if r.status != 200 { return .None }
@@ -185,10 +185,10 @@ priv fn picture(item: i64, kind: str, path: Option<str>, data: str) -> str needs
     if std.sys.Fs.exists(out) ?? false { return version }
     let size = if kind == "poster" { "w780" } else { "w1280" }
     let req = http.ClientRequest.get("$IMAGES/$size$name").with_timeout(http.ClientTimeout { total_ms: 30_000 }).with_max_response_bytes(MOST_IMAGE)
-    let r = http.Client.execute(req) catch { _ => return "" }
+    let r = http.Client.execute(req) catch { http.ClientError.Request { .. } | http.ClientError.Response { .. } => return "" }
     if r.status != 200 { return "" }
     let raw = "$out.download"
-    std.sys.Fs.write(raw, r.bytes().to_vec()) catch { _ => return "" }
+    std.sys.Fs.write(raw, r.bytes().to_vec()) catch { std.sys.IoError { .. } => return "" }
     let good = bleam.server.art.from_image(raw, out, kind)
     std.sys.Fs.remove(raw) ?? ()
     if good { version } else { "" }
@@ -252,8 +252,8 @@ priv fn fill(g: Gap, p: Page, data: str) needs { http.Client, sql.Db, std.sys.Fs
     }
     if none("credits", g.id)? { bleam.server.scan.credit(g.id, n)? }
 
-    let poster = if g.poster == "" { picture(g.id, "poster", p.poster_path.clone(), data) } else { "" }
-    let wide = if g.own_wide { "" } else { picture(g.id, "wide", p.backdrop_path.clone(), data) }
+    let poster = if g.poster == "" { picture(g.id, "poster", p.poster_path, data) } else { "" }
+    let wide = if g.own_wide { "" } else { picture(g.id, "wide", p.backdrop_path, data) }
     if poster != "" { let _ = sql"UPDATE items SET poster = $poster WHERE id = ${g.id}".exec()? }
     if wide != "" { let _ = sql"UPDATE items SET wide = $wide WHERE id = ${g.id}".exec()? }
     let (kind, version) = if poster != "" { ("poster", poster.clone()) } else if g.poster == "" && wide != "" { ("wide", wide.clone()) } else { ("", "") }
@@ -277,7 +277,7 @@ priv fn seasons(show: i64, tmdb: i64, data: str, key: str) needs { http.Client, 
         let about = s.overview.clone() ?? ""
         let _ = sql"UPDATE items SET overview = CASE WHEN overview = '' THEN $about ELSE overview END WHERE id = ${r.id}".exec()?
         if r.poster == "" {
-            let poster = picture(r.id, "poster", s.poster_path.clone(), data)
+            let poster = picture(r.id, "poster", s.poster_path, data)
             if poster != "" { let _ = sql"UPDATE items SET poster = $poster WHERE id = ${r.id}".exec()? }
         }
         for e in s.episodes {

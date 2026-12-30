@@ -162,5 +162,5 @@ pub fn libraries(p: Person) -> Vec<i64> needs { sql.Db } fails { sql.Error } {
     out
 }
 
-@derive(sql.Row)
+@derive(sql.Row, Copy)
 pub struct Id { pub id: i64 }

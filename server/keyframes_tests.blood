@@ -1,6 +1,5 @@
 namespace bleam.server.keyframes
 
-priv fn u32be(mut b: std.bytes.Bytes, n: u32) { b.push_u32_be(n) }
 
 priv fn boxed(kind: str, move body: std.bytes.Bytes) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()

@@ -70,7 +70,7 @@ priv fn supervise(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Process, 
             return 1
         },
     }
-    let signals = std.sys.Signals.open([.Int, .Term]) catch { _ => return 1 }
+    let signals = std.sys.Signals.open([.Int, .Term]) catch { std.sys.IoError { .. } => return 1 }
     defer std.sys.SignalWatcher.close(move signals) ?? ()
     loop {
         let cmd = std.sys.command(own)
@@ -78,7 +78,7 @@ priv fn supervise(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Process, 
         for a in args[1..] { cmd.args.push(a.clone()) }
         // A group of its own lets one call end the worker and every ffmpeg it started.
         let options = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Inherit, stderr: .Inherit, own_group: true, reset_sigpipe: true }
-        let child = std.sys.spawn_io(cmd, options) catch { _ => return 1 }
+        let child = std.sys.spawn_io(cmd, options) catch { std.sys.IoError { .. } => return 1 }
         let ended: Option<std.sys.Exit> = .None
         while ended is .None {
             let got = std.sys.Signals.wait(signals, .Some(400_000_000)) ?? Option<std.sys.Signal>.None

@@ -55,8 +55,8 @@ pub fn run(o: Options) needs {
         while !hub.with({ mut s => s.stopping }) {
             let fd = std.sys.Net.accept(door) catch {
                 // Out of file descriptors, most likely: let some close.
-                _ => {
-                    std.time.sleep(std.time.millis(50))
+                std.sys.IoError { .. } => {
+                    std.tasks.sleep(std.time.millis(50)) ?? ()
                     continue
                 },
             }

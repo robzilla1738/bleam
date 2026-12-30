@@ -62,6 +62,6 @@ One app, written once, decides everything about what is on screen. Small hosts s
 | `apple` | The iPhone, iPad and Apple TV host |
 | `api` | What the server and the app say to each other |
 
-Run the tests with `blood test .` in a package's folder.
+`scripts/check.sh` runs the tests, the linter and a search for unused code, as GitHub does for each change.
 
 The typeface is [Archivo](https://github.com/Omnibus-Type/Archivo), under the SIL Open Font License. `vendor/objc` comes from the Blood project, under the MIT licence.

@@ -156,6 +156,7 @@ priv fn edit_start(b: [u8], trak: Part) -> i64 {
 }
 
 /// A cursor over a table of `(count, value)` runs.
+@derive(Copy)
 priv struct Runs {
     table: Part
     n: u64 = 0
