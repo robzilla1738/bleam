@@ -23,12 +23,20 @@ pub fn home(mut v: stage.Ui<Msg>, a: App, l: Look) {
             },
             .Ready(h) => if h.shelves.len() == 0 { welcome_home(mut v, a, l) } else {
                 v.col(stage.Style { gap: (if l.form is .Phone { 30.0f32 } else { 38.0f32 }) * l.k, pad: stage.edges(0.0, 0.0, l.foot(), 0.0) }) { mut v =>
+                    let gathered = a.of_kind("collection")
+                    let shown = gathered.len() == 0
                     for s in h.shelves {
+                        // Collections come after what is new and before the genres.
+                        if !shown && s.id.starts_with("genre-") {
+                            decks(mut v, a, l, "Collections", gathered, .Some(Msg.Go(.Collections)))
+                            shown = true
+                        }
                         if s.id == "hero" { hero(mut v, a, l, s.items) } else {
                             let library = if s.id.starts_with("library-") { std.num.parse_i64(s.id[8..]) ?? 0 } else { 0 }
                             shelf(mut v, a, l, s, if library > 0 { Option<Msg>.Some(Msg.Go(.Library(library))) } else { Option<Msg>.None })
                         }
                     }
+                    if !shown { decks(mut v, a, l, "Collections", gathered, .Some(Msg.Go(.Collections))) }
                 }
             },
         }
@@ -144,20 +152,23 @@ priv fn columns(l: Look, wide: bool) -> (u64, f32) {
     (n.to_u64(), ((room - l.gap * (n - 1.0)) / n).floor())
 }
 
-/// Tiles in rows.
-priv fn tiles(mut v: stage.Ui<Msg>, a: App, l: Look, items: Vec<bleam.api.Card>, wide: bool, focus: bool = false) {
+/// `n` things in rows across the page. `tile` draws one, given which it is and how wide.
+pub fn grid_of(mut v: stage.Ui<Msg>, l: Look, n: u64, wide: bool, tile: (mut stage.Ui<Msg>, u64, f32) -> ()) {
     let c = columns(l, wide)
     v.col(stage.Style { pad: stage.sides(l.gutter, 0.0), gap: (if l.form is .Phone { 18.0f32 } else { 26.0f32 }) * l.k }) { mut v =>
         let at: u64 = 0
-        while at < items.len() {
+        while at < n {
             v.keyed("row$at")
-            v.row(stage.Style { gap: l.gap, align: .Start }) { mut v =>
-                for i in at..at + c.0 {
-                    if i < items.len() { if wide { wide_tile(mut v, a, l, items[i], c.1, false, focus && i == 0) } else { poster_tile(mut v, a, l, items[i], c.1, focus && i == 0) } }
-                }
-            }
+            v.row(stage.Style { gap: l.gap, align: .Start }) { mut v => for i in at..at + c.0 { if i < n { tile(mut v, i, c.1) } } }
             at += c.0
         }
+    }
+}
+
+/// Titles in rows.
+priv fn tiles(mut v: stage.Ui<Msg>, a: App, l: Look, items: Vec<bleam.api.Card>, wide: bool, focus: bool = false) {
+    grid_of(mut v, l, items.len(), wide) { mut v, i, width =>
+        if wide { wide_tile(mut v, a, l, items[i], width, false, focus && i == 0) } else { poster_tile(mut v, a, l, items[i], width, focus && i == 0) }
     }
 }
 
@@ -196,22 +207,32 @@ pub fn library(mut v: stage.Ui<Msg>, a: App, l: Look, id: i64) {
     }
 }
 
-/// All libraries on one page, for screens without room to list them in the navigation.
+/// All libraries and the collections, for screens without room to list them in the navigation.
 pub fn browse(mut v: stage.Ui<Msg>, a: App, l: Look) {
     v.col(stage.Style { gap: 10.0 }) { mut v =>
+        let gathered = a.of_kind("collection")
+        if gathered.len() > 0 {
+            let art = match cover_card(gathered[0]) { .Some(c) => c.wide.clone(), .None => "" }
+            band(mut v, a, l, "Collections", count(gathered.len().to_i64(), "collection", "collections"), art, .Go(.Collections))
+        }
         for x in a.libraries {
             let art = ""
             if a.home is .Ready(h) { for s in h.shelves { if s.id == "library-${x.id}" && s.items.len() > 0 { art = s.items[0].wide.clone() } } }
-            v.tap(stage.Tap { send: .Go(.Library(x.id)), label: x.name.clone() }, stage.Style { h: .Px(92.0), radius: 14.0, clip: true, fill: .Flat(l.panel), align: .Center, hover: .Glow }) { mut v =>
-                v.stack(stage.Style { pin: stage.cover() }) { mut v =>
-                    if art != "" { v.image(a.picture(art, l.w), stage.Style { pin: stage.cover() }) }
-                    v.stack(stage.Style { pin: stage.cover(), fill: .Fade { angle: 90.0, from: DARK.fade(0.86), to: DARK.fade(0.18) } }) { _ => }
-                }
-                v.col(stage.Style { pad: stage.sides(20.0, 0.0), gap: 2.0, grow: 1.0 }) { mut v =>
-                    v.text(x.name, one_line(l.display(21.0)))
-                    v.text(count(x.count, "title", "titles"), one_line(l.small()))
-                }
-            }
+            band(mut v, a, l, x.name, count(x.count, "title", "titles"), art, .Go(.Library(x.id)))
+        }
+    }
+}
+
+/// A wide button with a picture behind it.
+priv fn band(mut v: stage.Ui<Msg>, a: App, l: Look, name: str, under: str, art: str, send: Msg) {
+    v.tap(stage.Tap { send: send.clone(), label: name.clone() }, stage.Style { h: .Px(92.0), radius: 14.0, clip: true, fill: .Flat(l.panel), align: .Center, hover: .Glow }) { mut v =>
+        v.stack(stage.Style { pin: stage.cover() }) { mut v =>
+            if art != "" { v.image(a.picture(art, l.w), stage.Style { pin: stage.cover() }) }
+            v.stack(stage.Style { pin: stage.cover(), fill: .Fade { angle: 90.0, from: DARK.fade(0.86), to: DARK.fade(0.18) } }) { _ => }
+        }
+        v.col(stage.Style { pad: stage.sides(20.0, 0.0), gap: 2.0, grow: 1.0 }) { mut v =>
+            v.text(name, one_line(l.display(21.0)))
+            v.text(under, one_line(l.small()))
         }
     }
 }
@@ -245,13 +266,24 @@ pub fn search(mut v: stage.Ui<Msg>, a: App, l: Look) {
     }
 }
 
+/// What someone keeps: their playlists, and what they want to watch later.
 pub fn list(mut v: stage.Ui<Msg>, a: App, l: Look) {
     leaf(mut v, a, l, "/list", .None) { mut v =>
         page_title(mut v, l, "My list", "")
-        match a.list {
-            .Waiting => pending(mut v, l),
-            .Failed(why) => blank(mut v, l, "warning", "Your list didn't open", why, .Some(("Try again", Msg.Retry))),
-            .Ready(p) => if p.items.len() == 0 { blank(mut v, l, "plus", "Save something for later", "Choose “My list” on a film or show, and it waits for you here on every screen.", .None) } else { tiles(mut v, a, l, p.items, false, true) },
+        v.col(stage.Style { gap: 34.0 * l.k }) { mut v =>
+            decks(mut v, a, l, "Playlists", a.of_kind("playlist"), .None, true)
+            v.col(stage.Style { gap: (if l.form is .Tv { 24.0f32 } else { 14.0f32 }) * l.k }) { mut v =>
+                v.row(stage.Style { pad: stage.sides(l.gutter, 0.0) }) { mut v => v.text("Watch later", l.heading()) }
+                match a.list {
+                    .Waiting => pending(mut v, l),
+                    .Failed(why) => blank(mut v, l, "warning", "Your list didn't open", why, .Some(("Try again", Msg.Retry))),
+                    .Ready(p) => if p.items.len() > 0 { tiles(mut v, a, l, p.items, false) } else {
+                        v.row(stage.Style { pad: stage.sides(l.gutter, 0.0) }) { mut v =>
+                            v.text("Choose “Add to my list” on a film or show, and it waits for you here on every screen.", l.body(), stage.Style { max_w: 520.0 * l.k })
+                        }
+                    },
+                }
+            }
         }
         v.gap(l.foot())
     }

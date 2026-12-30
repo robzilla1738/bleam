@@ -89,6 +89,23 @@ pub fn migrations() -> Vec<sql.Migration> {
             ALTER TABLE items ADD COLUMN looked INTEGER NOT NULL DEFAULT 0;
             ALTER TABLE items ADD COLUMN own_wide INTEGER NOT NULL DEFAULT 0;
             """ },
+        // Films are read again once, for the series their details name: from the files beside them, or by
+        // looking them up again where that is where their details came from.
+        sql.Migration { version: 5, name: "collections", up: """
+            CREATE TABLE collections(
+                id INTEGER PRIMARY KEY, kind TEXT NOT NULL, user INTEGER REFERENCES users(id) ON DELETE CASCADE,
+                match_key TEXT NOT NULL DEFAULT '', title TEXT NOT NULL, overview TEXT NOT NULL DEFAULT '', made_at INTEGER NOT NULL
+            );
+            CREATE INDEX collections_by_key ON collections(match_key);
+            CREATE TABLE members(
+                collection INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+                item INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+                ord INTEGER NOT NULL DEFAULT 0, found INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(collection, item)
+            );
+            CREATE INDEX members_by_item ON members(item);
+            UPDATE items SET detailed = 0 WHERE kind = 'movie' AND looked = 0;
+            UPDATE items SET looked = 0 WHERE kind = 'movie' AND looked > 0;
+            """ },
     ]
 }
 

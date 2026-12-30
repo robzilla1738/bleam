@@ -1,0 +1,131 @@
+namespace bleam.server.catalog
+
+/// Two film libraries and a show, an owner who sees everything, and Bo who sees only the first library.
+priv fn stock() needs { sql.Db } fails { sql.Error } {
+    let _ = sql.migrate(bleam.server.schema.migrations())?
+    let _ = sql"INSERT INTO users(id, name, name_key, password, owner, created_at) VALUES(1, 'Ada', 'ada', '', 1, 0), (2, 'Bo', 'bo', '', 0, 0)".exec()?
+    let _ = sql"INSERT INTO libraries(id, name, kind, paths, created_at) VALUES(1, 'Films', 'movies', '[]', 0), (2, 'Late films', 'movies', '[]', 0), (3, 'Shows', 'shows', '[]', 0)".exec()?
+    for f in [(10i64, 1i64, "Paper Moons", 2_023i64), (11, 1, "Eleven Lanterns", 2_019), (12, 2, "Night Ferry", 2_020), (13, 1, "Red Static", 2_016)] {
+        let _ = sql"INSERT INTO items(id, library, kind, match_key, title, sort_title, year, added_at, duration) VALUES(${f.0}, ${f.1}, 'movie', '', ${f.2}, ${f.2}, ${f.3}, ${f.0}, 60000)".exec()?
+    }
+    let _ = sql"INSERT INTO items(id, library, kind, match_key, title, sort_title, added_at) VALUES(20, 3, 'show', '', 'Small Hours', 'Small Hours', 1)".exec()?
+    let _ = sql"INSERT INTO items(id, library, kind, parent, show, season, match_key, title, sort_title, added_at) VALUES(21, 3, 'season', 20, 20, 1, '', 'Season 1', '', 1)".exec()?
+    for e in [(22i64, 1i64), (23, 2), (24, 3)] {
+        let _ = sql"INSERT INTO items(id, library, kind, parent, show, season, episode, match_key, title, sort_title, added_at) VALUES(${e.0}, 3, 'episode', 21, 20, 1, ${e.1}, '', 'Part', '', 1)".exec()?
+    }
+}
+
+priv fn ada() -> Lens { Lens { user: 1, libraries: [1, 2, 3], owner: true, key: "k" } }
+priv fn bo() -> Lens { Lens { user: 2, libraries: [1], key: "k" } }
+
+priv fn ids(items: Vec<bleam.api.Card>) -> Vec<i64> {
+    let out: Vec<i64> = []
+    for c in items { out.push(c.id) }
+    out
+}
+
+/// Each of these answers the status it is turned down with, or 200.
+priv fn opens(lens: Lens, title: i64) -> u16 needs { sql.Db } fails { sql.Error } {
+    let _ = item(lens, title) catch { bleam.server.auth.Refused { status, .. } => return status, e => fail e }
+    200
+}
+
+priv fn opens_library(lens: Lens, id: i64) -> u16 needs { sql.Db } fails { sql.Error } {
+    let _ = library(lens, id, "movies", Filter {}) catch { bleam.server.auth.Refused { status, .. } => return status, e => fail e }
+    200
+}
+
+priv fn opens_collection(lens: Lens, id: i64) -> u16 needs { sql.Db } fails { sql.Error } {
+    let _ = collection(lens, id) catch { bleam.server.auth.Refused { status, .. } => return status, e => fail e }
+    200
+}
+
+priv fn makes(lens: Lens, kind: str, title: str) -> u16 needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let _ = make(lens, bleam.api.CollectionDraft { kind: kind.clone(), title: title.clone() }) catch { bleam.server.auth.Refused { status, .. } => return status, e => fail e }
+    200
+}
+
+priv fn puts(lens: Lens, id: i64, title: i64) -> u16 needs { sql.Db } fails { sql.Error } {
+    put(lens, id, title, true) catch { bleam.server.auth.Refused { status, .. } => return status, e => fail e }
+    200
+}
+
+priv fn everything(shelves: Vec<bleam.api.Shelf>) -> Vec<i64> {
+    let out: Vec<i64> = []
+    for s in shelves { for c in s.items { out.push(c.id) } }
+    out
+}
+
+test "nothing outside someone's libraries shows anywhere" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        stock()?
+        assert everything(search(ada(), "night ferry")?.shelves) == [12]
+        assert everything(search(bo(), "night ferry")?.shelves) == []
+        for id in everything(home(bo())?.shelves) { assert id == 10 || id == 11 || id == 13 }
+        assert everything(home(ada())?.shelves).contains(12)
+        let _ = sql"INSERT INTO watchlist(user, item, added_at) VALUES(2, 12, 0), (2, 13, 0)".exec()?
+        assert ids(watchlist(bo())?.items) == [13]
+        assert item(bo(), 11)?.title == "Eleven Lanterns"
+        assert opens(bo(), 12)? == 404
+        assert opens_library(bo(), 2)? == 404
+    }
+}
+
+test "films say which series they are part of, and one film is no series yet" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        stock()?
+        belong(10, "Lantern Tales", "Two of them.")?
+        assert collections(ada())?.collections.len() == 0
+        belong(11, "lantern tales", "")?
+        let all = collections(ada())?.collections
+        assert all.len() == 1 && all[0].title == "Lantern Tales" && all[0].overview == "Two of them." && all[0].count == 2
+        // Earliest first, until someone arranges them.
+        assert ids(all[0].items) == [11, 10]
+        let d = detail(bo(), 10)?
+        assert d.collections.len() == 1 && d.within == [all[0].id] && !d.collections[0].mine
+        // A guest with a link to one of them learns nothing about the other.
+        assert detail(Lens { user: 0, libraries: [1], key: "k" }, 10)?.collections.len() == 0
+        belong(10, "", "")?
+        assert collections(ada())?.collections.len() == 0
+    }
+}
+
+test "a collection is the owner's to change, and shows only what each person can open" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        stock()?
+        assert makes(bo(), "collection", "Night")? == 403
+        let c = make(ada(), bleam.api.CollectionDraft { kind: "collection", title: " Night ", items: [12, 10, 22] })?
+        assert c.title == "Night" && ids(c.items) == [20, 12, 10]
+        assert ids(collection(bo(), c.id)?.items) == [10]
+        assert puts(bo(), c.id, 11)? == 403
+        assert ids(arrange(ada(), c.id, [10, 20])?.items) == [10, 20, 12]
+        put(ada(), c.id, 11, true)?
+        assert ids(collection(ada(), c.id)?.items) == [10, 20, 12, 11]
+        // With nothing left that Bo can open, it isn't there for Bo.
+        put(ada(), c.id, 10, false)?
+        put(ada(), c.id, 11, false)?
+        assert collections(bo())?.collections.len() == 0
+        assert opens_collection(bo(), c.id)? == 404
+    }
+}
+
+test "a playlist is one person's own, keeps its order, and takes a show as its episodes" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        stock()?
+        let p = make(bo(), bleam.api.CollectionDraft { title: "Friday", items: [13, 10] })?
+        assert ids(p.items) == [13, 10] && p.mine && p.duration == 120_000
+        put(bo(), p.id, 11, true)?
+        put(bo(), p.id, 13, true)?
+        assert ids(collection(bo(), p.id)?.items) == [13, 10, 11]
+        assert collections(ada())?.collections.len() == 0
+        assert opens_collection(ada(), p.id)? == 404
+        assert puts(bo(), p.id, 12)? == 404
+        assert makes(bo(), "playlist", "  ")? == 400
+        let mine = make(ada(), bleam.api.CollectionDraft { title: "Shows", items: [20] })?
+        assert ids(mine.items) == [22, 23, 24] && detail(ada(), 20)?.within == [mine.id] && detail(ada(), 23)?.within == [mine.id]
+        put(ada(), mine.id, 21, false)?
+        assert collection(ada(), mine.id)?.count == 0
+        drop_collection(bo(), p.id)?
+        assert collections(bo())?.collections.len() == 0
+    }
+}

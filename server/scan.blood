@@ -183,7 +183,7 @@ pub struct Bare { pub id: i64, pub kind: str, pub title: str, pub year: i64, pub
 /// Gives every item that lacks them its details and artwork: episodes first, so a show can borrow
 /// a frame from one of them.
 priv fn dress(library: i64, setup: Setup, hub: std.sync.Mutex<bleam.server.hub.State>)
-    needs { sql.Db, std.sys.Fs, std.sys.Process } fails { sql.Error }
+    needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process } fails { sql.Error }
 {
     let waiting = sql"SELECT id, kind, title, year, season, show, locked FROM items WHERE library = $library AND detailed = 0
         ORDER BY kind IN ('season', 'show'), id".query_as<Bare>()?
@@ -197,7 +197,7 @@ priv fn dress(library: i64, setup: Setup, hub: std.sync.Mutex<bleam.server.hub.S
 priv struct Source { path: str, probe: str }
 
 /// Reads details and artwork for one item.
-priv fn one(b: Bare, setup: Setup) needs { sql.Db, std.sys.Fs, std.sys.Process } fails { sql.Error } {
+priv fn one(b: Bare, setup: Setup) needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process } fails { sql.Error } {
     let files = match b.kind {
         "show" => sql"SELECT f.path, f.probe FROM files f JOIN items e ON e.id = f.item WHERE e.show = ${b.id} ORDER BY e.season = 0, e.season, e.episode LIMIT 1".query_as<Source>()?,
         "season" => sql"SELECT f.path, f.probe FROM files f JOIN items e ON e.id = f.item WHERE e.parent = ${b.id} ORDER BY e.episode LIMIT 1".query_as<Source>()?,
@@ -221,6 +221,7 @@ priv fn one(b: Bare, setup: Setup) needs { sql.Db, std.sys.Fs, std.sys.Process }
     let nfo = bleam.server.nfo.parse(text)
     // A title its owner corrected keeps the correction.
     if text != "" && !b.locked { describe(b, nfo)? }
+    if b.kind == "movie" { bleam.server.catalog.belong(b.id, nfo.series, nfo.series_about)? }
 
     // Names such as `poster.jpg` belong to the whole folder, so they only count when it holds one title.
     let alone = b.kind == "show" || (b.kind == "movie" && videos_in(entries) == 1)

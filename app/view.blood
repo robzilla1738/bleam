@@ -9,6 +9,7 @@ fn lighting(a: App) -> Look {
     match a.page() {
         .Home => if a.featured() is .Some(c) { return lit(a, c.tint, c.glow) },
         .Title(id) => if a.title(id) is .Some(d) { return lit(a, d.card.tint, d.card.glow) },
+        .Collection(id) => if a.collection(id) is .Some(c) { if cover_card(c) is .Some(x) { return lit(a, x.tint, x.glow) } },
         .Shared(_) => if a.shared is .Ready(s) { return lit(a, s.detail.card.tint, s.detail.card.glow) },
         .Player => if a.on() { return lit(a, a.playing[0].info.item.tint, a.playing[0].info.item.glow) },
         _ => {},
@@ -27,6 +28,7 @@ fn screen(mut v: stage.Ui<Msg>, a: App) {
                 .Start => if a.home is .Failed(why) { v.col(stage.Style { pin: stage.cover(), justify: .Center }) { mut v => blank(mut v, l, "warning", "The server didn't answer", why, .Some(("Try again", Msg.Retry))) } } else { pending(mut v, l) },
                 .Connect => connect(mut v, a, l), .Setup => setup(mut v, a, l), .SignIn => sign_in(mut v, a, l), .Join(code) => join(mut v, a, l, code), .Pair => pair(mut v, a, l),
                 .Home => home(mut v, a, l), .Library(id) => library(mut v, a, l, id), .Title(id) => title(mut v, a, l, id), .Search => search(mut v, a, l), .List => list(mut v, a, l),
+                .Collections => collections(mut v, a, l), .Collection(id) => collection(mut v, a, l, id),
                 .You => you(mut v, a, l), .Server(t) => server(mut v, a, l, t), .Shared(token) => guest(mut v, a, l, token),
                 .Player => player(mut v, a, l),
             }
@@ -47,8 +49,11 @@ fn inside(p: Page) -> bool { !(p is .Start | .Connect | .Setup | .SignIn | .Join
 /// Which way around the page belongs to.
 fn place_of(a: App, p: Page) -> Page {
     match p {
-        // A title belongs to wherever it was opened from.
-        .Title(_) => { for i in 0..a.pages.len() { let q = a.pages[a.pages.len() - 1 - i]; if !(q is .Title(_)) { return q.clone() } }; .Home },
+        // A title or a collection belongs to wherever it was opened from.
+        .Title(_) | .Collection(_) => {
+            for i in 0..a.pages.len() { let q = a.pages[a.pages.len() - 1 - i]; if !(q is .Title(_) | .Collection(_)) { return q.clone() } }
+            .Home
+        },
         .Server(_) => .Server(.Activity),
         _ => p.clone(),
     }
@@ -82,7 +87,9 @@ priv fn masthead(mut v: stage.Ui<Msg>, a: App, l: Look, page: Page) {
             nav(mut v, l, "Home", at == .Home, .Tab(.Home))
             let room = if l.w < 1_000.0 { 2u64 } else if l.w < 1_300.0 { 4u64 } else { 6u64 }
             for i in 0..a.libraries.len() { if i < room { nav(mut v, l, a.libraries[i].name, at == .Library(a.libraries[i].id), .Tab(.Library(a.libraries[i].id))) } }
-            if a.libraries.len() > room { nav(mut v, l, "More", false, .Open(.Browse)) }
+            let gathered = a.of_kind("collection").len() > 0
+            if gathered && l.w >= 1_100.0 { nav(mut v, l, "Collections", at == .Collections, .Tab(.Collections)) }
+            if a.libraries.len() > room || (gathered && l.w < 1_100.0) { nav(mut v, l, "More", at == .Collections, .Open(.Browse)) }
             nav(mut v, l, "My list", at == .List, .Tab(.List))
             v.space()
             bare(mut v, l, "search", "Search", at == .Search, .Tab(.Search))
@@ -115,12 +122,12 @@ priv fn tabs(mut v: stage.Ui<Msg>, a: App, l: Look, page: Page) {
     v.keyed("tabs")
     v.row(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), bottom: .Some(0.0) }), h: .Px(58.0 + l.bottom), pad: stage.edges(0.0, 8.0, l.bottom, 8.0), fill: .Flat(l.paper.fade(0.78)), blur: 22.0, align: .Center, ease: 700 }) { mut v =>
         foot(mut v, l, "home", "Home", at == .Home, .Tab(.Home))
-        foot(mut v, l, "library", "Libraries", at is .Library(_), .Open(.Browse))
+        foot(mut v, l, "library", "Libraries", at is .Library(_) | .Collections, .Open(.Browse))
         foot(mut v, l, "search", "Search", at == .Search, .Tab(.Search))
         foot(mut v, l, "bookmark", "My list", at == .List, .Tab(.List))
         foot(mut v, l, "person", "You", at == .You || at is .Server(_), .Tab(.You))
     }
-    if (a.pages.len() > 1 || page is .Title(_)) && !(page is .Home | .Library(_) | .Search | .List | .You) {
+    if (a.pages.len() > 1 || page is .Title(_) | .Collection(_)) && !(page is .Home | .Library(_) | .Search | .List | .Collections | .You) {
         v.keyed("back")
         v.tap(stage.Tap { send: .Back, label: "Back" }, stage.Style { pin: .Some(stage.Pin { left: .Some(12.0), top: .Some(l.top + 8.0) }), w: .Px(40.0), h: .Px(40.0), radius: 20.0, align: .Center, justify: .Center, fill: .Flat(l.paper.fade(0.55)), blur: 16.0, enter: .Fade }) { mut v => v.icon("chevron-left", 18.0, l.ink) }
     } else if page is .Home {
@@ -155,7 +162,8 @@ pub fn App.name_of_page(a: App) -> str {
     let here = match a.page() {
         .Library(id) => { let name = ""; for x in a.libraries { if x.id == id { name = x.name.clone() } }; name },
         .Title(id) => match a.title(id) { .Some(d) => if d.card.show_title != "" { "${d.card.show_title}, ${d.card.title}" } else { d.card.title.clone() }, .None => "" },
-        .Search => "Search", .List => "My list", .You => "You", .Server(t) => tab_name(t),
+        .Search => "Search", .List => "My list", .Collections => "Collections",
+        .Collection(id) => match a.collection(id) { .Some(c) => c.title.clone(), .None => "" }, .You => "You", .Server(t) => tab_name(t),
         .Player => if a.on() { a.playing[0].info.item.title.clone() } else { "" },
         .Shared(_) => match a.shared { .Ready(s) => s.detail.card.title.clone(), _ => "" },
         _ => "",

@@ -78,6 +78,7 @@ pub struct Page {
     pub aggregate_credits: Option<Crowd> = .None
     pub release_dates: Option<Countries> = .None
     pub content_ratings: Option<Countries> = .None
+    pub belongs_to_collection: Option<Named> = .None
 }
 
 @derive(std.Json)
@@ -119,6 +120,7 @@ pub fn details(p: Page) -> bleam.server.nfo.Nfo {
     let n = bleam.server.nfo.Nfo {
         title: if p.title is .Some(t) { t.clone() } else { p.name.clone() ?? "" }, overview: p.overview.clone() ?? "", tagline: p.tagline.clone() ?? "",
         year: year_of(date), released: date ?? "", score: p.vote_average ?? 0.0, tmdb: p.id,
+        series: match p.belongs_to_collection { .Some(c) => c.name.clone(), .None => "" },
     }
     for g in p.genres { if g.name != "" { n.genres.push(g.name.clone()) } }
     let houses = if p.networks.len() > 0 { p.networks.clone() } else { p.production_companies.clone() }
@@ -233,7 +235,7 @@ pub fn library(library: i64, data: str, key: str, hub: std.sync.Mutex<bleam.serv
 }
 
 /// Writes what a film or show lacks.
-priv fn fill(g: Gap, p: Page, data: str) needs { http.Client, sql.Db, std.sys.Fs, std.sys.Process } fails { sql.Error } {
+priv fn fill(g: Gap, p: Page, data: str) needs { http.Client, sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process } fails { sql.Error } {
     let n = details(p)
     // The database knows the hyphens and accents a file name drops.
     let same = !g.locked && bleam.server.names.match_key(n.title) == bleam.server.names.match_key(g.title)
@@ -251,6 +253,8 @@ priv fn fill(g: Gap, p: Page, data: str) needs { http.Client, sql.Db, std.sys.Fs
         for name in n.genres { let _ = sql"INSERT OR IGNORE INTO genres(item, name) VALUES(${g.id}, $name)".exec()? }
     }
     if none("credits", g.id)? { bleam.server.scan.credit(g.id, n)? }
+
+    if g.kind == "movie" && n.series != "" && !bleam.server.catalog.belongs(g.id)? { bleam.server.catalog.belong(g.id, n.series, "")? }
 
     let poster = if g.poster == "" { picture(g.id, "poster", p.poster_path, data) } else { "" }
     let wide = if g.own_wide { "" } else { picture(g.id, "wide", p.backdrop_path, data) }

@@ -315,6 +315,8 @@ priv fn panel(mut v: stage.Ui<Msg>, a: App, l: Look) {
                 }
             }
         },
+        .Gather(id) => gather_panel(mut v, a, l, id),
+        .Collection(id) => collection_panel(mut v, a, l, id),
         .Browse => {
             panel_title(mut v, l, "Libraries", "")
             browse(mut v, a, l)

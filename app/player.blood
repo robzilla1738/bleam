@@ -95,7 +95,7 @@ priv fn controls(mut v: stage.Ui<Msg>, a: App, l: Look, p: Playing) {
                 v.space()
                 // The system draws this one, and knows which screens are near.
                 if a.env.device is .Phone { v.row(stage.Style { w: .Px(44.0), h: .Px(44.0), align: .Center, justify: .Center }) { mut v => v.icon("airplay", 30.0, l.ink) } }
-                if p.info.next is .Some(_) { tool(mut v, l, "next", "Next episode", .Next, false) }
+                if p.info.next is .Some(_) { tool(mut v, l, "next", "Play what comes next", .Next, false) }
                 if p.info.subtitles.len() > 0 { tool(mut v, l, "captions", "Captions", .Pull(.Captions), false, p.captions >= 0 || p.menu is .Captions) }
                 if p.info.audio_tracks.len() > 1 { tool(mut v, l, "audio", "Sound", .Pull(.Audio), false, p.menu is .Audio) }
                 tool(mut v, l, "tune", "Quality", .Pull(.Quality), false, p.menu is .Quality)
@@ -230,7 +230,7 @@ priv fn option(mut v: stage.Ui<Msg>, l: Look, label: str, about: str, on: bool, 
     }
 }
 
-/// What the player suggests at this moment: skipping an intro, or the next episode.
+/// What the player suggests at this moment: skipping an intro, or what comes next.
 priv fn offers(mut v: stage.Ui<Msg>, a: App, l: Look, p: Playing, shown: bool) {
     let foot: f32 = (if shown { 140.0f32 } else { 44.0f32 }) + l.bottom
     if skippable(p) is .Some(x) {
@@ -242,7 +242,7 @@ priv fn offers(mut v: stage.Ui<Msg>, a: App, l: Look, p: Playing, shown: bool) {
             frame(mut v, a, of(l, n), n, 148.0, false)
             v.col(stage.Style { grow: 1.0, gap: 8.0 }) { mut v =>
                 v.col(stage.Style { gap: 1.0 }) { mut v =>
-                    v.text("Next, ${place(n)}", one_line(l.small()))
+                    v.text(if n.kind == "episode" { "Next, ${place(n)}" } else { "Next" }, one_line(l.small()))
                     v.text(n.title, one_line(l.strong()))
                 }
                 v.row(stage.Style { gap: 6.0 }) { mut v =>

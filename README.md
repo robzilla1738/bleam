@@ -8,7 +8,9 @@ Your own films and shows, on every screen. Bleam is a media server you run at ho
 
 **Host libraries.** Point Bleam at folders of films, shows and home videos. It reads titles, years and episode numbers from file names, uses the NFO files and pictures you already have, and looks for changes on its own. Titles without a poster get one drawn for them, in colours taken from the film.
 
-**Watch anywhere.** A device gets the original file whenever it can play it. If only the container or the sound is a problem, the picture is passed on untouched. Everything else is converted while you watch. Subtitles, several audio tracks, chapters, skipping intros and the next episode are all there, and every device knows where you stopped.
+**Watch anywhere.** A device gets the original file whenever it can play it. If only the container or the sound is a problem, the picture is passed on untouched. Everything else is converted while you watch. Subtitles, several audio tracks, chapters, skipping intros and the next episode are all there, and every device knows where you stopped. Rest on the timeline, or drag along it, to see a small picture of what is there.
+
+**Put things in order.** Films that belong to a series are gathered into collections by themselves, from the details beside them or from The Movie Database. Everyone can make playlists of films and episodes, arrange them, and play them through or shuffled.
 
 **Share.** Invite people with a link and choose which libraries they see and whether they may download. Send one title to someone without an account, with a link that ends when you say. See who is watching, on what and how it reaches them, and stop it if you need to.
 

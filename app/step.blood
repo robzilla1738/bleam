@@ -82,12 +82,28 @@ pub fn App.step(mut a: App, msg: Msg) -> Vec<Effect> {
         },
         .Forget => a.leave_server(mut fx),
 
-        .Play(id) => a.request_play(mut fx, id, -1, ""),
+        .Play(id) => {
+            a.queue = []
+            a.request_play(mut fx, id, -1, "")
+        },
         .PlayFrom(id) => {
+            a.queue = []
             a.resume = 0
             a.request_play(mut fx, id, -1, "")
         },
-        .PlayShared(token, id) => a.request_play(mut fx, id, -1, token),
+        .PlayShared(token, id) => {
+            a.queue = []
+            a.request_play(mut fx, id, -1, token)
+        },
+        .PlayAll(id, mixed) => if a.collection(id) is .Some(c) {
+            if mixed { a.resume = 0 }
+            let items = if mixed { shuffled(c.items, a.env.now) } else { c.items.clone() }
+            a.play_queue(mut fx, items, if mixed { 0 } else { first_of(c.items) })
+        },
+        .PlayIn(id, item) => if a.collection(id) is .Some(c) { a.play_queue(mut fx, c.items, c.items.find_index({ x => x.id == item }) ?? 0) },
+        .Put(id, item, on) => a.put_in(mut fx, id, item, on),
+        .Shift(id, item, by) => a.shift(mut fx, id, item, by),
+        .Arrange(on) => a.arranging = on,
         .Watched(id, on) => {
             a.sheet = .None
             a.ask(mut fx, .Marked(id), "POST", "/api/items/$id/watched", std.json.encode(bleam.api.Flag { on }))
@@ -266,6 +282,14 @@ fn App.answered(mut a: App, mut fx: Vec<Effect>, want: Want, body: str) -> bool 
             let .Some(p) = read<bleam.api.Page>(body) else { return false }
             a.list = .Ready(p)
         },
+        .Collections => {
+            let .Some(c) = read<bleam.api.Collections>(body) else { return false }
+            a.collections = c.collections
+        },
+        .Collection(_) | .CollectionMade | .CollectionSaved | .Collected(_, _) => {
+            let .Some(c) = read<bleam.api.Collection>(body) else { return false }
+            a.collected(mut fx, want, c)
+        },
         .Play | .PlayShared(_) => {
             let .Some(p) = read<bleam.api.PlayInfo>(body) else { return false }
             // The viewer may have gone back while the server was thinking.
@@ -370,6 +394,24 @@ fn App.answered(mut a: App, mut fx: Vec<Effect>, want: Want, body: str) -> bool 
     true
 }
 
+/// Keeps a collection's newest state, and says what became of it.
+fn App.collected(mut a: App, mut fx: Vec<Effect>, want: Want, c: bleam.api.Collection) {
+    let id = c.id
+    a.opened.retain({ x => x.id != id })
+    a.opened.push(c.clone())
+    match want {
+        .CollectionMade => {
+            let from = a.sheet.clone()
+            a.done("Made ${c.title}")
+            // Made while keeping a title: stay on that title's page. Made empty: show it.
+            if from is .Gather(item) { a.ask(mut fx, .Title(item), "GET", "/api/items/$item", "") } else { a.go(mut fx, .Collection(id)) }
+        },
+        .CollectionSaved => a.done("Saved"),
+        _ => {},
+    }
+    if !(want is .Collection(_)) { a.ask(mut fx, .Collections, "GET", "/api/collections", "") }
+}
+
 /// A form went through: close its panel and say so.
 fn App.done(mut a: App, text: str) {
     a.forms.busy = false
@@ -405,6 +447,16 @@ fn App.failed(mut a: App, mut fx: Vec<Effect>, want: Want, status: i64, body: st
         .Home => if !(a.home is .Ready(_)) { a.home = .Failed(why) },
         .Grid(id) => if a.grid(id) is .Some(i) { a.grids[i].busy = false; a.grids[i].error = why },
         .Title(_) => a.title_error = why,
+        .Collection(id) => {
+            a.opened.retain({ c => c.id != id })
+            a.title_error = why
+        },
+        // Show what the server has, not what was hoped for.
+        .Collected(id, item) => {
+            a.say(why, true)
+            a.ask(mut fx, .Title(item), "GET", "/api/items/$item", "")
+            if a.page() == .Collection(id) { a.visit(mut fx, .Collection(id)) }
+        },
         .Search(_) => a.results = .Failed(why),
         .List => a.list = .Failed(why),
         .Shared(_) => a.shared = .Failed(why),
@@ -517,6 +569,13 @@ fn App.sure(mut a: App, mut fx: Vec<Effect>, s: Sure) {
     a.sheet = .None
     match s {
         .DropLibrary(id) => a.ask(mut fx, .Gone, "DELETE", "/api/libraries/$id", ""),
+        .DropCollection(id) => {
+            a.opened.retain({ c => c.id != id })
+            if a.page() == .Collection(id) { a.drop_page() }
+            if a.pages.len() == 0 { a.pages = [.Home] }
+            fx.push(.Path { path: path_of(a.page()), push: false })
+            a.ask(mut fx, .Gone, "DELETE", "/api/collections/$id", "")
+        },
         .DropPerson(id) => a.ask(mut fx, .Gone, "DELETE", "/api/people/$id", ""),
         .DropDevice(id) => a.ask(mut fx, .Gone, "DELETE", "/api/devices/$id", ""),
         .DropShare(t) => a.ask(mut fx, .Shares, "DELETE", "/api/shares/$t", ""),

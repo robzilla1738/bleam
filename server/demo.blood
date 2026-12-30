@@ -9,6 +9,8 @@ priv struct Film {
     tagline: str, plot: str, director: str, cast: str
     scene: bleam.server.paint.Scene
     make: str = "mp4"
+    /// The series it is part of.
+    series: str = ""
 }
 
 priv fn scene(seed: u32, ground: bleam.server.paint.Ground, top: u32, low: u32, light: u32, near: u32, x: f64, y: f64, size: f64, horizon: f64, stars: f64 = 0.0, curtains: f64 = 0.0) -> bleam.server.paint.Scene {
@@ -35,12 +37,12 @@ priv fn films() -> Vec<Film> {
         Film { title: "Paper Moons", year: 2023, genres: "Family,Fantasy", minutes: 7, score: 8.2, rating: "G", make: "mkv",
             tagline: "Fold carefully. Somebody lives there.",
             plot: "When the moon goes missing, a lighthouse keeper's grandson folds a new one out of old charts. By morning there are eleven, and none of them agree who is real.",
-            director: "Hana Ito", cast: "Leo Marchetti:Pim,Greta Olufsen:Grandmother,Abel Osei:The First Moon",
+            director: "Hana Ito", series: "Lantern Tales", cast: "Leo Marchetti:Pim,Greta Olufsen:Grandmother,Abel Osei:The First Moon",
             scene: scene(47, .Ridges, 0x0b1030, 0x5a4a9a, 0xdfe6ff, 0x07091a, 0.0, 0.32, 0.20, 0.62, 1.0) },
         Film { title: "Glasshouse", year: 2024, genres: "Thriller,Mystery", minutes: 9, score: 7.6, rating: "R",
             tagline: "Forty floors. One reflection too many.",
             plot: "A night cleaner in an empty tower starts leaving notes for the figure she sees in the windows opposite. Somebody begins to write back.",
-            director: "Jonas Weir", cast: "Priya Raman:Lena,Viktor Stahl:The Tenant",
+            director: "Jonas Weir", series: "The Weir Nights", cast: "Priya Raman:Lena,Viktor Stahl:The Tenant",
             scene: scene(59, .City, 0x081a24, 0x1f6f72, 0x9fffe0, 0x03090d, -0.45, 0.20, 0.0, 0.46, 0.4) },
         Film { title: "The Quiet Orchard", year: 2018, genres: "Drama,Romance", minutes: 7, score: 7.7, rating: "PG", make: "vp9",
             tagline: "Some things only fruit in the second year.",
@@ -55,7 +57,7 @@ priv fn films() -> Vec<Film> {
         Film { title: "Eleven Lanterns", year: 2019, genres: "Animation,Fantasy", minutes: 6, score: 8.0, rating: "PG", make: "mkv",
             tagline: "Light one. Follow it.",
             plot: "On the longest night, a ferryman's daughter carries eleven lanterns to eleven doors that only open once a year.",
-            director: "Hana Ito", cast: "Mika Aalto:Suri,Benedikt Rowe:The Ferryman",
+            director: "Hana Ito", series: "Lantern Tales", cast: "Mika Aalto:Suri,Benedikt Rowe:The Ferryman",
             scene: scene(83, .Forest, 0x101a3a, 0x3f5fa8, 0xffc46b, 0x050a16, -0.10, 0.56, 0.035, 0.58, 0.9) },
         Film { title: "A Thin Blue Winter", year: 2015, genres: "Documentary,Adventure", minutes: 7, score: 7.8, rating: "PG",
             tagline: "Ninety days without a morning.",
@@ -70,7 +72,7 @@ priv fn films() -> Vec<Film> {
         Film { title: "Night Ferry", year: 2020, genres: "Thriller,Crime", minutes: 8, score: 7.0, rating: "R", make: "ac3",
             tagline: "Twelve passengers boarded. The manifest says thirteen.",
             plot: "A customs officer has one crossing to find out who isn't on the list, and why the crew keep setting a place for them.",
-            director: "Jonas Weir", cast: "Freya Lund:Officer Dahl,Marcus Bright:The Purser",
+            director: "Jonas Weir", series: "The Weir Nights", cast: "Freya Lund:Officer Dahl,Marcus Bright:The Purser",
             scene: scene(109, .Sea, 0x050b1c, 0x1c3a63, 0xcfe2ff, 0x02060f, -0.25, 0.22, 0.06, 0.52, 0.8) },
         Film { title: "The Cartographer's Garden", year: 2018, genres: "Drama,Family", minutes: 7, score: 7.5, rating: "PG",
             tagline: "He drew every path but the one home.",
@@ -114,7 +116,7 @@ pub fn make(root: str, minutes: i64, tell: (str) -> ()) needs { std.sys.Fs, std.
         let ext = match f.make { "mkv" | "hevc" | "ac3" => "mkv", "vp9" => "webm", _ => "mp4" }
         std.sys.Fs.write("$dir/$name.nfo", std.bytes.of_str(nfo("movie", About {
             title: f.title.clone(), year: f.year, genres: f.genres.clone(), score: f.score, rating: f.rating.clone(),
-            tagline: f.tagline.clone(), plot: f.plot.clone(), director: f.director.clone(), cast: f.cast.clone(),
+            tagline: f.tagline.clone(), plot: f.plot.clone(), director: f.director.clone(), cast: f.cast.clone(), series: f.series.clone(),
         })))?
         jobs.push(Job { path: "$dir/$name.$ext", scene: f.scene, minutes: if minutes > 0 { minutes } else { f.minutes }, make: f.make.clone(), title: f.title.clone() })
         if f.make == "mp4" {
@@ -254,13 +256,14 @@ priv fn stamp(ms: i64) -> str {
 }
 
 /// What an NFO file says. Names in `cast` are followed by a colon and a role.
-priv struct About { title: str, year: i64, genres: str, score: f64, rating: str, tagline: str = "", plot: str, director: str = "", cast: str }
+priv struct About { title: str, year: i64, genres: str, score: f64, rating: str, tagline: str = "", plot: str, director: str = "", cast: str, series: str = "" }
 
 priv fn nfo(root: str, a: About) -> str {
     let out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<$root>\n"
     out.push("  <title>${a.title}</title>\n  <year>${a.year}</year>\n  <plot>${a.plot}</plot>\n  <mpaa>${a.rating}</mpaa>\n  <rating>${a.score}</rating>\n")
     if a.tagline != "" { out.push("  <tagline>${a.tagline}</tagline>\n") }
     if a.director != "" { out.push("  <director>${a.director}</director>\n") }
+    if a.series != "" { out.push("  <set><name>${a.series}</name></set>\n") }
     for g in a.genres.split(",") { out.push("  <genre>$g</genre>\n") }
     for c in a.cast.split(",") {
         let parts = c.split(":")

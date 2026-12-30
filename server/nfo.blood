@@ -20,6 +20,9 @@ pub struct Nfo {
     pub directors: Vec<str> = []
     pub writers: Vec<str> = []
     pub tmdb: i64 = 0
+    /// The series of films this one is part of.
+    pub series: str = ""
+    pub series_about: str = ""
 }
 
 /// Reads `text`. A damaged file keeps whatever came before the damage.
@@ -60,6 +63,8 @@ pub fn parse(text: str) -> Nfo {
                     } else if tag == "actor" {
                         if actor.name != "" { out.cast.push(actor.clone()) }
                         actor = Person { name: "" }
+                    } else if parent == "set" {
+                        if tag == "name" { out.series = v } else if tag == "overview" { out.series_about = v }
                     } else if parent == "rating" && tag == "value" {
                         if out.score == 0.0 { out.score = std.num.parse_f64(v) ?? 0.0 }
                     } else if depth == 1 && v != "" { take(mut out, tag, v, uid) }
@@ -90,6 +95,7 @@ priv fn take(mut out: Nfo, tag: str, v: str, uid: str) {
         "genre" => { for g in v.split("/") { let one = g.trim(); if one != "" && !out.genres.contains(one) { out.genres.push(one) } } },
         "director" => { out.directors.push(v.clone()) },
         "credits" | "writer" => { if !out.writers.contains(v) { out.writers.push(v.clone()) } },
+        "set" => { out.series = v.clone() },
         "tmdbid" => { out.tmdb = std.num.parse_i64(v) ?? 0 },
         "uniqueid" => { if uid == "tmdb" { out.tmdb = std.num.parse_i64(v) ?? 0 } },
         _ => {},

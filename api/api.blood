@@ -191,7 +191,45 @@ pub struct Detail {
     /// The episode Play starts, for shows and seasons.
     pub next: Option<Card>
     pub in_list: bool
+    /// The collections this title is part of.
+    pub collections: Vec<Collection> = []
+    /// Every collection and playlist it is in.
+    pub within: Vec<i64> = []
 }
+
+/// Titles that go together. A `collection` belongs to the server: its owner makes it, or it comes with the
+/// films' details, and whoever can see its titles sees it. A `playlist` is one person's own.
+@derive(std.Json, Eq, Show)
+pub struct Collection {
+    pub id: i64
+    pub kind: str
+    pub title: str
+    pub overview: str
+    pub count: i64
+    pub duration: i64
+    /// In a list of collections, only the first few.
+    pub items: Vec<Card>
+    /// Whether the person asking may change it.
+    pub mine: bool
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Collections { pub collections: Vec<Collection> }
+
+@derive(std.Json, Eq, Show)
+pub struct CollectionDraft {
+    pub kind: str = "playlist"
+    pub title: str
+    pub overview: str = ""
+    pub items: Vec<i64> = []
+}
+
+/// A title going into a collection, or out of it.
+@derive(std.Json, Eq, Show, Copy)
+pub struct Member { pub item: i64, pub on: bool }
+
+@derive(std.Json, Eq, Show)
+pub struct Order { pub items: Vec<i64> }
 
 /// What the player on this device can decode. Codec names follow ffmpeg.
 @derive(std.Json, Eq, Show)

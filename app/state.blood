@@ -60,6 +60,9 @@ pub enum Page {
     Title(i64)
     Search
     List
+    Collections
+    /// A collection or a playlist.
+    Collection(i64)
     You
     Server(Tab)
     Player
@@ -111,14 +114,17 @@ pub enum Sheet {
     Access(i64)
     Reset(i64)
     More(i64)
-    Filter(i64)
+    /// Which playlists and collections a title goes in.
+    Gather(i64)
+    /// A new playlist, or a collection's name.
+    Collection(i64)
     Browse
     Confirm { title: str, text: str, yes: str, then: Sure }
 }
 
 /// What to do once someone says they're sure.
 @derive(Eq, Show)
-pub enum Sure { DropLibrary(i64), DropPerson(i64), SignOut, Elsewhere, DropDevice(i64), DropShare(str), DropInvite(str), StopPlay(str) }
+pub enum Sure { DropLibrary(i64), DropCollection(i64), DropPerson(i64), SignOut, Elsewhere, DropDevice(i64), DropShare(str), DropInvite(str), StopPlay(str) }
 
 @derive(Eq, Show)
 pub struct Grid {
@@ -179,7 +185,7 @@ pub struct Toast { pub text: str, pub bad: bool, pub until: i64 }
 @derive(Eq, Show)
 pub enum Want {
     Info, Me, SignedIn, Welcome(str), PairStart, PairCheck
-    Home, Libraries, Grid(i64), Title(i64), Search(str), List
+    Home, Libraries, Grid(i64), Title(i64), Search(str), List, Collections, Collection(i64), CollectionMade, CollectionSaved, Collected(i64, i64)
     Play, PlayShared(str), Report(str), Cues(i64)
     Marked(i64), Listed(i64), Edited(i64), Refreshed
     Shares, Shared(str), ShareMade, Invites, InviteMade, People, PersonSaved, Activity, Settings, SettingsSaved, Folders, LibrarySaved
@@ -200,6 +206,9 @@ pub struct App {
     pub toast: Option<Toast>
     /// What is playing: one or none.
     pub playing: Vec<Playing>
+    /// What plays one after the other, and which of it is on. Empty when only one title was chosen.
+    pub queue: Vec<bleam.api.Card>
+    pub turn: u64
     /// Set between pressing Play and hearing what to play.
     pub opening: bool
     /// The page has moved from its top. The host keeps this true to its scroll view.
@@ -217,6 +226,12 @@ pub struct App {
     pub title_error: str
     pub results: Load<bleam.api.Results>
     pub list: Load<bleam.api.Page>
+    /// Every collection and playlist, with its first few titles.
+    pub collections: Vec<bleam.api.Collection>
+    /// Those whose pages were opened, with all their titles.
+    pub opened: Vec<bleam.api.Collection>
+    /// The titles of the collection on screen are being put in order.
+    pub arranging: bool
     pub shared: Load<bleam.api.Shared>
     pub welcome: Load<bleam.api.Welcome>
     pub pair: Option<bleam.api.Link>
@@ -281,6 +296,15 @@ pub enum Msg {
     Play(i64)
     PlayFrom(i64)
     PlayShared(str, i64)
+    /// Plays a collection through, in its order or a random one.
+    PlayAll(i64, bool)
+    /// Plays a collection from one of its titles on.
+    PlayIn(i64, i64)
+    /// Puts a title in a collection, or takes it out.
+    Put(i64, i64, bool)
+    /// Moves a title in a collection up or down.
+    Shift(i64, i64, i64)
+    Arrange(bool)
     Watched(i64, bool)
     Keep(i64, bool)
     Refresh(i64)

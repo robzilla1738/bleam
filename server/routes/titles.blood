@@ -143,3 +143,25 @@ priv fn correct(ask: bleam.server.wire.Ask, lens: bleam.server.catalog.Lens, id:
     let _ = sql"UPDATE items SET title = $title, sort_title = $sort, year = ${d.year}, overview = ${d.overview}, locked = 1 WHERE id = $id".exec()?
     bleam.server.wire.json(bleam.server.catalog.detail(lens, id)?)
 }
+
+/// Makes a collection or a playlist, or changes what is in one and in which order: all of it, or nothing.
+priv fn change_collection(ask: bleam.server.wire.Ask, lens: bleam.server.catalog.Lens, id: i64, verb: str) -> bleam.server.wire.Answer
+    needs { sql.Db, std.sys.Clock } fails { bleam.server.auth.Refused, sql.Error }
+{
+    sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } { changed_collection(ask, lens, id, verb)? } }?
+}
+
+priv fn changed_collection(ask: bleam.server.wire.Ask, lens: bleam.server.catalog.Lens, id: i64, verb: str) -> bleam.server.wire.Answer
+    needs { sql.Db, std.sys.Clock } fails { bleam.server.auth.Refused, sql.Error }
+{
+    if id < 1 { return bleam.server.wire.json(bleam.server.catalog.make(lens, body<bleam.api.CollectionDraft>(ask)?)?) }
+    match verb {
+        "items" => {
+            let m = body<bleam.api.Member>(ask)?
+            bleam.server.catalog.put(lens, id, m.item, m.on)?
+            bleam.server.wire.json(bleam.server.catalog.collection(lens, id)?)
+        },
+        "order" => bleam.server.wire.json(bleam.server.catalog.arrange(lens, id, body<bleam.api.Order>(ask)?.items)?),
+        _ => fail missing(),
+    }
+}

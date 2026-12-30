@@ -23,6 +23,12 @@ test "a film's details" {
     assert n.directors == ["Jun Okafor"]
 }
 
+test "the series a film is part of, written either way" {
+    let n = parse("<movie><title>Paper Moons</title><set><name>Lantern Tales</name><overview>Two of them.</overview></set></movie>")
+    assert n.series == "Lantern Tales" && n.series_about == "Two of them." && n.title == "Paper Moons"
+    assert parse("<movie><set>Lantern Tales</set></movie>").series == "Lantern Tales"
+}
+
 test "a damaged file keeps what came first" {
     let n = parse("<movie><title>Heat</title><plot>Los Ange")
     assert n.title == "Heat" && n.overview == ""

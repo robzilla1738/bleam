@@ -231,30 +231,35 @@ pub fn frame(mut v: stage.Ui<Msg>, a: App, l: Look, c: bleam.api.Card, width: f3
     }
 }
 
-/// A heading and a row of tiles.
-pub fn shelf(mut v: stage.Ui<Msg>, a: App, l: Look, s: bleam.api.Shelf, all: Option<Msg>, focus: bool = false) {
-    v.keyed("shelf-${s.id}")
+/// A heading and a row that moves sideways. `all` opens everything the row is a part of.
+pub fn row_of(mut v: stage.Ui<Msg>, a: App, l: Look, title: str, key: str, all: Option<Msg>, tiles: (mut stage.Ui<Msg>) -> ()) {
+    v.keyed("shelf-$key")
     v.col(stage.Style { gap: (if l.form is .Tv { 2.0f32 } else { 14.0f32 }) * l.k }) { mut v =>
         v.row(stage.Style { pad: stage.sides(l.gutter, 0.0), align: .Center, gap: 12.0 * l.k, h: .Px(32.0 * l.k) }) { mut v =>
-            v.text(s.title, one_line(l.heading()))
+            v.text(title, one_line(l.heading()))
             v.space()
             if all is .Some(m) { if l.form != .Tv {
-                v.tap(stage.Tap { send: m.clone(), label: "See all of ${s.title}" }, stage.Style { h: .Px(32.0), pad: stage.sides(10.0, 0.0), align: .Center, radius: 16.0, hover: .Fill(l.ink.fade(0.1)), ease: 140 }) { mut v =>
+                v.tap(stage.Tap { send: m.clone(), label: "See all of $title" }, stage.Style { h: .Px(32.0), pad: stage.sides(10.0, 0.0), align: .Center, radius: 16.0, hover: .Fill(l.ink.fade(0.1)), ease: 140 }) { mut v =>
                     v.text("See all", tinted(stage.Type { weight: 600, ..l.small() }, l.soft))
                 }
             } }
             if l.form is .Wide && !a.env.touch {
-                arrow(mut v, l, "chevron-left", "Back along ${s.title}", .Nudge("row-${s.id}", -1))
-                arrow(mut v, l, "chevron-right", "Along ${s.title}", .Nudge("row-${s.id}", 1))
+                arrow(mut v, l, "chevron-left", "Back along $title", .Nudge("row-$key", -1))
+                arrow(mut v, l, "chevron-right", "Along $title", .Nudge("row-$key", 1))
             }
         }
         // A TV grows what has focus, and the row needs room for that.
         let room: f32 = if l.form is .Tv { 22.0 } else { 4.0 }
-        v.shelf("row-${s.id}", stage.Style { pad: stage.edges(room, l.gutter, 4.0, l.gutter), gap: l.gap, align: .Start }) { mut v =>
-            for i in 0..s.items.len() {
-                let c = s.items[i]
-                if s.style == "poster" { poster_tile(mut v, a, l, c, l.poster, focus && i == 0) } else { wide_tile(mut v, a, l, c, l.wide, s.id == "continue", focus && i == 0) }
-            }
+        v.shelf("row-$key", stage.Style { pad: stage.edges(room, l.gutter, 4.0, l.gutter), gap: l.gap, align: .Start }) { mut v => tiles(mut v) }
+    }
+}
+
+/// A shelf of titles.
+pub fn shelf(mut v: stage.Ui<Msg>, a: App, l: Look, s: bleam.api.Shelf, all: Option<Msg>, focus: bool = false) {
+    row_of(mut v, a, l, s.title, s.id, all) { mut v =>
+        for i in 0..s.items.len() {
+            let c = s.items[i]
+            if s.style == "poster" { poster_tile(mut v, a, l, c, l.poster, focus && i == 0) } else { wide_tile(mut v, a, l, c, l.wide, s.id == "continue", focus && i == 0) }
         }
     }
 }

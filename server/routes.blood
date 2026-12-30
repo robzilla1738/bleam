@@ -74,7 +74,7 @@ priv fn api(ask: bleam.server.wire.Ask, site: Site, hub: std.sync.Mutex<bleam.se
         _ => {},
     }
     let me = bleam.server.auth.caller(ask.token)?
-    let lens = bleam.server.catalog.Lens { user: me.person.id, libraries: bleam.server.auth.libraries(me.person)?, key: site.key.clone() }
+    let lens = bleam.server.catalog.Lens { user: me.person.id, libraries: bleam.server.auth.libraries(me.person)?, owner: me.person.owner, key: site.key.clone() }
     let id = ask.id(2)
     let sub = seg(ask, 3)
     match what {
@@ -92,6 +92,13 @@ priv fn api(ask: bleam.server.wire.Ask, site: Site, hub: std.sync.Mutex<bleam.se
         "POST link" => approve(ask, me, hub)?,
         "GET home" => bleam.server.wire.json(bleam.server.catalog.home(lens)?),
         "GET list" => bleam.server.wire.json(bleam.server.catalog.watchlist(lens)?),
+        "GET collections" => if id > 0 { bleam.server.wire.json(bleam.server.catalog.collection(lens, id)?) } else { bleam.server.wire.json(bleam.server.catalog.collections(lens)?) },
+        "POST collections" => change_collection(ask, lens, id, sub)?,
+        "PUT collections" => bleam.server.wire.json(bleam.server.catalog.rename(lens, id, body<bleam.api.CollectionDraft>(ask)?)?),
+        "DELETE collections" => {
+            bleam.server.catalog.drop_collection(lens, id)?
+            bleam.server.wire.done()
+        },
         "GET search" => bleam.server.wire.json(bleam.server.catalog.search(lens, ask.param("q"))?),
         "GET libraries" => if id > 0 && sub == "items" { grid(ask, lens, id)? } else { libraries(me.person, hub)? },
         "GET items" => bleam.server.wire.json(bleam.server.catalog.detail(lens, id)?),
