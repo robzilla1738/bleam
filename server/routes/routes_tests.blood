@@ -1,0 +1,130 @@
+namespace bleam.server.routes
+
+/// A server with one film library (1) of two films (10, 11) and another (2) with one (12), before anyone has an account.
+priv fn stock() needs { sql.Db } fails { sql.Error } {
+    let _ = sql.migrate(bleam.server.schema.migrations())?
+    let _ = sql"INSERT INTO libraries(id, name, kind, paths, created_at) VALUES(1, 'Films', 'movies', '[\"/films\"]', 0), (2, 'Late films', 'movies', '[\"/late\"]', 0)".exec()?
+    for f in [(10i64, 1i64, "Paper Moons"), (11, 1, "Eleven Lanterns"), (12, 2, "Night Ferry")] {
+        let _ = sql"INSERT INTO items(id, library, kind, match_key, title, sort_title, year, added_at) VALUES(${f.0}, ${f.1}, 'movie', '', ${f.2}, ${f.2}, 2020, 0)".exec()?
+    }
+}
+
+priv struct Reply { status: u16, text: str }
+
+priv fn Reply.is<T: std.Json>(r: Reply) -> Option<T> {
+    let got: Option<T> = try std.json.decode<T>(r.text)
+    got
+}
+
+/// Sends one request the way a device would. `what` is a method and a path, such as `GET /api/home`.
+priv fn ask(what: str, token: str, body: str) -> Reply
+    needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio }
+{
+    let words = what.split(" ")
+    let halves = words[1].split("?")
+    let path = halves[0].clone()
+    let query = if halves.len() > 1 { halves[1].clone() } else { "" }
+    let parts: Vec<str> = []
+    for p in path.split("/") { if p != "" { parts.push(p.clone()) } }
+    let method: http.Method = match words[0] { "POST" => .Post, "PUT" => .Put, "DELETE" => .Delete, _ => .Get }
+    let hub = std.sync.Mutex.new(bleam.server.hub.State.new())
+    defer { let _ = std.sync.Mutex.into_inner(move hub) }
+    let orders = std.sync.Channel.new<bleam.server.hub.Order>(4)
+    defer std.sync.Channel.release(move orders)
+    let a = respond(bleam.server.wire.Ask {
+        method, path: parts, query, token: token.clone(), body: std.bytes.of_str(body), range: "", known: "", agent: "test", host: "films.example.com", gzip: false,
+    }, Site { data: "/nowhere", web: "/nowhere", key: "k", tools: bleam.server.convert.Tools {}, home: "/" }, hub, orders)
+    Reply { status: a.status, text: match a.content { .Text(t) => t.clone(), _ => "" } }
+}
+
+/// Makes Ada the owner, and answers her token.
+priv fn owned() -> str needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
+    let r = ask("POST /api/setup", "", "{\"server_name\":\"Attic\",\"name\":\"Ada\",\"password\":\"correct horse\",\"device\":\"Laptop\"}")
+    match r.is<bleam.api.Session>() { .Some(s) => s.token.clone(), .None => "" }
+}
+
+/// Invites Bo to the first library, and answers Bo's token.
+priv fn joined(ada: str) -> str needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
+    let made = ask("POST /api/invites", ada, "{\"note\":\"Bo\",\"libraries\":[1],\"days\":7}").is<bleam.api.Invites>()
+    let code = match made { .Some(i) => i.invites[0].code.clone(), .None => "" }
+    let r = ask("POST /api/join", "", "{\"code\":\"$code\",\"name\":\"Bo\",\"password\":\"battery staple\",\"device\":\"TV\"}")
+    match r.is<bleam.api.Session>() { .Some(s) => s.token.clone(), .None => "" }
+}
+
+test "a new server takes one owner, and strangers get nothing" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        stock()?
+        assert ask("GET /api/info", "", "").text.contains("\"needs_setup\":true")
+        assert ask("GET /api/home", "", "").status == 401
+        let ada = owned()
+        assert ada != "" && ask("GET /api/home", ada, "").status == 200
+        assert owned() == ""
+        assert ask("GET /api/home", "guess", "").status == 401
+        let wrong = ask("POST /api/sign-in", "", "{\"name\":\"ada\",\"password\":\"nope\",\"device\":\"X\"}")
+        assert wrong.status == 401 && ask("POST /api/sign-in", "", "not json").status == 400
+        assert ask("GET /api/nothing", ada, "").status == 404
+    }
+}
+
+test "someone invited sees their libraries and no more, and can't run the server" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        stock()?
+        let ada = owned()
+        let bo = joined(ada)
+        assert ask("GET /api/items/10", bo, "").status == 200 && ask("GET /api/items/12", bo, "").status == 404
+        assert ask("GET /api/libraries/2/items", bo, "").status == 404
+        let seen = ask("GET /api/libraries", bo, "").text
+        assert seen.contains("\"Films\"") && !seen.contains("Late films") && !seen.contains("/films")
+        let open: Vec<str> = []
+        for closed in [
+            "GET /api/people", "GET /api/settings", "GET /api/activity", "GET /api/folders", "GET /api/invites",
+            "DELETE /api/libraries/1", "POST /api/libraries", "PUT /api/items/10", "DELETE /api/people/1",
+        ] {
+            if ask(closed, bo, "{}").status != 403 { open.push(closed.clone()) }
+        }
+        assert open == []
+        assert ask("POST /api/items/10/download", bo, "").status == 403
+        assert ask("POST /api/shares", bo, "{\"item\":10,\"days\":7,\"max_views\":0}").status == 403
+        // An owner's change to what Bo sees counts at once, and removing Bo ends it.
+        assert ask("PUT /api/people/2", ada, "{\"libraries\":[1,2],\"can_download\":false}").status == 200
+        assert ask("GET /api/items/12", bo, "").status == 200
+        assert ask("DELETE /api/people/2", ada, "").status == 200 && ask("GET /api/items/10", bo, "").status == 401
+        assert ask("DELETE /api/people/1", ada, "").status == 400
+    }
+}
+
+test "a share link opens its own title until it is withdrawn" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        stock()?
+        let ada = owned()
+        let made = ask("POST /api/shares", ada, "{\"item\":10,\"days\":7,\"max_views\":1}").is<bleam.api.Shares>()
+        let .Some(s) = made else {
+            assert made is .Some(_)
+            return
+        }
+        let token = s.shares[0].token.clone()
+        let page = ask("GET /api/shared/$token", "", "")
+        assert page.status == 200 && page.text.contains("Paper Moons") && !page.text.contains("Eleven Lanterns")
+        assert ask("GET /api/shared/$token?item=11", "", "").status == 404
+        assert ask("GET /api/items/10", token, "").status == 401
+        assert ask("DELETE /api/shares/$token", ada, "").status == 200 && ask("GET /api/shared/$token", "", "").status == 404
+    }
+}
+
+test "playlists over the wire: made, filled, put in order and deleted" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        stock()?
+        let ada = owned()
+        let bo = joined(ada)
+        let made = ask("POST /api/collections", bo, "{\"title\":\"Friday\",\"items\":[10]}").is<bleam.api.Collection>()
+        let id = match made { .Some(c) => c.id, .None => 0 }
+        assert id > 0 && ask("POST /api/collections/$id/items", bo, "{\"item\":11,\"on\":true}").status == 200
+        let turned = ask("POST /api/collections/$id/order", bo, "{\"items\":[11,10]}").is<bleam.api.Collection>()
+        assert turned is .Some(bleam.api.Collection { count: 2, .. })
+        // A title Bo can't open leaves nothing half made.
+        assert ask("POST /api/collections", bo, "{\"title\":\"Late\",\"items\":[10,12]}").status == 404
+        assert !ask("GET /api/collections", bo, "").text.contains("Late")
+        assert ask("GET /api/collections/$id", ada, "").status == 404 && ask("PUT /api/collections/$id", ada, "{\"title\":\"Mine\"}").status == 404
+        assert ask("DELETE /api/collections/$id", bo, "").status == 200 && ask("GET /api/collections/$id", bo, "").status == 404
+    }
+}
