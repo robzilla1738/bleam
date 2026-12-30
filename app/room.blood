@@ -5,10 +5,12 @@ namespace circulate.app
 fn faces(mut v: stage.Ui<Msg>, r: circulate.api.Room, size: f32) {
     let left: u64 = 4
     v.row(stage.Style { gap: 4.0, ghost: true }) { mut v =>
-        for p in r.people { if !p.you && left > 0 {
-            left -= 1
-            face(mut v, p.name, p.hue, size)
-        } }
+        for p in r.people {
+            if !p.you && left > 0 {
+                left -= 1
+                face(mut v, p.name, p.hue, size)
+            }
+        }
     }
 }
 
@@ -23,27 +25,37 @@ fn room_menu(mut v: stage.Ui<Msg>, a: App, l: Look) {
     v.col(stage.Style { pad: stage.all(14.0), gap: 14.0 }) { mut v =>
         v.text("Watch together", l.heading())
         if a.together.len() == 0 {
-            v.text("Everyone with the link sees the same moment, wherever they are. Anyone can pause, skip or choose the next episode.", l.small())
+            v.text(
+                "Everyone with the link sees the same moment, wherever they are. Anyone can pause, skip or choose the next episode.",
+                l.small(),
+            )
             v.row(stage.Style { justify: .End }) { mut v => button(mut v, l, .Bright, "people", "Start", .Gather) }
             return
         }
         let r = a.together[0].room
-        v.col(stage.Style { gap: 8.0 }) { mut v => for who in r.people {
-            v.row(stage.Style { gap: 12.0, align: .Center }) { mut v =>
-                face(mut v, who.name, who.hue, 30.0)
-                v.text(if who.you { "You" } else { who.name }, one_line(l.strong()), stage.Style { grow: 1.0 })
-                let doing = match who.state { "coming" => "on the way", "waiting" => "catching up", _ => "" }
-                if doing != "" { v.text(doing, one_line(l.small())) }
+        v.col(stage.Style { gap: 8.0 }) { mut v =>
+            for who in r.people {
+                v.row(stage.Style { gap: 12.0, align: .Center }) { mut v =>
+                    face(mut v, who.name, who.hue, 30.0)
+                    v.text(if who.you { "You" } else { who.name }, one_line(l.strong()), stage.Style { grow: 1.0 })
+                    let doing = match who.state { "coming" => "on the way", "waiting" => "catching up", _ => "" }
+                    if doing != "" { v.text(doing, one_line(l.small())) }
+                }
             }
-        } }
+        }
         let link = a.room_link(r)
         v.col(stage.Style { gap: 8.0 }) { mut v =>
             v.text("Send this to whoever is joining. They need an account here.", l.small())
-            v.row(stage.Style { pad: stage.sides(12.0, 10.0), fill: .Flat(l.ink.fade(0.08)) }) { mut v => v.text(link, one_line(l.small()), stage.Style { grow: 1.0 }) }
+            v.row(stage.Style { pad: stage.sides(12.0, 10.0), fill: .Flat(l.ink.fade(0.08)) }) { mut v =>
+                v.text(link, one_line(l.small()), stage.Style { grow: 1.0 })
+            }
         }
         v.row(stage.Style { gap: 8.0, justify: .Between, align: .Center }) { mut v =>
             button(mut v, l, .Plain, "", "Leave the room", .Part)
-            button(mut v, l, .Bright, if a.env.touch { "share" } else { "link" }, if a.env.touch { "Send" } else { "Copy link" }, if a.env.touch { .SendLink(link.clone()) } else { .CopyText(link.clone()) })
+            button(
+                mut v, l, .Bright, if a.env.touch { "share" } else { "link" }, if a.env.touch { "Send" } else { "Copy link" },
+                if a.env.touch { .SendLink(link.clone()) } else { .CopyText(link.clone()) },
+            )
         }
     }
 }
@@ -55,21 +67,29 @@ priv fn scene(r: circulate.api.Room) -> circulate.api.Card { circulate.api.Card 
 fn open_rooms(mut v: stage.Ui<Msg>, a: App, l: Look) {
     let .Ready(all) = a.rooms else { return }
     if all.rooms.len() == 0 { return }
-    row_of(mut v, a, l, "Watching together", "rooms", .None) { mut v => for r in all.rooms {
-        let o = of(l, r.item)
-        let names = named(r.item)
-        v.keyed("room-${r.id}")
-        v.tap_col(stage.Tap { send: .Join(r.id.clone()), label: "${way_in(r)}, ${names.0}" }, stage.Style { w: .Px(l.wide), gap: 10.0 * l.k, hover: .Lift }) { mut v =>
-            v.stack(stage.Style {}) { mut v =>
-                frame(mut v, a, o, scene(r), l.wide, false)
-                v.row(stage.Style { pin: .Some(stage.Pin { left: .Some(12.0 * l.k), bottom: .Some(18.0 * l.k) }) }) { mut v => faces(mut v, r, 34.0 * l.k) }
-            }
-            v.col(stage.Style { gap: 1.0 }) { mut v =>
-                v.text(names.0, one_line(l.name()))
-                v.text("${company(r)} · ${if r.going { "at ${clock(r.position)}" } else { "paused" }}", one_line(tinted(l.small(), l.tint)))
+    row_of(mut v, a, l, "Watching together", "rooms", .None) { mut v =>
+        for r in all.rooms {
+            let o = of(l, r.item)
+            let names = named(r.item)
+            v.keyed("room-${r.id}")
+            v.tap_col(stage.Tap { send: .Join(r.id.clone()), label: "${way_in(r)}, ${names.0}" }, stage.Style {
+                w: .Px(l.wide), gap: 10.0 * l.k, hover: .Lift,
+            }) { mut v =>
+                v.stack(stage.Style {}) { mut v =>
+                    frame(mut v, a, o, scene(r), l.wide, false)
+                    v.row(stage.Style { pin: .Some(stage.Pin { left: .Some(12.0 * l.k), bottom: .Some(18.0 * l.k) }) }) { mut v =>
+                        faces(mut v, r, 34.0 * l.k)
+                    }
+                }
+                v.col(stage.Style { gap: 1.0 }) { mut v =>
+                    v.text(names.0, one_line(l.name()))
+                    v.text("${company(r)} · ${if r.going { "at ${clock(r.position)}" } else { "paused" }}", one_line(
+                        tinted(l.small(), l.tint),
+                    ))
+                }
             }
         }
-    } }
+    }
 }
 
 /// The panel a room's link opens.
@@ -79,7 +99,10 @@ fn room_panel(mut v: stage.Ui<Msg>, a: App, l: Look, id: str) {
         return
     }
     let .Some(i) = all.rooms.find_index({ r => r.id == id }) else {
-        panel_title(mut v, l, "This room closed", "Rooms end when the last person leaves. Ask for a new link, or open a room of your own from any film.")
+        panel_title(
+            mut v, l, "This room closed",
+            "Rooms end when the last person leaves. Ask for a new link, or open a room of your own from any film.",
+        )
         v.row(stage.Style { justify: .End }) { mut v => button(mut v, l, .Bright, "", "All right", .Close, true) }
         return
     }
@@ -89,7 +112,14 @@ fn room_panel(mut v: stage.Ui<Msg>, a: App, l: Look, id: str) {
     frame(mut v, a, of(l, r.item), scene(r), 424.0f32.min(l.w - 56.0), false)
     v.row(stage.Style { gap: 12.0, align: .Center }) { mut v =>
         faces(mut v, r, 34.0)
-        v.text(if company(r) == "You" { "You have it open on another screen" } else { "${company(r)} ${if r.people.len() == 1 { "is" } else { "are" }} watching" }, l.strong(), stage.Style { grow: 1.0 })
+        v.text(
+            if company(r) == "You" {
+                "You have it open on another screen"
+            } else {
+                "${company(r)} ${if r.people.len() == 1 { "is" } else { "are" }} watching"
+            },
+            l.strong(), stage.Style { grow: 1.0 },
+        )
     }
     v.row(stage.Style { gap: 8.0, justify: .End }) { mut v =>
         button(mut v, l, .Plain, "", "Not now", .Close)

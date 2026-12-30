@@ -25,7 +25,9 @@ priv fn lit_by_itself(page: Page) -> bool {
 fn screen(mut v: stage.Ui<Msg>, a: App) {
     let l = lighting(a)
     let page = a.page()
-    v.stack(stage.Style { w: .Full, h: .Full, clip: true, fill: .Flat(if page is .Player { stage.hex(0) } else { l.paper }), ease: 700 }) { mut v =>
+    v.stack(stage.Style {
+        w: .Full, h: .Full, clip: true, fill: .Flat(if page is .Player { stage.hex(0) } else { l.paper }), ease: 700,
+    }) { mut v =>
         if !lit_by_itself(page) {
             v.keyed("smoke")
             let reach: f32 = if l.form is .Phone { 0.95 } else { 0.40 }
@@ -36,19 +38,41 @@ fn screen(mut v: stage.Ui<Msg>, a: App) {
         v.keyed("page:${path_of(page)}")
         v.stack(stage.Style { pin: stage.cover(), enter: .Fade }) { mut v =>
             match page {
-                .Start => if a.home is .Failed(why) { v.col(stage.Style { pin: stage.cover(), justify: .Center }) { mut v => blank(mut v, l, "warning", "The server didn't answer", why, .Some(("Try again", Msg.Retry))) } } else { pending(mut v, l) },
-                .Connect => connect(mut v, a, l), .Setup => setup(mut v, a, l), .SignIn => sign_in(mut v, a, l), .Join(code) => join(mut v, a, l, code), .Pair => pair(mut v, a, l),
-                .Home => home(mut v, a, l), .Library(id) => library(mut v, a, l, id), .Title(id) => title(mut v, a, l, id), .Search => search(mut v, a, l), .List => list(mut v, a, l),
+                .Start => if a.home is .Failed(why) {
+                    v.col(stage.Style { pin: stage.cover(), justify: .Center }) { mut v =>
+                        blank(mut v, l, "warning", "The server didn't answer", why, .Some(("Try again", Msg.Retry)))
+                    }
+                } else {
+                    pending(mut v, l)
+                },
+                .Connect => connect(mut v, a, l),
+                .Setup => setup(mut v, a, l),
+                .SignIn => sign_in(mut v, a, l),
+                .Join(code) => join(mut v, a, l, code),
+                .Pair => pair(mut v, a, l),
+                .Home => home(mut v, a, l),
+                .Library(id) => library(mut v, a, l, id),
+                .Title(id) => title(mut v, a, l, id),
+                .Search => search(mut v, a, l),
+                .List => list(mut v, a, l),
                 .Collections => collections(mut v, a, l), .Collection(id) => collection(mut v, a, l, id),
-                .You => you(mut v, a, l), .History => history(mut v, a, l), .Server(t) => server(mut v, a, l, t), .Shared(token) => guest(mut v, a, l, token), .Allow(_) => allow(mut v, a, l),
+                .You => you(mut v, a, l),
+                .History => history(mut v, a, l),
+                .Server(t) => server(mut v, a, l, t),
+                .Shared(token) => guest(mut v, a, l, token),
+                .Allow(_) => allow(mut v, a, l),
                 .Player => player(mut v, a, l), .Now => now(mut v, a, l),
             }
         }
-        if a.me is .Some(_) && inside(page) { match l.form { .Phone => if !(page is .Now) { tabs(mut v, a, l, page) }, .Wide => masthead(mut v, a, l, page), .Tv => {} } }
+        if a.me is .Some(_) && inside(page) {
+            match l.form { .Phone => if !(page is .Now) { tabs(mut v, a, l, page) }, .Wide => masthead(mut v, a, l, page), .Tv => {} }
+        }
         strip(mut v, a, l)
         if page is .Shared(_) {
             v.keyed("head")
-            v.row(stage.Style { pin: .Some(stage.Pin { left: .Some(l.gutter), top: .Some(l.top + 22.0) }), ghost: true }) { mut v => wordmark(mut v, l, 29.0) }
+            v.row(stage.Style { pin: .Some(stage.Pin { left: .Some(l.gutter), top: .Some(l.top + 22.0) }), ghost: true }) { mut v =>
+                wordmark(mut v, l, 29.0)
+            }
         }
         sheet(mut v, a, l)
         toast(mut v, a, l)
@@ -67,7 +91,10 @@ fn place_of(a: App, p: Page) -> Page {
     match p {
         // A title or a collection belongs to wherever it was opened from.
         .Title(_) | .Collection(_) | .Now => {
-            for i in 0..a.pages.len() { let q = a.pages[a.pages.len() - 1 - i]; if !(q is .Title(_) | .Collection(_) | .Now) { return q.clone() } }
+            for i in 0..a.pages.len() {
+                let q = a.pages[a.pages.len() - 1 - i]
+                if !(q is .Title(_) | .Collection(_) | .Now) { return q.clone() }
+            }
             .Home
         },
         .Server(_) => .Server(.Activity),
@@ -94,18 +121,36 @@ priv fn masthead(mut v: stage.Ui<Msg>, a: App, l: Look, page: Page) {
     let at = place_of(a, page)
     let tall: f32 = if tv { 128.0 } else { l.top + 76.0 }
     v.keyed(BAR)
-    v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), top: .Some(0.0) }), h: .Px(tall), ghost: true }) { mut v =>
+    v.stack(stage.Style {
+        pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), top: .Some(0.0) }), h: .Px(tall), ghost: true,
+    }) { mut v =>
         // Over a picture the bar is only a shade. Once the page moves beneath it, it gets a ground of its own.
-        v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), top: .Some(0.0) }), h: .Px(tall * 1.5), ghost: true, fill: .Fade { angle: 180.0, from: l.paper.fade(0.80), to: l.paper.fade(0.0) }, opacity: if a.scrolled && !tv { 0.0 } else { 1.0 }, ease: 260 }) { _ => }
-        if !tv { v.stack(stage.Style { pin: stage.cover(), ghost: true, fill: .Flat(l.paper.fade(0.86)), blur: 24.0, opacity: if a.scrolled { 1.0 } else { 0.0 }, ease: 260 }) { mut v =>
-            v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), bottom: .Some(0.0) }), h: .Px(1.0), fill: .Flat(l.hair) }) { _ => }
-        } }
-        v.row(stage.Style { pin: stage.cover(), pad: stage.edges(l.top, l.gutter, 0.0, l.gutter), gap: 22.0 * l.k, align: .Center, ghost: true }) { mut v =>
-            v.tap(stage.Tap { send: .Tab(.Home), label: "Circulate, home" }, stage.Style { hover: .Glow, align: .Center }) { mut v => wordmark(mut v, l, 31.0 * l.k) }
+        v.stack(stage.Style {
+            pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), top: .Some(0.0) }), h: .Px(tall * 1.5), ghost: true,
+            fill: .Fade { angle: 180.0, from: l.paper.fade(0.80), to: l.paper.fade(0.0) },
+            opacity: if a.scrolled && !tv { 0.0 } else { 1.0 }, ease: 260,
+        }) { _ => }
+        if !tv {
+            let there = if a.scrolled { 1.0 } else { 0.0 }
+            v.stack(stage.Style {
+                pin: stage.cover(), ghost: true, fill: .Flat(l.paper.fade(0.86)), blur: 24.0, opacity: there, ease: 260,
+            }) { mut v =>
+                let foot = stage.Pin { left: .Some(0.0), right: .Some(0.0), bottom: .Some(0.0) }
+                v.stack(stage.Style { pin: .Some(foot), h: .Px(1.0), fill: .Flat(l.hair) }) { _ => }
+            }
+        }
+        v.row(stage.Style {
+            pin: stage.cover(), pad: stage.edges(l.top, l.gutter, 0.0, l.gutter), gap: 22.0 * l.k, align: .Center, ghost: true,
+        }) { mut v =>
+            v.tap(stage.Tap { send: .Tab(.Home), label: "Circulate, home" }, stage.Style { hover: .Glow, align: .Center }) { mut v =>
+                wordmark(mut v, l, 31.0 * l.k)
+            }
             v.gap(2.0 * l.k)
             nav(mut v, l, "Home", at == .Home, .Tab(.Home))
             let room = if l.w < 1_000.0 { 2u64 } else if l.w < 1_300.0 { 4u64 } else { 6u64 }
-            for i in 0..a.libraries.len() { if i < room { nav(mut v, l, a.libraries[i].name, at == .Library(a.libraries[i].id), .Tab(.Library(a.libraries[i].id))) } }
+            for i in 0..a.libraries.len() {
+                if i < room { nav(mut v, l, a.libraries[i].name, at == .Library(a.libraries[i].id), .Tab(.Library(a.libraries[i].id))) }
+            }
             let gathered = a.of_kind("collection").len() > 0
             if gathered && l.w >= 1_100.0 { nav(mut v, l, "Collections", at == .Collections, .Tab(.Collections)) }
             if a.libraries.len() > room || (gathered && l.w < 1_100.0) { nav(mut v, l, "More", at == .Collections, .Open(.Browse)) }
@@ -116,13 +161,19 @@ priv fn masthead(mut v: stage.Ui<Msg>, a: App, l: Look, page: Page) {
                 bare(mut v, l, "search", "Search", at == .Search, .Tab(.Search))
                 if a.owner() { bare(mut v, l, "server", "Manage the server", at is .Server(_), .Tab(.Server(.Activity))) }
             }
-            if a.me is .Some(u) { v.tap(stage.Tap { send: .Tab(.You), label: "${u.name}, your account", on: at == .You }, stage.Style { hover: .Lift }) { mut v => face(mut v, u.name, u.hue, 34.0 * l.k) } }
+            if a.me is .Some(u) {
+                v.tap(
+                    stage.Tap { send: .Tab(.You), label: "${u.name}, your account", on: at == .You }, stage.Style { hover: .Lift },
+                ) { mut v => face(mut v, u.name, u.hue, 34.0 * l.k) }
+            }
         }
     }
 }
 
 priv fn nav(mut v: stage.Ui<Msg>, l: Look, label: str, on: bool, send: Msg) {
-    v.tap(stage.Tap { send: send.clone(), label: label.clone(), on }, stage.Style { h: .Px(36.0 * l.k), align: .Center, hover: .Glow }) { mut v =>
+    v.tap(stage.Tap { send: send.clone(), label: label.clone(), on }, stage.Style {
+        h: .Px(36.0 * l.k), align: .Center, hover: .Glow,
+    }) { mut v =>
         v.text(label, l.word(if on { l.ink } else { l.ink.fade(0.74) }))
         if on { underline(mut v, l, true, 2.0 * l.k) }
     }
@@ -141,29 +192,52 @@ priv fn tabs(mut v: stage.Ui<Msg>, a: App, l: Look, page: Page) {
     if l.top > 0.0 {
         // Keeps the clock and the battery readable over a page that has moved up under them.
         v.keyed("sky")
-        v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), top: .Some(0.0) }), h: .Px(l.top + 22.0), ghost: true, fill: .Fade { angle: 180.0, from: l.paper.fade(0.92), to: l.paper.fade(0.0) }, opacity: if a.scrolled { 1.0 } else { 0.0 }, ease: 260 }) { _ => }
+        v.stack(stage.Style {
+            pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), top: .Some(0.0) }), h: .Px(l.top + 22.0), ghost: true,
+            fill: .Fade { angle: 180.0, from: l.paper.fade(0.92), to: l.paper.fade(0.0) }, opacity: if a.scrolled { 1.0 } else { 0.0 },
+            ease: 260,
+        }) { _ => }
     }
     v.keyed("tabs")
-    v.row(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), bottom: .Some(0.0) }), h: .Px(58.0 + l.bottom), pad: stage.edges(0.0, 8.0, l.bottom, 8.0), fill: .Flat(l.paper.fade(0.86)), blur: 22.0, align: .Center, ease: 700 }) { mut v =>
-        v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), top: .Some(0.0) }), h: .Px(1.0), fill: .Flat(l.hair), ghost: true }) { _ => }
+    v.row(stage.Style {
+        pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), bottom: .Some(0.0) }), h: .Px(58.0 + l.bottom),
+        pad: stage.edges(0.0, 8.0, l.bottom, 8.0), fill: .Flat(l.paper.fade(0.86)), blur: 22.0, align: .Center, ease: 700,
+    }) { mut v =>
+        v.stack(stage.Style {
+            pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), top: .Some(0.0) }), h: .Px(1.0), fill: .Flat(l.hair), ghost: true,
+        }) { _ => }
         foot(mut v, l, "home", "Home", at == .Home, .Tab(.Home))
         foot(mut v, l, "library", "Libraries", at is .Library(_) | .Collections, .Open(.Browse))
         foot(mut v, l, "search", "Search", at == .Search, .Tab(.Search))
         foot(mut v, l, "bookmark", "My list", at == .List, .Tab(.List))
         foot(mut v, l, "person", "You", at == .You || at is .Server(_), .Tab(.You))
     }
-    if (a.pages.len() > 1 || page is .Title(_) | .Collection(_) | .History) && !(page is .Home | .Library(_) | .Search | .List | .Collections | .You) {
+    if (a.pages.len() > 1 || page is .Title(_) | .Collection(_) | .History)
+            && !(page is .Home | .Library(_) | .Search | .List | .Collections | .You) {
         v.keyed("back")
-        v.tap(stage.Tap { send: .Back, label: "Back" }, stage.Style { pin: .Some(stage.Pin { left: .Some(12.0), top: .Some(l.top + 8.0) }), w: .Px(40.0), h: .Px(40.0), align: .Center, justify: .Center, fill: .Flat(l.paper.fade(0.55)), blur: 16.0, enter: .Fade }) { mut v => v.icon("chevron-left", 18.0, l.ink) }
+        v.tap(stage.Tap { send: .Back, label: "Back" }, stage.Style {
+            pin: .Some(stage.Pin { left: .Some(12.0), top: .Some(l.top + 8.0) }), w: .Px(40.0), h: .Px(40.0), align: .Center,
+            justify: .Center, fill: .Flat(l.paper.fade(0.55)), blur: 16.0, enter: .Fade,
+        }) { mut v => v.icon("chevron-left", 18.0, l.ink) }
     } else if page is .Home {
         v.keyed("head")
-        v.row(stage.Style { pin: .Some(stage.Pin { left: .Some(l.gutter), top: .Some(l.top + 16.0) }), ghost: true, opacity: if a.scrolled { 0.0 } else { 1.0 }, ease: 200 }) { mut v => wordmark(mut v, l, 29.0) }
+        v.row(stage.Style {
+            pin: .Some(stage.Pin { left: .Some(l.gutter), top: .Some(l.top + 16.0) }), ghost: true,
+            opacity: if a.scrolled { 0.0 } else { 1.0 }, ease: 200,
+        }) { mut v => wordmark(mut v, l, 29.0) }
     }
 }
 
 priv fn foot(mut v: stage.Ui<Msg>, l: Look, icon: str, label: str, on: bool, send: Msg) {
-    v.tap_col(stage.Tap { send: send.clone(), label: label.clone(), on }, stage.Style { grow: 1.0, h: .Px(58.0), gap: 5.0, align: .Center, justify: .Center }) { mut v =>
-        if on { v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(16.0), right: .Some(16.0), top: .Some(-1.0) }), h: .Px(3.0), fill: .Flat(l.tint), torn: true, ghost: true }) { _ => } }
+    v.tap_col(stage.Tap { send: send.clone(), label: label.clone(), on }, stage.Style {
+        grow: 1.0, h: .Px(58.0), gap: 5.0, align: .Center, justify: .Center,
+    }) { mut v =>
+        if on {
+            v.stack(stage.Style {
+                pin: .Some(stage.Pin { left: .Some(16.0), right: .Some(16.0), top: .Some(-1.0) }), h: .Px(3.0), fill: .Flat(l.tint),
+                torn: true, ghost: true,
+            }) { _ => }
+        }
         v.icon(icon, 21.0, if on { l.tint } else { l.ink.fade(0.62) })
         v.text(label, stage.Type { size: 9.5, ..l.word(if on { l.ink } else { l.ink.fade(0.62) }) })
     }
@@ -176,8 +250,12 @@ priv fn toast(mut v: stage.Ui<Msg>, a: App, l: Look) {
     let film = a.page() is .Player
     let top: Option<f32> = if film { .Some(l.top + 72.0 * l.k) } else { .None }
     let bottom: Option<f32> = if film { .None } else { .Some(l.bottom + l.strip + (if l.form is .Phone { 74.0f32 } else { 28.0f32 })) }
-    v.row(stage.Style { pin: .Some(stage.Pin { left: .Some(l.gutter), right: .Some(l.gutter), top, bottom }), justify: .Center, ghost: true, enter: .Rise }) { mut v =>
-        v.row(stage.Style { pad: stage.sides(18.0 * l.k, 12.0 * l.k), gap: 11.0 * l.k, align: .Center, max_w: 560.0 * l.k, shadow: .Deep }) { mut v =>
+    v.row(stage.Style {
+        pin: .Some(stage.Pin { left: .Some(l.gutter), right: .Some(l.gutter), top, bottom }), justify: .Center, ghost: true, enter: .Rise,
+    }) { mut v =>
+        v.row(stage.Style {
+            pad: stage.sides(18.0 * l.k, 12.0 * l.k), gap: 11.0 * l.k, align: .Center, max_w: 560.0 * l.k, shadow: .Deep,
+        }) { mut v =>
             ground(mut v, if t.bad { l.tint } else { l.ink })
             v.icon(if t.bad { "warning" } else { t.icon }, 17.0 * l.k, DARK)
             v.text(t.text, stage.Type { weight: 700, ..tinted(l.strong(), DARK) })
@@ -195,7 +273,10 @@ pub fn App.name_of_page(a: App) -> str {
         .Title(id) => match a.title(id) { .Some(d) => full_name(d.card), .None => "" },
         .Allow(_) => match a.knock { .Ready(k) => "Let ${k.name} in", _ => "" },
         .Search => "Search", .List => "My list", .Collections => "Collections",
-        .Collection(id) => match a.collection(id) { .Some(c) => c.title.clone(), .None => "" }, .You => "You", .History => "History", .Server(t) => tab_name(t),
+        .Collection(id) => match a.collection(id) { .Some(c) => c.title.clone(), .None => "" },
+        .You => "You",
+        .History => "History",
+        .Server(t) => tab_name(t),
         .Player => if a.on() { full_name(a.playing[0].info.item) } else { "" },
         .Now => if a.tuned() { full_name(a.playing[0].info.item) } else { "Playing" },
         .Shared(_) => match a.shared { .Ready(s) => s.detail.card.title.clone(), _ => "" },

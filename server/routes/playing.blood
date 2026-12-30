@@ -1,7 +1,10 @@
 /// Starting a film, feeding it to a player, and keeping the viewer's place.
 namespace circulate.server.routes
 
-priv fn play(r: circulate.api.PlayRequest, lens: circulate.server.catalog.Lens, who: circulate.server.auth.Person, device: str, share: str, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.api.PlayInfo
+priv fn play(
+    r: circulate.api.PlayRequest, lens: circulate.server.catalog.Lens, who: circulate.server.auth.Person, device: str, share: str,
+    site: Site, hub: std.sync.Mutex<circulate.server.hub.State>,
+) -> circulate.api.PlayInfo
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error }
 {
     let row = circulate.server.catalog.item(lens, r.item)?
@@ -15,9 +18,14 @@ priv fn play(r: circulate.api.PlayRequest, lens: circulate.server.catalog.Lens, 
     let files = circulate.server.catalog.files(card.id)?
     if files.len() == 0 { fail circulate.server.auth.no(404, "The file for this title is missing.") }
     let most = std.num.parse_i64(circulate.server.schema.setting("transcode_height")?) ?? 0
-    let next = if card.kind == "episode" { circulate.server.catalog.next_after(lens, card.show, card.id)? } else { Option<circulate.api.Card>.None }
+    let next = if card.kind == "episode" {
+        circulate.server.catalog.next_after(lens, card.show, card.id)?
+    } else {
+        Option<circulate.api.Card>.None
+    }
     circulate.server.stream.open(circulate.server.stream.Opening {
-        user: who.id, user_name: who.name.clone(), hue: who.hue, device: device.clone(), card, file: best(files, r), request: r.clone(), next, most, share: share.clone(),
+        user: who.id, user_name: who.name.clone(), hue: who.hue, device: device.clone(), card, file: best(files, r), request: r.clone(),
+        next, most, share: share.clone(),
         strips: circulate.server.schema.setting("strips")? != "0",
     }, site.data, site.tools, hub)?
 }
@@ -26,7 +34,9 @@ priv fn play(r: circulate.api.PlayRequest, lens: circulate.server.catalog.Lens, 
 priv fn best(files: Vec<circulate.server.catalog.FileRow>, r: circulate.api.PlayRequest) -> circulate.server.catalog.FileRow {
     for f in files { if f.id == r.file { return f.clone() } }
     for f in files {
-        if circulate.server.decide.plan(f.read(), r.caps, r.quality, r.audio, true).mode != circulate.server.decide.TRANSCODE { return f.clone() }
+        if circulate.server.decide.plan(f.read(), r.caps, r.quality, r.audio, true).mode != circulate.server.decide.TRANSCODE {
+            return f.clone()
+        }
     }
     files[0].clone()
 }
@@ -34,7 +44,10 @@ priv fn best(files: Vec<circulate.server.catalog.FileRow>, r: circulate.api.Play
 priv const M3U8: str = "application/vnd.apple.mpegurl"
 
 /// `/play/{session}/…`: what a player fetches. The session's name is the permission.
-priv fn playback(ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>, orders: std.sync.Channel<circulate.server.hub.Order>) -> circulate.server.wire.Answer
+priv fn playback(
+    ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>,
+    orders: std.sync.Channel<circulate.server.hub.Order>,
+) -> circulate.server.wire.Answer
     needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { circulate.server.auth.Refused }
 {
     let id = seg(ask, 1)
@@ -54,7 +67,9 @@ priv fn playback(ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex
         return bytes(circulate.server.stream.segment(site.data, hub, orders, id, k)?, "video/iso.segment")
     }
     if name.starts_with("strip-") && p.strip != "" {
-        let k = std.num.parse_i64(name[6..name.rfind(".") ?? name.len()]) catch { std.Malformed { .. } | std.Overflow { .. } => fail missing() }
+        let k = std.num.parse_i64(name[6..name.rfind(".") ?? name.len()]) catch {
+            std.Malformed { .. } | std.Overflow { .. } => fail missing()
+        }
         return circulate.server.wire.file("${p.strip}/$k.jpg", "image/jpeg", "private, max-age=86400")
     }
     if name.starts_with("sub-") {
@@ -66,7 +81,10 @@ priv fn playback(ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex
         if ask.param("apple") == "1" {
             let vtt = std.sys.Fs.read_text(path) catch { _ => fail circulate.server.auth.no(500, "The subtitles couldn't be read.") }
             let cut = vtt.find("\n") ?? vtt.len()
-            return text("WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:${circulate.server.fmp4.BASE_MS * 90},LOCAL:00:00:00.000${vtt[cut..]}", "text/vtt; charset=utf-8")
+            return text(
+                "WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:${circulate.server.fmp4.BASE_MS * 90},LOCAL:00:00:00.000${vtt[cut..]}",
+                "text/vtt; charset=utf-8",
+            )
         }
         return circulate.server.wire.file(path, "text/vtt; charset=utf-8", "private, max-age=3600")
     }
@@ -82,15 +100,20 @@ priv fn brief(p: circulate.server.hub.Play) -> Brief {
     let v = p.probe.video() ?? circulate.server.media.Stream { index: 0, kind: "video", codec: "" }
     let wide = if v.height > 0 { (v.width * p.plan.height / v.height) / 2 * 2 } else { 0 }
     Brief {
-        path: p.path.clone(), direct: p.plan.mode == circulate.server.decide.DIRECT || p.probe.is_music(), codecs: circulate.server.convert.codecs(p.plan, p.probe),
+        path: p.path.clone(), direct: p.plan.mode == circulate.server.decide.DIRECT || p.probe.is_music(),
+        codecs: circulate.server.convert.codecs(p.plan, p.probe),
         width: wide, height: p.plan.height,
         kbps: if p.plan.copy_video && p.probe.bitrate > 0 { p.probe.bitrate / 1_000 } else { circulate.server.decide.bitrate(p.plan.height) },
         subtitles: p.subtitles.clone(), bounds: p.bounds.clone(), duration: p.probe.duration, strip: p.strip.clone(),
     }
 }
 
-priv fn text(t: str, mime: str) -> circulate.server.wire.Answer { circulate.server.wire.Answer { mime: mime.clone(), content: .Text(t.clone()) } }
-priv fn bytes(move b: Vec<u8>, mime: str) -> circulate.server.wire.Answer { circulate.server.wire.Answer { mime: mime.clone(), content: .Bytes(b) } }
+priv fn text(t: str, mime: str) -> circulate.server.wire.Answer {
+    circulate.server.wire.Answer { mime: mime.clone(), content: .Text(t.clone()) }
+}
+priv fn bytes(move b: Vec<u8>, mime: str) -> circulate.server.wire.Answer {
+    circulate.server.wire.Answer { mime: mime.clone(), content: .Bytes(b) }
+}
 
 /// What a report needs to know of its playback. `begun` is set when this is the first report of one that waited its turn.
 priv struct Watching { user: i64, item: i64, music: bool, credits: i64, watched: i64, strip: str, begun: Option<circulate.server.hub.Play> }
@@ -112,7 +135,10 @@ priv fn progress(ask: circulate.server.wire.Ask, hub: std.sync.Mutex<circulate.s
             s.plays[i].position = r.position
             s.plays[i].state = r.state.clone()
             let p = s.plays[i]
-            Option<Watching>.Some(Watching { user: p.user, item: p.item, music: p.probe.is_music(), credits: credits(p.probe), watched: p.watched, strip: p.strip.clone(), begun: if waited { .Some(p.clone()) } else { .None } })
+            Option<Watching>.Some(Watching {
+                user: p.user, item: p.item, music: p.probe.is_music(), credits: credits(p.probe), watched: p.watched,
+                strip: p.strip.clone(), begun: if waited { .Some(p.clone()) } else { .None },
+            })
         },
         .None => Option<Watching>.None,
     } })

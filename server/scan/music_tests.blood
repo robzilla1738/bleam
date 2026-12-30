@@ -8,7 +8,10 @@ priv fn shelve(all: Vec<Tagged>) needs { sql.Db, std.sys.Clock } fails { sql.Err
     for t in all {
         let p = circulate.server.media.Probe {
             container: "flac", duration: 200_000, streams: [circulate.server.media.Stream { index: 0, kind: "audio", codec: "flac" }],
-            tags: circulate.server.media.Tags { title: t.title.clone(), artist: t.artist.clone(), album: t.album.clone(), album_artist: t.by.clone(), track: t.number, explicit: t.explicit },
+            tags: circulate.server.media.Tags {
+                title: t.title.clone(), artist: t.artist.clone(), album: t.album.clone(), album_artist: t.by.clone(), track: t.number,
+                explicit: t.explicit,
+            },
         }
         place(lib, Found { path: "/music/${t.path}", root: "/music", size: 1, modified: 5 }, p)?
     }
@@ -34,7 +37,10 @@ test "tracks find their album and artist" {
             Tagged { path: "a/1.flac", title: "Low Water", artist: "Maren Holt", album: "Slow Rooms", number: 1 },
             Tagged { path: "a/2.flac", title: "Ember", artist: "MAREN HOLT feat. Bo", album: "Slow Rooms", number: 2, explicit: true },
         ])?
-        let want: Vec<Line> = [line("album", "Slow Rooms", "Maren Holt"), line("artist", "Maren Holt", ""), line("track", "Ember", "Slow Rooms"), line("track", "Low Water", "Slow Rooms")]
+        let want: Vec<Line> = [
+            line("album", "Slow Rooms", "Maren Holt"), line("artist", "Maren Holt", ""), line("track", "Ember", "Slow Rooms"),
+            line("track", "Low Water", "Slow Rooms"),
+        ]
         assert lines()? == want
         assert sql"SELECT age FROM items WHERE title = 'Ember'".scalar_opt<i64>()? == .Some(16)
         assert sql"SELECT age FROM items WHERE title = 'Slow Rooms'".scalar_opt<i64>()? == .Some(0)

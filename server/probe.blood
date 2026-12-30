@@ -157,7 +157,8 @@ priv fn read_tags(t: Map<str, str>) -> circulate.server.media.Tags {
     if track == 0 { track = number(tag(t, "tracknumber")) }
     circulate.server.media.Tags {
         title: tag(t, "title"), artist: tag(t, "artist"), album: tag(t, "album"), album_artist: by, track, disc, year, genres,
-        compilation: tag(t, "compilation") == "1", explicit: tag(t, "itunesadvisory") == "1" || tag(t, "rating") == "1" || tag(t, "rating") == "4",
+        compilation: tag(t, "compilation") == "1",
+        explicit: tag(t, "itunesadvisory") == "1" || tag(t, "rating") == "1" || tag(t, "rating") == "4",
     }
 }
 

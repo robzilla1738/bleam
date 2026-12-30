@@ -89,7 +89,8 @@ test "a remote shows what it asked for at once, and the answer settles it" {
     let .Some(s) = a.elsewhere() else { assert false; return }
     assert a.place_there(s) == 15_000
     let fx = a.step(.Tell("tv", circulate.api.ScreenAsk { what: "hold" }))
-    assert sent(fx, "POST", "/api/screens/tv").contains("\"what\":\"hold\"") && (a.other("tv") is .Some(circulate.api.Screen { state: "paused", position: 15_000, .. }))
+    assert sent(fx, "POST", "/api/screens/tv").contains("\"what\":\"hold\"")
+        && (a.other("tv") is .Some(circulate.api.Screen { state: "paused", position: 15_000, .. }))
     // News from before it arrived there doesn't flicker.
     let _ = comes(mut a, news(2, far("tv", "TV", "playing", 14_000), []))
     assert a.other("tv") is .Some(circulate.api.Screen { state: "paused", .. })

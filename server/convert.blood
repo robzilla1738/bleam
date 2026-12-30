@@ -17,9 +17,15 @@ pub fn detect() -> Tools needs { std.sys.Process } {
     let h264 = "libx264"
     // Being listed isn't enough: the hardware has to be there, so each one encodes a few frames.
     for name in ["h264_videotoolbox", "h264_nvenc", "h264_qsv"] {
-        if h264 == "libx264" && runs(["-v", "error", "-nostdin", "-f", "lavfi", "-i", "color=black:s=640x360:r=24:d=0.2", "-c:v", name.clone(), "-pix_fmt", "yuv420p", "-f", "null", "-"]) { h264 = name.clone() }
+        if h264 == "libx264" && runs([
+            "-v", "error", "-nostdin", "-f", "lavfi", "-i", "color=black:s=640x360:r=24:d=0.2", "-c:v", name.clone(), "-pix_fmt", "yuv420p",
+            "-f", "null", "-",
+        ]) { h264 = name.clone() }
     }
-    let tonemap = runs(["-v", "error", "-nostdin", "-f", "lavfi", "-i", "color=black:s=64x64:d=0.1", "-vf", "zscale=t=linear,tonemap=hable", "-f", "null", "-"])
+    let tonemap = runs([
+        "-v", "error", "-nostdin", "-f", "lavfi", "-i", "color=black:s=64x64:d=0.1", "-vf", "zscale=t=linear,tonemap=hable", "-f", "null",
+        "-",
+    ])
     Tools { ffmpeg: true, h264, tonemap }
 }
 
@@ -32,7 +38,9 @@ priv fn runs(args: Vec<str>) -> bool needs { std.sys.Process } {
 }
 
 /// The arguments for a run that starts at `from` milliseconds and writes into `folder`.
-pub fn arguments(plan: circulate.server.decide.Plan, p: circulate.server.media.Probe, path: str, from: i64, folder: str, tools: Tools) -> Vec<str> {
+pub fn arguments(
+    plan: circulate.server.decide.Plan, p: circulate.server.media.Probe, path: str, from: i64, folder: str, tools: Tools,
+) -> Vec<str> {
     let a: Vec<str> = []
     say(mut a, "-hide_banner -v error -nostdin -y")
     // Copied pictures start on a keyframe. ffmpeg looks a little early in files with reordered
@@ -71,7 +79,10 @@ pub fn arguments(plan: circulate.server.decide.Plan, p: circulate.server.media.P
         } else if tools.h264 == "libx264" {
             say(mut a, "-c:v libx264 -preset veryfast -crf 21 -maxrate ${rate}k -bufsize ${rate * 2}k -profile:v high -level $level -sc_threshold 0 -g 600")
         } else {
-            say(mut a, "-c:v ${tools.h264} -b:v ${rate}k -maxrate ${rate * 3 / 2}k -bufsize ${rate * 2}k -profile:v high -level $level -g 600")
+            say(
+                mut a,
+                "-c:v ${tools.h264} -b:v ${rate}k -maxrate ${rate * 3 / 2}k -bufsize ${rate * 2}k -profile:v high -level $level -g 600",
+            )
         }
         a.push("-force_key_frames")
         a.push("expr:gte(t,n_forced*${circulate.server.hls.TARGET / 1_000})")
@@ -101,7 +112,9 @@ pub fn codecs(plan: circulate.server.decide.Plan, p: circulate.server.media.Prob
         else if plan.height > 1_080 { "avc1.640033" } else { "avc1.640029" }
     if plan.audio == "" { return video }
     let sound = if plan.copy_audio {
-        circulate.server.media.codec_string(p.stream(plan.audio_index) ?? circulate.server.media.Stream { index: 0, kind: "audio", codec: plan.audio.clone() })
+        circulate.server.media.codec_string(p.stream(plan.audio_index) ?? circulate.server.media.Stream {
+            index: 0, kind: "audio", codec: plan.audio.clone(),
+        })
     } else if plan.audio == "opus" { "opus" } else { "mp4a.40.2" }
     "$video,$sound"
 }

@@ -4,9 +4,13 @@ namespace circulate.server.routes
 @derive(sql.Row)
 priv struct LibraryRow { id: i64, name: str, kind: str, paths: str, scanned_at: i64, n: i64 }
 
-priv fn libraries(lens: circulate.server.catalog.Lens, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.server.wire.Answer needs { sql.Db } fails { sql.Error } {
+priv fn libraries(
+    lens: circulate.server.catalog.Lens, hub: std.sync.Mutex<circulate.server.hub.State>,
+) -> circulate.server.wire.Answer needs { sql.Db } fails { sql.Error } {
     let rows = sql"SELECT l.id, l.name, l.kind, l.paths, l.scanned_at,
-        (SELECT count(*) FROM items i WHERE i.library = l.id AND i.kind IN ('movie', 'show', 'video', 'album') AND ${circulate.server.catalog.visible(lens)}) AS n FROM libraries l ORDER BY l.id".query_as<LibraryRow>()?
+        (SELECT count(*) FROM items i WHERE i.library = l.id AND i.kind IN ('movie', 'show', 'video', 'album')
+            AND ${circulate.server.catalog.visible(lens)}) AS n
+        FROM libraries l ORDER BY l.id".query_as<LibraryRow>()?
     let busy = hub.with({ mut s =>
         let ids = s.queue.clone()
         for r in s.scans { ids.push(r.library) }
@@ -25,7 +29,9 @@ priv fn libraries(lens: circulate.server.catalog.Lens, hub: std.sync.Mutex<circu
     circulate.server.wire.json(circulate.api.Libraries { libraries: out })
 }
 
-priv fn grid(ask: circulate.server.wire.Ask, lens: circulate.server.catalog.Lens, id: i64) -> circulate.server.wire.Answer needs { sql.Db } fails { circulate.server.auth.Refused, sql.Error } {
+priv fn grid(
+    ask: circulate.server.wire.Ask, lens: circulate.server.catalog.Lens, id: i64,
+) -> circulate.server.wire.Answer needs { sql.Db } fails { circulate.server.auth.Refused, sql.Error } {
     let kind = sql"SELECT kind FROM libraries WHERE id = $id".scalar_opt<str>()? ?? ""
     if kind == "" { fail circulate.server.auth.no(404, "That library is gone.") }
     let limit = ask.number("limit", 60)
@@ -35,13 +41,17 @@ priv fn grid(ask: circulate.server.wire.Ask, lens: circulate.server.catalog.Lens
     })?)
 }
 
-priv fn save_library(ask: circulate.server.wire.Ask, id: i64, me: circulate.server.auth.Caller, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.server.wire.Answer
+priv fn save_library(
+    ask: circulate.server.wire.Ask, id: i64, me: circulate.server.auth.Caller, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>,
+) -> circulate.server.wire.Answer
     needs { sql.Db, std.sys.Clock, std.sys.Fs } fails { circulate.server.auth.Refused, sql.Error }
 {
     let d = body<circulate.api.LibraryDraft>(ask)?
     let name = d.name.trim()
     if name == "" { fail circulate.server.auth.no(400, "Give the library a name.") }
-    if !(d.kind == "movies" || d.kind == "shows" || d.kind == "videos" || d.kind == "music") { fail circulate.server.auth.no(400, "A library holds films, shows, music or videos.") }
+    if !(d.kind == "movies" || d.kind == "shows" || d.kind == "videos" || d.kind == "music") {
+        fail circulate.server.auth.no(400, "A library holds films, shows, music or videos.")
+    }
     // A folder it already had may be on a disk that isn't there right now.
     let had = sql"SELECT paths FROM libraries WHERE id = $id".scalar_opt<str>()? ?? "[]"
     let known: Vec<str> = std.json.decode<Vec<str>>(had) catch { std.json.Bad { .. } => [] }
@@ -52,7 +62,9 @@ priv fn save_library(ask: circulate.server.wire.Ask, id: i64, me: circulate.serv
         if clean == "" || paths.contains(clean) { continue }
         if !clean.starts_with("/") { fail circulate.server.auth.no(400, "Use a full path that starts with a slash: $clean") }
         if !known.contains(clean) {
-            let st = std.sys.Fs.stat(clean) catch { std.sys.IoError { .. } => fail circulate.server.auth.no(400, "The server can't open $clean.") }
+            let st = std.sys.Fs.stat(clean) catch {
+                std.sys.IoError { .. } => fail circulate.server.auth.no(400, "The server can't open $clean.")
+            }
             if !(st.kind is .Dir) { fail circulate.server.auth.no(400, "$clean isn't a folder.") }
         }
         paths.push(clean)
@@ -71,7 +83,9 @@ priv fn save_library(ask: circulate.server.wire.Ask, id: i64, me: circulate.serv
     libraries(circulate.server.catalog.lens(me.person, site.key)?, hub)?
 }
 
-priv fn folders(ask: circulate.server.wire.Ask, site: Site) -> circulate.server.wire.Answer needs { std.sys.Fs } fails { circulate.server.auth.Refused } {
+priv fn folders(ask: circulate.server.wire.Ask, site: Site) -> circulate.server.wire.Answer needs { std.sys.Fs } fails {
+    circulate.server.auth.Refused
+} {
     let path = ask.param("path").trim()
     if path == "" { path = site.home.clone() }
     while path.len() > 1 && path.ends_with("/") { path = path[0..path.len() - 1].clone() }
@@ -81,7 +95,9 @@ priv fn folders(ask: circulate.server.wire.Ask, site: Site) -> circulate.server.
         if e.name.starts_with(".") { continue }
         let dir = match e.kind {
             .Dir => true,
-            .Symlink => match (std.sys.Fs.stat("$path/${e.name}") catch { std.sys.IoError { .. } => continue }).kind { .Dir => true, _ => false },
+            .Symlink => match (std.sys.Fs.stat("$path/${e.name}") catch { std.sys.IoError { .. } => continue }).kind {
+                .Dir => true, _ => false
+            },
             _ => false,
         }
         if dir { names.push(e.name.clone()) }
@@ -92,12 +108,17 @@ priv fn folders(ask: circulate.server.wire.Ask, site: Site) -> circulate.server.
     circulate.server.wire.json(circulate.api.Folder { path, parent, folders: names })
 }
 
-priv fn act(ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller, lens: circulate.server.catalog.Lens, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>, id: i64, verb: str) -> circulate.server.wire.Answer
+priv fn act(
+    ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller, lens: circulate.server.catalog.Lens, site: Site,
+    hub: std.sync.Mutex<circulate.server.hub.State>, id: i64, verb: str,
+) -> circulate.server.wire.Answer
     needs { sql.Db, std.sys.Clock } fails { circulate.server.auth.Refused, sql.Error }
 {
     let r = circulate.server.catalog.item(lens, id)?
     let now = circulate.server.schema.now()
-    if (verb == "watched" || verb == "list") && circulate.server.catalog.is_music(r.kind) { fail circulate.server.auth.no(400, "That's for things to watch.") }
+    if (verb == "watched" || verb == "list") && circulate.server.catalog.is_music(r.kind) {
+        fail circulate.server.auth.no(400, "That's for things to watch.")
+    }
     match verb {
         "watched" => {
             let on = body<circulate.api.Flag>(ask)?.on
@@ -123,19 +144,25 @@ priv fn act(ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller, le
             let _ = sql"UPDATE items SET detailed = 0, locked = 0 WHERE id = $id OR parent = $id OR show = $id".exec()?
             // What music is comes from its files, so those are read again.
             if circulate.server.catalog.is_music(r.kind) {
-                let _ = sql"UPDATE files SET modified = 0 WHERE item IN (SELECT id FROM items WHERE kind = 'track' AND (id = $id OR parent = $id OR parent IN (SELECT id FROM items WHERE parent = $id AND kind = 'album')))".exec()?
+                let _ = sql"UPDATE files SET modified = 0 WHERE item IN (
+                    SELECT id FROM items WHERE kind = 'track' AND (id = $id OR parent = $id
+                        OR parent IN (SELECT id FROM items WHERE parent = $id AND kind = 'album')))".exec()?
             }
             let lib = r.library
             hub.with({ mut s => s.request_scan(lib) })
             circulate.server.wire.done()
         },
         "download" => {
-            if !me.person.can_download && !me.person.owner { fail circulate.server.auth.no(403, "Downloads are turned off for your account.") }
+            if !me.person.can_download && !me.person.owner {
+                fail circulate.server.auth.no(403, "Downloads are turned off for your account.")
+            }
             let wanted = ask.number("file", 0)
             for f in circulate.server.catalog.files(id)? {
                 if wanted == 0 || f.id == wanted {
                     let path = "/download/${f.id}/${now + DAY / 4}"
-                    return circulate.server.wire.json(circulate.api.Address { url: "$path/${circulate.server.catalog.signature(site.key, path)}" })
+                    return circulate.server.wire.json(circulate.api.Address {
+                        url: "$path/${circulate.server.catalog.signature(site.key, path)}",
+                    })
                 }
             }
             fail circulate.server.auth.no(404, "Choose a single title to download.")
@@ -145,14 +172,18 @@ priv fn act(ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller, le
 }
 
 /// The words of a track.
-priv fn words(lens: circulate.server.catalog.Lens, id: i64) -> circulate.api.Lyrics needs { sql.Db, std.sys.Fs, std.sys.Process } fails { circulate.server.auth.Refused, sql.Error } {
+priv fn words(lens: circulate.server.catalog.Lens, id: i64) -> circulate.api.Lyrics needs { sql.Db, std.sys.Fs, std.sys.Process } fails {
+    circulate.server.auth.Refused, sql.Error
+} {
     let r = circulate.server.catalog.item(lens, id)?
     let files = circulate.server.catalog.files(r.id)?
     if r.kind != "track" || files.len() == 0 { return circulate.api.Lyrics { timed: false, lines: [] } }
     circulate.server.lyrics.read(files[0].path)
 }
 
-priv fn correct(ask: circulate.server.wire.Ask, lens: circulate.server.catalog.Lens, id: i64) -> circulate.server.wire.Answer needs { sql.Db } fails { circulate.server.auth.Refused, sql.Error } {
+priv fn correct(
+    ask: circulate.server.wire.Ask, lens: circulate.server.catalog.Lens, id: i64,
+) -> circulate.server.wire.Answer needs { sql.Db } fails { circulate.server.auth.Refused, sql.Error } {
     let d = body<circulate.api.ItemDraft>(ask)?
     let title = d.title.trim()
     if title == "" { fail circulate.server.auth.no(400, "Give it a title.") }
@@ -166,13 +197,17 @@ priv fn correct(ask: circulate.server.wire.Ask, lens: circulate.server.catalog.L
 }
 
 /// Makes a collection or a playlist, or changes what is in one and in which order: all of it, or nothing.
-priv fn change_collection(ask: circulate.server.wire.Ask, lens: circulate.server.catalog.Lens, id: i64, verb: str) -> circulate.server.wire.Answer
+priv fn change_collection(
+    ask: circulate.server.wire.Ask, lens: circulate.server.catalog.Lens, id: i64, verb: str,
+) -> circulate.server.wire.Answer
     needs { sql.Db, std.sys.Clock } fails { circulate.server.auth.Refused, sql.Error }
 {
     sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } { changed_collection(ask, lens, id, verb)? } }?
 }
 
-priv fn changed_collection(ask: circulate.server.wire.Ask, lens: circulate.server.catalog.Lens, id: i64, verb: str) -> circulate.server.wire.Answer
+priv fn changed_collection(
+    ask: circulate.server.wire.Ask, lens: circulate.server.catalog.Lens, id: i64, verb: str,
+) -> circulate.server.wire.Answer
     needs { sql.Db, std.sys.Clock } fails { circulate.server.auth.Refused, sql.Error }
 {
     if id < 1 { return circulate.server.wire.json(circulate.server.catalog.make(lens, body<circulate.api.CollectionDraft>(ask)?)?) }

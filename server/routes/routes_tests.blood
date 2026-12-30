@@ -31,7 +31,15 @@ priv fn ask_of(hub: std.sync.Mutex<circulate.server.hub.State>, what: str, token
 {
     let orders = std.sync.Channel.new<circulate.server.hub.Order>(4)
     defer std.sync.Channel.release(move orders)
-    let a = respond(circulate.server.wire.Ask { headers: [("Host", "films.example.com"), ("Content-Type", "application/json"), ("Accept", "application/json, text/event-stream")], ..circulate.server.wire.Ask.of(what, token, body) }, Site { data: "/nowhere", web: "/nowhere", key: "k", tools: circulate.server.convert.Tools {}, home: "/" }, hub, orders)
+    let a = respond(
+        circulate.server.wire.Ask {
+            headers: [
+                ("Host", "films.example.com"), ("Content-Type", "application/json"), ("Accept", "application/json, text/event-stream"),
+            ],
+            ..circulate.server.wire.Ask.of(what, token, body),
+        },
+        Site { data: "/nowhere", web: "/nowhere", key: "k", tools: circulate.server.convert.Tools {}, home: "/" }, hub, orders,
+    )
     Reply {
         status: a.status, headers: a.headers.clone(),
         text: match a.content { .Text(t) => t.clone(), .Bytes(b) => std.text.from_utf8_lossy(b), _ => "" },
@@ -125,7 +133,8 @@ test "playlists over the wire: made, filled, put in order and deleted" {
         // A title Bo can't open leaves nothing half made.
         assert ask("POST /api/collections", bo, "{\"title\":\"Late\",\"items\":[10,12]}").status == 404
         assert !ask("GET /api/collections", bo, "").text.contains("Late")
-        assert ask("GET /api/collections/$id", ada, "").status == 404 && ask("PUT /api/collections/$id", ada, "{\"title\":\"Mine\"}").status == 404
+        assert ask("GET /api/collections/$id", ada, "").status == 404
+            && ask("PUT /api/collections/$id", ada, "{\"title\":\"Mine\"}").status == 404
         assert ask("DELETE /api/collections/$id", bo, "").status == 200 && ask("GET /api/collections/$id", bo, "").status == 404
     }
 }
@@ -139,9 +148,13 @@ test "an age limit hides what is meant for older people, everywhere" {
         let _ = sql"INSERT INTO genres(item, name) SELECT id, 'Drama' FROM items".exec()?
         circulate.server.ages.grade()?
         assert ask("PUT /api/people/2", ada, "{\"libraries\":[1,2],\"can_download\":false,\"max_age\":9}").status == 200
-        assert ask("GET /api/items/10", bo, "").status == 200 && ask("GET /api/items/11", bo, "").status == 404 && ask("GET /api/items/12", bo, "").status == 404
+        assert ask(
+            "GET /api/items/10", bo, "",
+        ).status == 200 && ask("GET /api/items/11", bo, "").status == 404 && ask("GET /api/items/12", bo, "").status == 404
         let leaks: Vec<str> = []
-        for place in ["GET /api/home", "GET /api/libraries/1/items", "GET /api/search?q=eleven", "GET /api/items/10", "GET /api/collections"] {
+        for place in [
+            "GET /api/home", "GET /api/libraries/1/items", "GET /api/search?q=eleven", "GET /api/items/10", "GET /api/collections",
+        ] {
             if ask(place, bo, "").text.contains("Eleven Lanterns") { leaks.push(place.clone()) }
         }
         assert leaks == [] && ask("GET /api/libraries/1/items", ada, "").text.contains("Eleven Lanterns")
@@ -157,7 +170,9 @@ test "an age limit hides what is meant for older people, everywhere" {
         assert ask("PUT /api/people/2", ada, "{\"libraries\":[1,2],\"can_download\":false,\"max_age\":9,\"unrated\":true}").status == 200
         assert ask("GET /api/items/12", bo, "").status == 200 && ask("GET /api/items/11", bo, "").status == 404
         // The owner can give a title its mark.
-        assert ask("PUT /api/items/12", ada, "{\"title\":\"Night Ferry\",\"year\":2020,\"overview\":\"\",\"rating\":\"FSK 16\"}").status == 200
+        assert ask(
+            "PUT /api/items/12", ada, "{\"title\":\"Night Ferry\",\"year\":2020,\"overview\":\"\",\"rating\":\"FSK 16\"}",
+        ).status == 200
         assert ask("GET /api/items/12", bo, "").status == 404
     }
 }
@@ -168,9 +183,14 @@ test "an invitation carries its age limit to the new account" {
         let ada = owned()
         let made = ask("POST /api/invites", ada, "{\"note\":\"\",\"libraries\":[1],\"days\":7,\"max_age\":6}").is<circulate.api.Invites>()
         let code = match made { .Some(i) => i.invites[0].code.clone(), .None => "" }
-        let s = ask("POST /api/join", "", "{\"code\":\"$code\",\"name\":\"Cy\",\"password\":\"battery staple\"}").is<circulate.api.Session>()
+        let s = ask(
+            "POST /api/join", "", "{\"code\":\"$code\",\"name\":\"Cy\",\"password\":\"battery staple\"}",
+        ).is<circulate.api.Session>()
         let nobody: Vec<i64> = []
-        let got: (i64, bool, Vec<i64>) = match s { .Some(x) => (x.user.max_age, x.user.unrated, x.user.libraries.clone()), .None => (0, true, nobody) }
+        let got: (i64, bool, Vec<i64>) = match s {
+            .Some(x) => (x.user.max_age, x.user.unrated, x.user.libraries.clone()),
+            .None => (0, true, nobody),
+        }
         assert got.0 == 6 && !got.1 && got.2 == [1]
     }
 }
@@ -216,7 +236,10 @@ test "music has its own pages, grids and shelves" {
         let album = ask("GET /api/items/21", ada, "").is<circulate.api.Detail>()
         assert album is .Some(_)
         if album is .Some(d) {
-            assert d.card.show_title == "Maren Holt" && d.tracks.len() == 2 && d.tracks[0].title == "Low Water" && d.tracks[0].show_title == "Slow Rooms"
+            assert d.card.show_title == "Maren Holt"
+                && d.tracks.len() == 2
+                && d.tracks[0].title == "Low Water"
+                && d.tracks[0].show_title == "Slow Rooms"
         }
         assert ask("GET /api/items/20/tracks", ada, "").text.contains("Ember")
         assert ask("GET /api/libraries/3/items", ada, "").text.contains("\"total\":1")

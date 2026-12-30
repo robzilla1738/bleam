@@ -9,14 +9,18 @@ namespace circulate.apple
 fn ms(t: CmTime) -> i64 { if (t.flags & 1) == 0 || t.timescale == 0 { 0 } else { t.value * 1_000 / t.timescale.to_i64() } }
 fn moment(at: i64) -> CmTime { CmTime { value: at, timescale: 1_000, flags: 1, epoch: 0 } }
 
-fn State.load(mut s: State, address: str, start: i64, music: bool, volume: i64, speed: i64) needs { Ui, objc.Runtime, objc.ClassRuntime, std.Unsafe } {
+fn State.load(
+    mut s: State, address: str, start: i64, music: bool, volume: i64, speed: i64,
+) needs { Ui, objc.Runtime, objc.ClassRuntime, std.Unsafe } {
     // The captions are Circulate's own, so this asks for the picture without the player's list of them.
     let .Some(u) = url(address.replace("/index.m3u8", "/video.m3u8")) else { return }
-    if s.player is .Some(old) { if s.tuned != music {
-        s.unload()
-        Ui.release(old)
-        s.player = .None
-    } }
+    if s.player is .Some(old) {
+        if s.tuned != music {
+            s.unload()
+            Ui.release(old)
+            s.player = .None
+        }
+    }
     let p = match s.player {
         .Some(p) => p,
         .None => {
@@ -91,7 +95,11 @@ fn State.ended(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.B
 fn State.label(mut s: State, l: Label) needs { Ui, objc.Runtime, objc.BlockRuntime } {
     s.about = l.clone()
     if s.app.env.device is .Tv && !s.tuned {
-        if s.player is .Some(p) { if Ui.current_item(p) is .Some(i) { Ui.set_metadata(i, array([note("comn/title", ns(l.title)), note("itsk/%A9st3", ns(l.detail))])) } }
+        if s.player is .Some(p) {
+            if Ui.current_item(p) is .Some(i) {
+                Ui.set_metadata(i, array([note("comn/title", ns(l.title)), note("itsk/%A9st3", ns(l.detail))]))
+            }
+        }
         return
     }
     // A lock screen has room for one pair of buttons: songs for music, ten seconds for films.
@@ -141,10 +149,12 @@ fn State.screen_it(mut s: State, v: Obj) needs { Ui, objc.Runtime } {
     Ui.set_player(l, .Some(p))
     if s.pip is .Some(old) { Ui.release(old) }
     s.pip = .None
-    if class_named(c"AVPictureInPictureController") is .Some(c) { if Ui.init_pip(Ui.alloc(c), l) is .Some(pip) {
-        Ui.set_pip_auto(pip, true)
-        s.pip = .Some(pip)
-    } }
+    if class_named(c"AVPictureInPictureController") is .Some(c) {
+        if Ui.init_pip(Ui.alloc(c), l) is .Some(pip) {
+            Ui.set_pip_auto(pip, true)
+            s.pip = .Some(pip)
+        }
+    }
 }
 
 fn State.seek(mut s: State, at: i64) needs { Ui } {
@@ -257,12 +267,16 @@ fn State.announce(s: State, going: bool) needs { Ui, objc.Runtime } {
     if (s.app.env.device is .Tv && !s.tuned) || !s.app.on() { return }
     let p = s.app.playing[0]
     let all = dict([
-        ("title", ns(s.about.title)), ("artist", ns(s.about.detail)), ("albumTitle", ns(s.about.album)), ("playbackDuration", number(p.info.duration.to_f64() / 1_000.0)),
-        ("MPNowPlayingInfoPropertyElapsedPlaybackTime", number(p.position.to_f64() / 1_000.0)), ("MPNowPlayingInfoPropertyPlaybackRate", number(if going { p.speed.to_f64() / 100.0 } else { 0.0 })),
+        ("title", ns(s.about.title)), ("artist", ns(s.about.detail)), ("albumTitle", ns(s.about.album)),
+        ("playbackDuration", number(p.info.duration.to_f64() / 1_000.0)),
+        ("MPNowPlayingInfoPropertyElapsedPlaybackTime", number(p.position.to_f64() / 1_000.0)),
+        ("MPNowPlayingInfoPropertyPlaybackRate", number(if going { p.speed.to_f64() / 100.0 } else { 0.0 })),
     ])
     // The newer way to give a picture takes a block that owns it, which a block from here can't.
     let made = Ui.alloc(Ui.artwork_cls())
-    if Ui.get(s.pictures, ns(s.about.art)) is .Some(i) { if Ui.responds(made, sel(c"initWithImage:")) { Ui.put(all, Ui.autorelease(Ui.init_artwork(made, i)), ns("artwork")) } }
+    if Ui.get(s.pictures, ns(s.about.art)) is .Some(i) {
+        if Ui.responds(made, sel(c"initWithImage:")) { Ui.put(all, Ui.autorelease(Ui.init_artwork(made, i)), ns("artwork")) }
+    }
     Ui.set_now_playing(Ui.center(Ui.now_playing_cls()), .Some(all))
 }
 
@@ -331,18 +345,39 @@ fn State.sync_theatre(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime,
     for q in p.info.qualities { some.push(choice(circulate.app.quality_name(q), q == p.info.quality, QUALITY, q)) }
     all.push(menu("Quality", "slider.horizontal.3", some))
     all.push(menu("Watch together", "person.2", if company == "" { [choice("Open a room", false, GATHER, 0)] } else {
-        [choice(if company == "You" { "Nobody else here yet" } else { "With $company" }, true, GATHER, 1), choice("Leave the room", false, PART, 0)]
+        [
+            choice(if company == "You" { "Nobody else here yet" } else { "With $company" }, true, GATHER, 1),
+            choice("Leave the room", false, PART, 0),
+        ]
     }))
     Ui.set_menus(c, array(all))
     let offers: Vec<Obj> = []
-    if skip is .Some(x) { offers.push(choice(x.0, false, SKIP, x.1)) } else if next { offers.push(choice("Play what comes next", false, NEXT, 0)) }
+    if skip is .Some(x) {
+        offers.push(choice(x.0, false, SKIP, x.1))
+    } else if next {
+        offers.push(choice("Play what comes next", false, NEXT, 0))
+    }
     Ui.set_actions(c, array(offers))
 }
 
-fn menu(title: str, icon: str, items: Vec<Obj>) -> Obj needs { Ui } { Ui.menu(Ui.menu_cls(), ns(title), Ui.symbol(Ui.image_cls(), ns(icon)), .None, 0, array(items)) }
+fn menu(title: str, icon: str, items: Vec<Obj>) -> Obj needs { Ui } {
+    Ui.menu(Ui.menu_cls(), ns(title), Ui.symbol(Ui.image_cls(), ns(icon)), .None, 0, array(items))
+}
 
 fn choice(title: str, on: bool, what: i64, n: i64) -> Obj needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
-    let b = Ui.on_choice({ _ => with(match what { CAPTIONS => .Captions(n), AUDIO => .Audio(n), QUALITY => .Quality(n), SKIP => .Seek(n), SIZE => .CaptionSize(n), SPEED => .Speed(n), GATHER => .Gather, PART => .Part, _ => .Next }) })
+    let b = Ui.on_choice({ _ =>
+        with(match what {
+            CAPTIONS => .Captions(n),
+            AUDIO => .Audio(n),
+            QUALITY => .Quality(n),
+            SKIP => .Seek(n),
+            SIZE => .CaptionSize(n),
+            SPEED => .Speed(n),
+            GATHER => .Gather,
+            PART => .Part,
+            _ => .Next,
+        })
+    })
     let a = Ui.action(Ui.action_cls(), ns(title), .None, .None, b)
     objc.block_release(move b)
     Ui.set_state(a, if on { 1 } else { 0 })

@@ -40,19 +40,35 @@ test "a pass fills gaps, keeps what the files said, and doesn't ask twice" {
         let _ = sql"INSERT INTO items(id, library, kind, match_key, title, sort_title, added_at, tmdb) VALUES(3, 1, 'show', 'c', 'Lamps', 'lamps', 1, 77)".exec()?
         let _ = sql"INSERT INTO items(id, library, kind, match_key, title, sort_title, added_at, show, parent, season) VALUES(4, 1, 'season', 'd', 'Season 1', 's', 1, 3, 3, 1)".exec()?
         let _ = sql"INSERT INTO items(id, library, kind, match_key, title, sort_title, added_at, show, parent, season, episode) VALUES(5, 1, 'episode', 'e', 'Episode 1', 'e', 1, 3, 4, 1, 1), (6, 1, 'episode', 'f', 'The Named One', 'e', 1, 3, 4, 1, 2)".exec()?
-        http.ClientStubCtrl.on(.Get, .Target { target: "/3/search/movie?query=Spider%20Man&year=2002&api_key=k" }, 200, r#"{"results":[{"id":557,"title":"Spider-Man","release_date":"2002-05-01"}]}"#)
+        http.ClientStubCtrl.on(
+            .Get, .Target { target: "/3/search/movie?query=Spider%20Man&year=2002&api_key=k" }, 200,
+            r#"{"results":[{"id":557,"title":"Spider-Man","release_date":"2002-05-01"}]}"#,
+        )
         http.ClientStubCtrl.on_get("/3/search/movie", 200, r#"{"results":[]}"#)
-        http.ClientStubCtrl.on_get("/3/movie/557", 200, r#"{"id":557,"title":"Spider-Man","overview":"Theirs.","tagline":"With great power","genres":[{"name":"Action"}],"credits":{"cast":[{"name":"Tobey Maguire","character":"Peter"}],"crew":[]}}"#)
-        http.ClientStubCtrl.on_get("/3/tv/77", 200, r#"{"id":77,"name":"Lamps","first_air_date":"2019-01-01","content_ratings":{"results":[{"iso_3166_1":"US","rating":"TV-14"}]}}"#)
-        http.ClientStubCtrl.on_get("/3/tv/77/season/1", 200, r#"{"overview":"It starts.","episodes":[{"episode_number":1,"name":"Pilot","overview":"First."},{"episode_number":2,"name":"Other","overview":"Second."}]}"#)
+        http.ClientStubCtrl.on_get(
+            "/3/movie/557", 200,
+            r#"{"id":557,"title":"Spider-Man","overview":"Theirs.","tagline":"With great power","genres":[{"name":"Action"}],"credits":{"cast":[{"name":"Tobey Maguire","character":"Peter"}],"crew":[]}}"#,
+        )
+        http.ClientStubCtrl.on_get(
+            "/3/tv/77", 200,
+            r#"{"id":77,"name":"Lamps","first_air_date":"2019-01-01","content_ratings":{"results":[{"iso_3166_1":"US","rating":"TV-14"}]}}"#,
+        )
+        http.ClientStubCtrl.on_get(
+            "/3/tv/77/season/1", 200,
+            r#"{"overview":"It starts.","episodes":[{"episode_number":1,"name":"Pilot","overview":"First."},{"episode_number":2,"name":"Other","overview":"Second."}]}"#,
+        )
         let hub = std.sync.Mutex.new(circulate.server.hub.State.new())
         defer { let _ = std.sync.Mutex.into_inner(move hub) }
         library(1, "/nowhere", "k", hub)?
-        assert sql"SELECT title || '|' || overview || '|' || tagline || '|' || tmdb FROM items WHERE id = 1".scalar_opt<str>()? == .Some("Spider-Man|Mine.|With great power|557")
+        assert sql"SELECT title || '|' || overview || '|' || tagline || '|' || tmdb FROM items WHERE id = 1".scalar_opt<str>()? == .Some(
+            "Spider-Man|Mine.|With great power|557",
+        )
         assert sql"SELECT name || '|' || role FROM credits WHERE item = 1".scalar_opt<str>()? == .Some("Tobey Maguire|Peter")
         assert sql"SELECT title || tmdb FROM items WHERE id = 2".scalar_opt<str>()? == .Some("Nobody Knows This0")
         assert sql"SELECT rating || '|' || year FROM items WHERE id = 3".scalar_opt<str>()? == .Some("TV-14|2019")
-        assert sql"SELECT group_concat(title || ':' || overview, '|') FROM items WHERE kind = 'episode'".scalar_opt<str>()? == .Some("Pilot:First.|The Named One:Second.")
+        assert sql"SELECT group_concat(title || ':' || overview, '|') FROM items WHERE kind = 'episode'".scalar_opt<str>()? == .Some(
+            "Pilot:First.|The Named One:Second.",
+        )
         let asked = http.ClientStubCtrl.request_count()
         library(1, "/nowhere", "k", hub)?
         assert http.ClientStubCtrl.request_count() == asked

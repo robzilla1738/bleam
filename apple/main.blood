@@ -4,10 +4,12 @@ namespace circulate.apple
 /// The program's start: registers Circulate's classes, then hands over to UIKit.
 @export("circulate_main")
 pub fn main_c(argc: i32, argv: Option<std.ffi.Ptr<u8>>) -> i32 {
-    provide { std.Unsafe } { provide { Ui, objc.Runtime, objc.ClassRuntime } {
-        define()
-        Ui.app_main(argc, argv, .None, .Some(ns("CirculateHost")))
-    } }
+    provide { std.Unsafe } {
+        provide { Ui, objc.Runtime, objc.ClassRuntime } {
+            define()
+            Ui.app_main(argc, argv, .None, .Some(ns("CirculateHost")))
+        }
+    }
 }
 
 fn define() needs { Ui, objc.Runtime, objc.ClassRuntime, std.Unsafe } {
@@ -16,11 +18,18 @@ fn define() needs { Ui, objc.Runtime, objc.ClassRuntime, std.Unsafe } {
         for name in ["_state", "_letters", "_panel", "_focus", "_dark", "_turns"] { let _ = objc.add_ivar(mut b, name, 8, 8, objc.ENC_U64) }
         method(mut b, c"application:didFinishLaunchingWithOptions:", objc.Imp.from_c_fn(Ui.launched_cb()), "B@:@@")
         let heard = objc.Imp.from_c_fn(Ui.heard_cb())
-        for name in [c"tick:", c"tapped:", c"chosen:", c"pressed:", c"lifted:", c"slid:", c"typed:", c"back:", c"keys:", c"aside:", c"arrived:", c"nowhere:", c"ended:", c"interrupted:", c"awake:", c"asleep:", c"refit:",
-            c"met:", c"parted:", c"netServiceDidResolveAddress:", c"textViewDidChange:", c"scrollViewDidScroll:", c"playerViewControllerDidEndDismissalTransition:"] { method(mut b, name, heard, "v@:@") }
-        for name in [c"netServiceBrowser:didFindService:moreComing:", c"netServiceBrowser:didRemoveService:moreComing:"] { method(mut b, name, objc.Imp.from_c_fn(Ui.met_cb()), "v@:@@B") }
+        for name in [c"tick:", c"tapped:", c"chosen:", c"pressed:", c"lifted:", c"slid:", c"typed:", c"back:", c"keys:", c"aside:",
+            c"arrived:", c"nowhere:", c"ended:", c"interrupted:", c"awake:", c"asleep:", c"refit:",
+            c"met:", c"parted:", c"netServiceDidResolveAddress:", c"textViewDidChange:", c"scrollViewDidScroll:", c"playerViewControllerDidEndDismissalTransition:"] {
+                method(mut b, name, heard, "v@:@")
+            }
+        for name in [c"netServiceBrowser:didFindService:moreComing:", c"netServiceBrowser:didRemoveService:moreComing:"] {
+            method(mut b, name, objc.Imp.from_c_fn(Ui.met_cb()), "v@:@@B")
+        }
         method(mut b, c"textFieldShouldReturn:", objc.Imp.from_c_fn(Ui.asked_cb()), "B@:@")
-        for name in [c"toggle:", c"play:", c"pause:", c"next:", c"previous:", c"forward:", c"backward:", c"move:"] { method(mut b, name, objc.Imp.from_c_fn(Ui.command_cb()), "q@:@") }
+        for name in [c"toggle:", c"play:", c"pause:", c"next:", c"previous:", c"forward:", c"backward:", c"move:"] {
+            method(mut b, name, objc.Imp.from_c_fn(Ui.command_cb()), "q@:@")
+        }
         promise(mut b, "UIApplicationDelegate")
         let _ = objc.register_class(move b)
     }
@@ -67,9 +76,13 @@ fn begin(above: objc.ObjcClass, name: str) -> Option<objc.ClassBuilder> needs { 
 }
 
 /// Says a class answers to a protocol, when the system knows it by name.
-fn promise(mut b: objc.ClassBuilder, name: str) needs { objc.ClassRuntime } { if objc.protocol(name) is .Some(p) { let _ = objc.add_protocol(mut b, p) } }
+fn promise(mut b: objc.ClassBuilder, name: str) needs { objc.ClassRuntime } {
+    if objc.protocol(name) is .Some(p) { let _ = objc.add_protocol(mut b, p) }
+}
 
-fn method(mut b: objc.ClassBuilder, name: std.ffi.CStr, f: Option<objc.Imp>, types: str) needs { objc.Runtime, objc.ClassRuntime, std.Unsafe } {
+fn method(
+    mut b: objc.ClassBuilder, name: std.ffi.CStr, f: Option<objc.Imp>, types: str,
+) needs { objc.Runtime, objc.ClassRuntime, std.Unsafe } {
     if f is .Some(i) { let _ = objc.add_method(mut b, sel(name), i, types) }
 }
 
@@ -95,9 +108,13 @@ fn open(scene: Obj) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRunti
     Ui.add(ground, floor)
 
     let env = circulate.app.Env {
-        device: if tv { .Tv } else { .Phone }, name: read(.Some(Ui.name(Ui.device(Ui.device_cls())))), width: size.size.width.to_f32(), height: size.size.height.to_f32(),
+        device: if tv { .Tv } else { .Phone }, name: read(.Some(Ui.name(Ui.device(Ui.device_cls())))), width: size.size.width.to_f32(),
+        height: size.size.height.to_f32(),
         scale: Ui.scale(Ui.main_screen(Ui.screen_cls())).to_f32(), touch: !tv, native_player: tv, path: saved("path"), now: now(),
-        caps: circulate.api.Caps { containers: ["mp4", "mov"], video: ["h264", "hevc"], audio: ["aac", "ac3", "eac3", "mp3", "alac"], music: ["mp3/mp3", "flac/flac", "mp4/aac", "mp4/alac", "wav/pcm", "aiff/pcm", "aac/aac"], hls: true, max_height: 0 },
+        caps: circulate.api.Caps {
+            containers: ["mp4", "mov"], video: ["h264", "hevc"], audio: ["aac", "ac3", "eac3", "mp3", "alac"],
+            music: ["mp3/mp3", "flac/flac", "mp4/aac", "mp4/alac", "wav/pcm", "aiff/pcm", "aac/aac"], hls: true, max_height: 0,
+        },
     }
     let token = saved("token")
     let before = circulate.app.Saved {
@@ -114,15 +131,20 @@ fn open(scene: Obj) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRunti
     let ring = Ui.init(Ui.alloc(Ui.view_cls()))
     Ui.set_touchable(ring, false)
     let s = State {
-        app: begun.0.clone(), screen: stage.Screen.new<circulate.app.Msg>(), views: std.Map.new<u32, Obj>(), rooms: std.Map.new<u32, Obj>(), ways: std.Map.new<u32, stage.Enter>(),
+        app: begun.0.clone(), screen: stage.Screen.new<circulate.app.Msg>(), views: std.Map.new<u32, Obj>(), rooms: std.Map.new<u32, Obj>(),
+        ways: std.Map.new<u32, stage.Enter>(),
         shelf: Shelf { fonts: std.Map.new<str, Obj>(), sizes: std.Map.new<str, (f32, f32)>() }, window, root, stage: floor,
         session: Ui.retain(Ui.session(Ui.session_cls(), quick, .None, .Some(Ui.main_queue(Ui.queue_cls())))),
         gallery: Ui.retain(Ui.session(Ui.session_cls(), slow, .None, .None)), pictures, ring, lit: 0, before: 0, menu: .None, ticks: 0,
-        seeker: .None, neighbours: .None, player: .None, theatre: .None, pip: .None, start: -1, still: false, said: "", quiet: 0, menus: "", words: "", notice: "", letters: 100, about: Label { title: "", detail: "", album: "", art: "" }, tuned: false, cued: "", pressed: 0, cut: false, center: "",
+        seeker: .None, neighbours: .None, player: .None, theatre: .None, pip: .None, start: -1, still: false, said: "", quiet: 0, menus: "",
+        words: "", notice: "", letters: 100, about: Label { title: "", detail: "", album: "", art: "" }, tuned: false, cued: "", pressed: 0,
+        cut: false, center: "",
     }
 
     // The way back: the remote's button, or a finger from the left edge.
-    let back = Ui.init_gesture(Ui.alloc(if tv { Ui.tap_cls() } else { class_named(c"UIScreenEdgePanGestureRecognizer") ?? Ui.tap_cls() }), host, sel(c"back:"))
+    let back = Ui.init_gesture(
+        Ui.alloc(if tv { Ui.tap_cls() } else { class_named(c"UIScreenEdgePanGestureRecognizer") ?? Ui.tap_cls() }), host, sel(c"back:"),
+    )
     if tv { Ui.set_presses(back, array([whole(5)])) } else { Ui.set_edges(back, 2) }
     Ui.add_gesture(ground, back)
     if tv {
@@ -146,14 +168,18 @@ fn open(scene: Obj) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRunti
     let commands = Ui.commands(Ui.commands_cls())
     for c in [Ui.forward_command(commands), Ui.backward_command(commands)] { Ui.set_intervals(c, array([number(10.0)])) }
     for c in [
-        (Ui.toggle_command(commands), c"toggle:"), (Ui.play_command(commands), c"play:"), (Ui.pause_command(commands), c"pause:"), (Ui.next_command(commands), c"next:"),
-        (Ui.previous_command(commands), c"previous:"), (Ui.forward_command(commands), c"forward:"), (Ui.backward_command(commands), c"backward:"), (Ui.move_command(commands), c"move:"),
+        (Ui.toggle_command(commands), c"toggle:"), (Ui.play_command(commands), c"play:"), (Ui.pause_command(commands), c"pause:"),
+        (Ui.next_command(commands), c"next:"),
+        (Ui.previous_command(commands), c"previous:"), (Ui.forward_command(commands), c"forward:"),
+        (Ui.backward_command(commands), c"backward:"), (Ui.move_command(commands), c"move:"),
     ] { Ui.command_target(c.0, host, sel(c.1)) }
     if !tv {
         Ui.observe(news, host, sel(c"keys:"), ns("UIKeyboardWillChangeFrameNotification"), .None)
         Ui.observe(news, host, sel(c"keys:"), ns("UIKeyboardWillHideNotification"), .None)
     }
-    match std.hot.try_box_new<Shelf>(Shelf { fonts: std.Map.new<str, Obj>(), sizes: std.Map.new<str, (f32, f32)>() }) { .Ok(h) => keep(host, "_letters", h), .Err(_) => {} }
+    match std.hot.try_box_new<Shelf>(Shelf { fonts: std.Map.new<str, Obj>(), sizes: std.Map.new<str, (f32, f32)>() }) {
+        .Ok(h) => keep(host, "_letters", h), .Err(_) => {}
+    }
     match std.hot.try_box_new<State>(move s) { .Ok(h) => keep(host, "_state", h), .Err(_) => {} }
     let first = begun.1.clone()
     let _ = std.hot.try_with_box_mut<State, bool>(kept("_state"), { mut s =>
@@ -169,29 +195,37 @@ fn open(scene: Obj) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRunti
 /// The page's own view was laid out again.
 @c_fn("circulate_plain")
 pub fn laid_out(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel) {
-    provide { std.Unsafe } { provide { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockSys, objc.DarwinBlockRuntime } {
-        let done = std.hot.try_with_box_mut<State, bool>(kept("_state"), { mut s =>
-            s.fit()
-            true
-        }) ?? false
-        // Busy: ask again once it's done.
-        if !done { if Ui.delegate(Ui.app(Ui.app_cls())) is .Some(h) { Ui.later(h, sel(c"refit:"), .None, 0.02) } }
-    } }
+    provide { std.Unsafe } {
+        provide { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockSys, objc.DarwinBlockRuntime } {
+            let done = std.hot.try_with_box_mut<State, bool>(kept("_state"), { mut s =>
+                s.fit()
+                true
+            }) ?? false
+            // Busy: ask again once it's done.
+            if !done { if Ui.delegate(Ui.app(Ui.app_cls())) is .Some(h) { Ui.later(h, sel(c"refit:"), .None, 0.02) } }
+        }
+    }
 }
 
 /// The return key: sends the form its field is in.
 @c_fn("circulate_asked")
 pub fn asked(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, field: Option<Obj>) -> bool {
-    provide { std.Unsafe } { provide { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockSys, objc.DarwinBlockRuntime } {
-        let .Some(v) = field else { return true }
-        // On to the next field, or done.
-        let _ = std.hot.try_with_box_mut<State, bool>(kept("_state"), { mut s =>
-            let next = s.screen.after(node_of(v))
-            if next == 0 || s.app.env.device is .Tv { let _ = Ui.drop_keys(v) }
-            if next == 0 { if s.screen.submitted(node_of(v)) is .Some(m) { s.step(m) } } else if s.app.env.device != .Tv { if s.views.lookup(next) is .Some(f) { let _ = Ui.take_keys(f) } }
-            true
-        })
-    } }
+    provide { std.Unsafe } {
+        provide { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockSys, objc.DarwinBlockRuntime } {
+            let .Some(v) = field else { return true }
+            // On to the next field, or done.
+            let _ = std.hot.try_with_box_mut<State, bool>(kept("_state"), { mut s =>
+                let next = s.screen.after(node_of(v))
+                if next == 0 || s.app.env.device is .Tv { let _ = Ui.drop_keys(v) }
+                if next == 0 {
+                    if s.screen.submitted(node_of(v)) is .Some(m) { s.step(m) }
+                } else if s.app.env.device != .Tv {
+                    if s.views.lookup(next) is .Some(f) { let _ = Ui.take_keys(f) }
+                }
+                true
+            })
+        }
+    }
     true
 }
 
@@ -203,14 +237,18 @@ pub fn commanded(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, event: Option<Obj>) -
 }
 
 @c_fn("circulate_dark")
-pub fn dark(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel) -> bool { provide { std.Unsafe } { provide { Ui, objc.ClassRuntime } { kept("_dark") == 1 } } }
+pub fn dark(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel) -> bool {
+    provide { std.Unsafe } { provide { Ui, objc.ClassRuntime } { kept("_dark") == 1 } }
+}
 
 @c_fn("circulate_turns")
 pub fn turns(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel) -> u64 {
-    provide { std.Unsafe } { provide { Ui, objc.ClassRuntime } {
-        let n = kept("_turns")
-        if n == 0 { 2 } else { n }
-    } }
+    provide { std.Unsafe } {
+        provide { Ui, objc.ClassRuntime } {
+            let n = kept("_turns")
+            if n == 0 { 2 } else { n }
+        }
+    }
 }
 
 @c_fn("circulate_gradient")
@@ -233,7 +271,8 @@ pub fn hit(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, move at: objc.CgPoint, even
         let .Some(found) = Ui.super_hit(me, own, at, event) else { return .None }
         let tag = Ui.tag(me)
         let live = (tag & LIVE) != 0
-        let self_hit = found.raw == me.raw || (Ui.tag(found) == 0 && (match Ui.superview(found) { .Some(p) => p.raw == me.raw, .None => false }))
+        let self_hit = found.raw == me.raw
+            || (Ui.tag(found) == 0 && (match Ui.superview(found) { .Some(p) => p.raw == me.raw, .None => false }))
         if self_hit { return if live { .Some(me) } else if (tag & GHOST) != 0 { .None } else { .Some(found) } }
         if live && Ui.is_kind(found, own) && (Ui.tag(found) & LIVE) == 0 { return .Some(me) }
         .Some(found)
@@ -244,43 +283,55 @@ pub fn hit(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, move at: objc.CgPoint, even
 
 @c_fn("circulate_can_focus")
 pub fn can_focus(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel) -> bool {
-    provide { std.Unsafe } { provide { Ui, objc.ClassRuntime } {
-        let me = Obj { raw: this.raw() }
-        if (Ui.tag(me) & LIVE) == 0 { return false }
-        // While a panel is open, focus stays in it.
-        let panel = kept("_panel")
-        panel == 0 || Ui.inside(me, Obj { raw: panel })
-    } }
+    provide { std.Unsafe } {
+        provide { Ui, objc.ClassRuntime } {
+            let me = Obj { raw: this.raw() }
+            if (Ui.tag(me) & LIVE) == 0 { return false }
+            // While a panel is open, focus stays in it.
+            let panel = kept("_panel")
+            panel == 0 || Ui.inside(me, Obj { raw: panel })
+        }
+    }
 }
 
 /// Where focus goes when the page doesn't say.
 @c_fn("circulate_first")
 pub fn first(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel) -> Obj {
-    provide { std.Unsafe } { provide { Ui, objc.ClassRuntime } {
-        let want = kept("_focus")
-        let panel = kept("_panel")
-        if want != 0 { array([Obj { raw: want }]) } else if panel != 0 { array([Obj { raw: panel }]) } else { array([Ui.view(Obj { raw: this.raw() })]) }
-    } }
+    provide { std.Unsafe } {
+        provide { Ui, objc.ClassRuntime } {
+            let want = kept("_focus")
+            let panel = kept("_panel")
+            if want != 0 {
+                array([Obj { raw: want }])
+            } else if panel != 0 {
+                array([Obj { raw: panel }])
+            } else {
+                array([Ui.view(Obj { raw: this.raw() })])
+            }
+        }
+    }
 }
 
 @c_fn("circulate_focused")
 pub fn focused(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, context: Obj, together: Option<Obj>) {
-    provide { std.Unsafe } { provide { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockSys, objc.DarwinBlockRuntime } {
-        let from = Ui.last_focus(context)
-        let to = Ui.next_focus(context)
-        let _ = std.hot.try_with_box_mut<State, bool>(kept("_state"), { mut s =>
-            if from is .Some(v) { s.dim(v) }
-            if to is .Some(v) {
-                s.lit = node_of(v)
-                if s.app.sheet == .None { s.screen.lit(s.spot(), s.lit, circulate.app.BAR) }
-                s.light(v)
-            } else {
-                s.lit = 0
-                Ui.remove(s.ring)
-            }
-            true
-        })
-    } }
+    provide { std.Unsafe } {
+        provide { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockSys, objc.DarwinBlockRuntime } {
+            let from = Ui.last_focus(context)
+            let to = Ui.next_focus(context)
+            let _ = std.hot.try_with_box_mut<State, bool>(kept("_state"), { mut s =>
+                if from is .Some(v) { s.dim(v) }
+                if to is .Some(v) {
+                    s.lit = node_of(v)
+                    if s.app.sheet == .None { s.screen.lit(s.spot(), s.lit, circulate.app.BAR) }
+                    s.light(v)
+                } else {
+                    s.lit = 0
+                    Ui.remove(s.ring)
+                }
+                true
+            })
+        }
+    }
 }
 
 /// The part of a view that grows with focus: a poster's picture, not its caption.

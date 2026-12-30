@@ -63,6 +63,14 @@ function draw() {
   })
 }
 
+// Says what an element is to a keyboard and a screen reader. One that was a button may have become a plain box.
+function serve(e, on) {
+  const tap = e.matches('.tap'), slide = e.matches('.slide')
+  if (!e.matches('.b')) return
+  if (tap || slide) { e.tabIndex = tap ? 0 : -1; e.setAttribute('role', tap ? 'button' : 'slider') } else { e.removeAttribute('tabindex'); e.removeAttribute('role') }
+  if (tap && on === '1') e.setAttribute('aria-pressed', 'true'); else e.removeAttribute('aria-pressed')
+}
+
 // Commands ----------------------------------------------------------------------------------------
 const run = {
   A([id, parent, kind, cls, css, text, hint, on, extra]) {
@@ -87,8 +95,8 @@ const run = {
       if (entry === 'number') e.inputMode = 'numeric'
       if (entry !== 'secret') e.autocomplete = 'off'
     }
-    if (cls.includes(' tap')) { e.tabIndex = 0; e.setAttribute('role', 'button'); if (hint) e.setAttribute('aria-label', hint); if (on === '1') e.setAttribute('aria-pressed', 'true') }
-    if (cls.includes(' slide')) { e.tabIndex = -1; e.setAttribute('role', 'slider'); e.setAttribute('aria-label', hint) }
+    serve(e, on)
+    if (hint && kind === 'b') e.setAttribute('aria-label', hint)
     els.set(+id, e)
     ;(els.get(+parent) ?? root).append(e)
   },
@@ -97,7 +105,7 @@ const run = {
     const e = els.get(+id), here = e.classList.contains('here')
     e.className = here ? cls + ' here' : cls
     e.style.cssText = css
-    if (on === '1') e.setAttribute('aria-pressed', 'true'); else e.removeAttribute('aria-pressed')
+    serve(e, on)
   },
   T([id, text, hint, placeholder]) {
     const e = els.get(+id)
@@ -105,7 +113,7 @@ const run = {
     else if (e.matches('.f')) { if (e.value !== text) e.value = text; e.placeholder = placeholder; e.setAttribute('aria-label', hint) }
     else if (e.matches('img')) { if (e.getAttribute('src') !== text) { e.classList.remove('here'); e.src = text } e.alt = hint }
     else if (e.matches('.t')) e.textContent = text
-    else if (hint) e.setAttribute('aria-label', hint)
+    else if (hint) e.setAttribute('aria-label', hint); else e.removeAttribute('aria-label')
   },
   E([id, w, h]) {
     const e = els.get(+id)

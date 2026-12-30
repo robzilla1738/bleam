@@ -87,7 +87,8 @@ fn App.settle_in(mut a: App) {
     if a.together.len() == 0 { return }
     let t = a.together[0].clone()
     a.together[0] = Together {
-        room: t.room.clone(), key: t.key.clone(), at: t.at, heard: t.heard, told: t.told.clone(), again: t.again, lead: t.lead, landing: t.room.running,
+        room: t.room.clone(), key: t.key.clone(), at: t.at, heard: t.heard, told: t.told.clone(), again: t.again, lead: t.lead,
+        landing: t.room.running,
         settle: a.env.now + 1_200,
     }
     a.playing[0].speed = t.room.speed

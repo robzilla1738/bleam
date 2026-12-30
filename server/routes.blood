@@ -19,7 +19,10 @@ pub struct Site {
 priv const DAY: i64 = 86_400_000
 
 /// Answers one request. Failures become JSON with a sentence a person can act on.
-pub fn respond(ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>, orders: std.sync.Channel<circulate.server.hub.Order>) -> circulate.server.wire.Answer
+pub fn respond(
+    ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>,
+    orders: std.sync.Channel<circulate.server.hub.Order>,
+) -> circulate.server.wire.Answer
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio }
 {
     route(ask, site, hub, orders) catch {
@@ -40,7 +43,10 @@ priv fn body<T: std.Json>(ask: circulate.server.wire.Ask) -> T fails { circulate
 
 priv fn seg(ask: circulate.server.wire.Ask, i: u64) -> str { if i < ask.path.len() { ask.path[i].clone() } else { "" } }
 
-priv fn route(ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>, orders: std.sync.Channel<circulate.server.hub.Order>) -> circulate.server.wire.Answer
+priv fn route(
+    ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>,
+    orders: std.sync.Channel<circulate.server.hub.Order>,
+) -> circulate.server.wire.Answer
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random }
     fails { circulate.server.auth.Refused, sql.Error }
 {
@@ -82,7 +88,10 @@ priv fn api(ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex<circ
 }
 
 /// What someone who is signed in can do.
-priv fn signed(ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller, lens: circulate.server.catalog.Lens, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.server.wire.Answer
+priv fn signed(
+    ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller, lens: circulate.server.catalog.Lens, site: Site,
+    hub: std.sync.Mutex<circulate.server.hub.State>,
+) -> circulate.server.wire.Answer
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random }
     fails { circulate.server.auth.Refused, sql.Error }
 {
@@ -113,9 +122,15 @@ priv fn signed(ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller,
             circulate.server.wire.done()
         },
         "GET list" => circulate.server.wire.json(circulate.server.catalog.watchlist(lens)?),
-        "GET collections" => if id > 0 { circulate.server.wire.json(circulate.server.catalog.collection(lens, id)?) } else { circulate.server.wire.json(circulate.server.catalog.collections(lens)?) },
+        "GET collections" => if id > 0 {
+            circulate.server.wire.json(circulate.server.catalog.collection(lens, id)?)
+        } else {
+            circulate.server.wire.json(circulate.server.catalog.collections(lens)?)
+        },
         "POST collections" => change_collection(ask, lens, id, sub)?,
-        "PUT collections" => circulate.server.wire.json(circulate.server.catalog.rename(lens, id, body<circulate.api.CollectionDraft>(ask)?)?),
+        "PUT collections" => circulate.server.wire.json(
+            circulate.server.catalog.rename(lens, id, body<circulate.api.CollectionDraft>(ask)?)?,
+        ),
         "DELETE collections" => {
             circulate.server.catalog.drop_collection(lens, id)?
             circulate.server.wire.done()
@@ -137,7 +152,11 @@ priv fn signed(ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller,
             let r = body<circulate.api.PlayRequest>(ask)?
             circulate.server.wire.json(play(r, lens, me.person, me.device, "", site, hub)?)
         },
-        "GET agents" | "POST agents" | "DELETE agents" => if seg(ask, 2) == "knock" { answer_knock(ask, me, site, hub)? } else { agents(ask, me)? },
+        "GET agents" | "POST agents" | "DELETE agents" => if seg(ask, 2) == "knock" {
+            answer_knock(ask, me, site, hub)?
+        } else {
+            agents(ask, me)?
+        },
         "GET shares" | "POST shares" | "DELETE shares" => shares(ask, me, lens, hub)?,
         "GET screens" | "POST screens" | "PUT screens" | "DELETE screens" => screens(ask, me, lens, hub)?,
         "GET together" | "POST together" | "DELETE together" => together(ask, me.person, lens, hub)?,
@@ -154,7 +173,10 @@ priv fn owner(me: circulate.server.auth.Caller) fails { circulate.server.auth.Re
 }
 
 /// What only the owner may do.
-priv fn admin(ask: circulate.server.wire.Ask, what: str, me: circulate.server.auth.Caller, lens: circulate.server.catalog.Lens, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.server.wire.Answer
+priv fn admin(
+    ask: circulate.server.wire.Ask, what: str, me: circulate.server.auth.Caller, lens: circulate.server.catalog.Lens, site: Site,
+    hub: std.sync.Mutex<circulate.server.hub.State>,
+) -> circulate.server.wire.Answer
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Random }
     fails { circulate.server.auth.Refused, sql.Error }
 {
@@ -180,7 +202,9 @@ priv fn admin(ask: circulate.server.wire.Ask, what: str, me: circulate.server.au
         "GET folders" => folders(ask, site)?,
         "GET people" => {
             let people: Vec<circulate.api.User> = []
-            for r in sql"SELECT id FROM users ORDER BY owner DESC, name_key".query_as<circulate.server.auth.Id>()? { people.push(user(r.id)?) }
+            for r in sql"SELECT id FROM users ORDER BY owner DESC, name_key".query_as<circulate.server.auth.Id>()? {
+                people.push(user(r.id)?)
+            }
             circulate.server.wire.json(circulate.api.People { people })
         },
         "PUT people" => {

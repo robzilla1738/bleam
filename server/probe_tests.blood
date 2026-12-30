@@ -28,9 +28,13 @@ test "music keeps its tags" {
     ],"format":{"format_name":"flac","duration":"201.5","tags":{"ARTIST":"Ada Vane","TITLE":"Low Water","ALBUM":"Harbour Lights","album_artist":"Ada Vane","track":"3/11","disc":"1","DATE":"2019-05-21","GENRE":"Folk; Ambient"}}}"#, "flac")?
     assert flac.is_music()
     assert flac.tags == circulate.server.media.Tags {
-        title: "Low Water", artist: "Ada Vane", album: "Harbour Lights", album_artist: "Ada Vane", track: 3, disc: 1, year: 2_019, genres: ["Folk", "Ambient"],
+        title: "Low Water", artist: "Ada Vane", album: "Harbour Lights", album_artist: "Ada Vane", track: 3, disc: 1, year: 2_019,
+        genres: ["Folk", "Ambient"],
     }
     // Ogg files say it beside the sound.
-    let ogg = parse(r#"{"streams":[{"index":0,"codec_name":"opus","codec_type":"audio","channels":2,"tags":{"title":"Undertow","ITUNESADVISORY":"1","artist":"The Tides"}}],"format":{"format_name":"ogg","duration":"10"}}"#, "opus")?
+    let ogg = parse(
+        r#"{"streams":[{"index":0,"codec_name":"opus","codec_type":"audio","channels":2,"tags":{"title":"Undertow","ITUNESADVISORY":"1","artist":"The Tides"}}],"format":{"format_name":"ogg","duration":"10"}}"#,
+        "opus",
+    )?
     assert ogg.tags.title == "Undertow" && ogg.tags.explicit && ogg.tags.artist == "The Tides"
 }

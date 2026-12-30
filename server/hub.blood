@@ -97,7 +97,10 @@ pub struct State {
 }
 
 pub fn State.new() -> State {
-    State { plays: [], scans: [], pending: [], failures: [], queue: [], strips: [], stopping: false, halted: [], rooms: [], desks: [], guests: [], screens: [] }
+    State {
+        plays: [], scans: [], pending: [], failures: [], queue: [], strips: [], stopping: false, halted: [], rooms: [], desks: [],
+        guests: [], screens: [],
+    }
 }
 
 /// Where a room is in the list, unless it is over.

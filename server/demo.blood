@@ -13,7 +13,10 @@ priv struct Film {
     series: str = ""
 }
 
-priv fn scene(seed: u32, ground: circulate.server.paint.Ground, top: u32, low: u32, light: u32, near: u32, x: f64, y: f64, size: f64, horizon: f64, stars: f64 = 0.0, curtains: f64 = 0.0) -> circulate.server.paint.Scene {
+priv fn scene(
+    seed: u32, ground: circulate.server.paint.Ground, top: u32, low: u32, light: u32, near: u32, x: f64, y: f64, size: f64, horizon: f64,
+    stars: f64 = 0.0, curtains: f64 = 0.0,
+) -> circulate.server.paint.Scene {
     circulate.server.paint.Scene { seed, top, low, light, near, ground, x, y, size, horizon, stars, curtains }
 }
 
@@ -82,7 +85,10 @@ priv fn films() -> Vec<Film> {
     ]
 }
 
-priv struct Series { title: str, year: i64, genres: str, score: f64, rating: str, plot: str, cast: str, scene: circulate.server.paint.Scene, seasons: Vec<Vec<str>> }
+priv struct Series {
+    title: str, year: i64, genres: str, score: f64, rating: str, plot: str, cast: str, scene: circulate.server.paint.Scene,
+    seasons: Vec<Vec<str>>,
+}
 
 priv fn series() -> Vec<Series> {
     [
@@ -119,7 +125,10 @@ pub fn make(root: str, minutes: i64, tell: (str) -> ()) needs { std.sys.Fs, std.
             title: f.title.clone(), year: f.year, genres: f.genres.clone(), score: f.score, rating: f.rating.clone(),
             tagline: f.tagline.clone(), plot: f.plot.clone(), director: f.director.clone(), cast: f.cast.clone(), series: f.series.clone(),
         })))?
-        jobs.push(Job { path: "$dir/$name.$ext", scene: f.scene, minutes: if minutes > 0 { minutes } else { f.minutes }, make: f.make.clone(), title: f.title.clone() })
+        jobs.push(Job {
+            path: "$dir/$name.$ext", scene: f.scene, minutes: if minutes > 0 { minutes } else { f.minutes }, make: f.make.clone(),
+            title: f.title.clone(),
+        })
         if f.make == "mp4" {
             std.sys.Fs.write("$dir/$name.en.srt", std.bytes.of_str(captions(f.title, false)))?
             std.sys.Fs.write("$dir/$name.fr.srt", std.bytes.of_str(captions(f.title, true)))?
@@ -129,7 +138,8 @@ pub fn make(root: str, minutes: i64, tell: (str) -> ()) needs { std.sys.Fs, std.
         let dir = "$root/Shows/${s.title} (${s.year})"
         std.sys.Fs.make_dir_all(dir)?
         std.sys.Fs.write("$dir/tvshow.nfo", std.bytes.of_str(nfo("tvshow", About {
-            title: s.title.clone(), year: s.year, genres: s.genres.clone(), score: s.score, rating: s.rating.clone(), plot: s.plot.clone(), cast: s.cast.clone(),
+            title: s.title.clone(), year: s.year, genres: s.genres.clone(), score: s.score, rating: s.rating.clone(), plot: s.plot.clone(),
+            cast: s.cast.clone(),
         })))?
         for i in 0..s.seasons.len() {
             let folder = "$dir/Season 0${i + 1}"
@@ -143,7 +153,8 @@ pub fn make(root: str, minutes: i64, tell: (str) -> ()) needs { std.sys.Fs, std.
                 look.ground = match (j + i * 2) % 4 { 1 => .Ridges, 2 => .City, 3 => .Forest, _ => s.scene.ground }
                 jobs.push(Job {
                     path: "$folder/${s.title} - S0${i + 1}E0${j + 1} - $title.${if j % 2 == 0 { "mkv" } else { "mp4" }}",
-                    scene: look, minutes: if minutes > 0 { minutes } else { 6 }, make: if j % 2 == 0 { "mkv" } else { "mp4" }, title: title.clone(),
+                    scene: look, minutes: if minutes > 0 { minutes } else { 6 }, make: if j % 2 == 0 { "mkv" } else { "mp4" },
+                    title: title.clone(),
                 })
             }
         }
@@ -218,7 +229,12 @@ priv fn film(j: Job) -> bool needs { std.sys.Fs, std.sys.Process } {
     if j.make == "mkv" { second.append_move(words("-map 0:a")) }
     if rich { second.append_move(words("-map 2:s -c:s srt -metadata:s:s:0 language=eng")) }
     second.append_move(words("-map_metadata 1 -map_chapters 1 -t $whole -c:v copy -c:a:0 copy -metadata:s:a:0 language=eng"))
-    if j.make == "mkv" { second.append_move(["-c:a:1", "aac", "-filter:a:1", "asetrate=36000,aresample=48000", "-metadata:s:a:1", "language=eng", "-metadata:s:a:1", "title=Commentary"]) }
+    if j.make == "mkv" {
+        second.append_move([
+            "-c:a:1", "aac", "-filter:a:1", "asetrate=36000,aresample=48000", "-metadata:s:a:1", "language=eng", "-metadata:s:a:1",
+            "title=Commentary",
+        ])
+    }
     if j.make == "mp4" { second.append_move(words("-movflags +faststart")) }
     second.push("file:${j.path}")
     run(second)
@@ -238,9 +254,15 @@ priv fn chapters(title: str, whole: i64) -> str {
 
 priv fn captions(title: str, french: bool) -> str {
     let lines: Vec<str> = if french {
-        ["(musique douce)", "On dirait que la lumière change.", "Attends. Écoute.", "Tu entends ça ?", "C'est seulement le vent.", "Alors restons encore un peu."]
+        [
+            "(musique douce)", "On dirait que la lumière change.", "Attends. Écoute.", "Tu entends ça ?", "C'est seulement le vent.",
+            "Alors restons encore un peu.",
+        ]
     } else {
-        ["(soft music)", "The light is changing.", "Wait. Listen.", "Do you hear that?", "It's only the wind.", "Then let's stay a little longer."]
+        [
+            "(soft music)", "The light is changing.", "Wait. Listen.", "Do you hear that?", "It's only the wind.",
+            "Then let's stay a little longer.",
+        ]
     }
     let out = ""
     for i in 0..30u64 {
@@ -257,7 +279,10 @@ priv fn stamp(ms: i64) -> str {
 }
 
 /// What an NFO file says. Names in `cast` are followed by a colon and a role.
-priv struct About { title: str, year: i64, genres: str, score: f64, rating: str, tagline: str = "", plot: str, director: str = "", cast: str, series: str = "" }
+priv struct About {
+    title: str, year: i64, genres: str, score: f64, rating: str, tagline: str = "", plot: str, director: str = "", cast: str,
+    series: str = "",
+}
 
 priv fn nfo(root: str, a: About) -> str {
     let out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<$root>\n"

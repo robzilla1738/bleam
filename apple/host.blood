@@ -74,14 +74,18 @@ fn kept(name: str) -> u64 needs { Ui, objc.ClassRuntime, std.Unsafe } {
 }
 
 fn slot(o: Obj, name: str) -> u64 needs { Ui, objc.ClassRuntime, std.Unsafe } {
-    objc.with_receiver<u64>(std.ffi.Ptr.from_raw<u8>(o.raw), { id => match objc.class_ivar(objc.object_class<objc.AnyObj>(id) ?? Ui.responder_cls(), name) {
+    objc.with_receiver<u64>(std.ffi.Ptr.from_raw<u8>(o.raw), { id => match objc.class_ivar(
+        objc.object_class<objc.AnyObj>(id) ?? Ui.responder_cls(), name,
+    ) {
         .Some(iv) => objc.ivar_get<u64, objc.AnyObj>(id, iv),
         .None => 0u64,
     } })
 }
 
 fn keep(o: Obj, name: str, value: u64) needs { Ui, objc.ClassRuntime, std.Unsafe } {
-    objc.with_receiver<()>(std.ffi.Ptr.from_raw<u8>(o.raw), { id => match objc.class_ivar(objc.object_class<objc.AnyObj>(id) ?? Ui.responder_cls(), name) {
+    objc.with_receiver<()>(std.ffi.Ptr.from_raw<u8>(o.raw), { id => match objc.class_ivar(
+        objc.object_class<objc.AnyObj>(id) ?? Ui.responder_cls(), name,
+    ) {
         .Some(iv) => objc.ivar_set<u64, objc.AnyObj>(id, iv, value),
         .None => {},
     } })
@@ -175,14 +179,18 @@ fn State.request_picture(s: State, id: u32, address: str) needs { Ui, objc.Runti
 fn State.act(mut s: State, fx: Vec<circulate.app.Effect>) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
     for f in fx {
         match f {
-            .Send { id, method, url, token, body } => s.fetch(id, Ask { method: method.clone(), address: url.clone(), token: token.clone(), body: body.clone() }),
+            .Send { id, method, url, token, body } => s.fetch(id, Ask {
+                method: method.clone(), address: url.clone(), token: token.clone(), body: body.clone(),
+            }),
             .Save { key, value } => if key == "token" { save_token(value) } else { save(key, value) },
             .Path { .. } => {},
             .Load { url, start, music, still, volume, speed, .. } => {
                 s.still = still
                 s.load(url, start, music, volume, speed)
             },
-            .Label { title, detail, album, art } => s.label(Label { title: title.clone(), detail: detail.clone(), album: album.clone(), art: art.clone() }),
+            .Label { title, detail, album, art } => s.label(Label {
+                title: title.clone(), detail: detail.clone(), album: album.clone(), art: art.clone(),
+            }),
             .Cue(url) => s.cue(url),
             .Center(key) => s.center = key.clone(),
             .Run => if s.player is .Some(p) { Ui.play(p) },
@@ -194,7 +202,9 @@ fn State.act(mut s: State, fx: Vec<circulate.app.Effect>) needs { Ui, objc.Runti
             .FullScreen(on) => s.turn(on),
             .Copy(t) => if class_named(c"UIPasteboard") is .Some(c) { Ui.set_string(Ui.pasteboard(c), ns(t)) },
             .Share { title, url } => s.share(title, url),
-            .Download(address) | .Visit(address) => if url(address) is .Some(u) { Ui.open_url(Ui.app(Ui.app_cls()), u, Ui.dict(Ui.dict_cls()), .None) },
+            .Download(address) | .Visit(address) => if url(address) is .Some(u) {
+                Ui.open_url(Ui.app(Ui.app_cls()), u, Ui.dict(Ui.dict_cls()), .None)
+            },
             .Top(path) => if s.keyed(path) is .Some(v) { Ui.scroll_to(v, objc.CgPoint.new(0.0, 0.0), true) },
             .Browse(on) => s.browse(on),
             .Nudge { key, by } => if s.keyed(key) is .Some(v) {
@@ -229,9 +239,11 @@ fn State.turn(mut s: State, on: bool) needs { Ui, objc.Runtime, objc.ClassRuntim
     keep_here("_turns", if on { 24 } else if s.app.page() is .Player { 26 } else { 2 })
     s.turned()
     if Ui.idiom(Ui.device(Ui.device_cls())) != 0 { return }
-    if class_named(c"UIWindowSceneGeometryPreferencesIOS") is .Some(c) { if Ui.scene_of(s.window) is .Some(scene) {
-        Ui.turn(scene, Ui.autorelease(Ui.init_turn(Ui.alloc(c), if on { 24 } else { 2 })), .None)
-    } }
+    if class_named(c"UIWindowSceneGeometryPreferencesIOS") is .Some(c) {
+        if Ui.scene_of(s.window) is .Some(scene) {
+            Ui.turn(scene, Ui.autorelease(Ui.init_turn(Ui.alloc(c), if on { 24 } else { 2 })), .None)
+        }
+    }
 }
 
 fn State.turned(s: State) needs { Ui } { if !(s.app.env.device is .Tv) { Ui.needs_turning(s.root) } }
@@ -262,25 +274,38 @@ fn with(m: circulate.app.Msg) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.
 /// A selector a control or a notification sends to the app's delegate.
 @c_fn("circulate_heard")
 pub fn heard(this: std.ffi.Ptr<u8>, cmd: objc.ObjcSel, arg: Option<Obj>) {
-    provide { std.Unsafe } { provide { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockSys, objc.DarwinBlockRuntime } {
-        // Some of the system's news arrives on another thread.
-        if !Ui.on_main_now(Ui.thread_cls()) {
-            if Ui.delegate(Ui.app(Ui.app_cls())) is .Some(h) { Ui.on_main(h, cmd, arg, false) }
-            return
+    provide { std.Unsafe } {
+        provide { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockSys, objc.DarwinBlockRuntime } {
+            // Some of the system's news arrives on another thread.
+            if !Ui.on_main_now(Ui.thread_cls()) {
+                if Ui.delegate(Ui.app(Ui.app_cls())) is .Some(h) { Ui.on_main(h, cmd, arg, false) }
+                return
+            }
+            let name = Ui.name_of(cmd) ?? ""
+            let done = std.hot.try_with_box_mut<State, bool>(kept("_state"), { mut s =>
+                s.hear(name, arg)
+                true
+            }) ?? false
+            // The keyboard comes and goes while a page is being drawn, so what is heard then waits its turn.
+            // Scrolling that drawing itself causes is no news.
+            if !done && name != "scrollViewDidScroll:" && name != "tick:" {
+                if Ui.delegate(Ui.app(Ui.app_cls())) is .Some(h) { Ui.later(h, cmd, arg, 0.02) }
+            }
         }
-        let name = Ui.name_of(cmd) ?? ""
-        let done = std.hot.try_with_box_mut<State, bool>(kept("_state"), { mut s =>
-            s.hear(name, arg)
-            true
-        }) ?? false
-        // The keyboard comes and goes while a page is being drawn, so what is heard then waits its turn.
-        // Scrolling that drawing itself causes is no news.
-        if !done && name != "scrollViewDidScroll:" && name != "tick:" { if Ui.delegate(Ui.app(Ui.app_cls())) is .Some(h) { Ui.later(h, cmd, arg, 0.02) } }
-    } }
+    }
 }
 
 fn State.hear(mut s: State, name: str, arg: Option<Obj>) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
-    let id = match arg { .Some(v) => if name == "chosen:" || name == "slid:" { node_of(Ui.view(v)) } else if name.ends_with("ed:") && Ui.is_kind(v, Ui.view_cls()) { node_of(v) } else { 0u32 }, .None => 0u32 }
+    let id = match arg {
+        .Some(v) => if name == "chosen:" || name == "slid:" {
+            node_of(Ui.view(v))
+        } else if name.ends_with("ed:") && Ui.is_kind(v, Ui.view_cls()) {
+            node_of(v)
+        } else {
+            0u32
+        },
+        .None => 0u32,
+    }
     match name {
         "tick:" => s.tick(),
         "tapped:" | "chosen:" => if s.screen.tapped(id) is .Some(m) { s.step(m) },
@@ -291,7 +316,11 @@ fn State.hear(mut s: State, name: str, arg: Option<Obj>) needs { Ui, objc.Runtim
             let phase = Ui.gesture_state(g)
             let wide = Ui.bounds(v).size.width
             let at = (Ui.place_in(g, .Some(v)).x / (if wide > 0.0 { wide } else { 1.0 })).clamp(0.0, 1.0)
-            if phase == 1 || phase == 2 || phase == 3 { if s.screen.slid(id, at.to_f32(), if phase == 3 { stage.Touch.Released } else { stage.Touch.Held }) is .Some(m) { s.step(m) } }
+            if phase == 1 || phase == 2 || phase == 3 {
+                if s.screen.slid(id, at.to_f32(), if phase == 3 { stage.Touch.Released } else { stage.Touch.Held }) is .Some(m) {
+                    s.step(m)
+                }
+            }
         },
         "typed:" | "textViewDidChange:" => if arg is .Some(v) { if s.screen.typed(node_of(v), read(Ui.text(v))) is .Some(m) { s.step(m) } },
         "scrollViewDidScroll:" => if arg is .Some(v) {
@@ -299,7 +328,11 @@ fn State.hear(mut s: State, name: str, arg: Option<Obj>) needs { Ui, objc.Runtim
             if s.screen.scrolled(node_of(v), at.x.to_f32(), at.y.to_f32()) is .Some(m) { s.send(m) }
             if s.app.dirty || s.app.scrolled != (s.screen.offset(s.app.scroller()).1 > 24.0) { s.draw() }
         },
-        "back:" => if arg is .Some(g) { if Ui.gesture_state(g) == (if s.app.env.device is .Tv { 3i64 } else { 1i64 }) { s.step(if s.app.sheet != .None { .Close } else { .Back }) } },
+        "back:" => if arg is .Some(g) {
+            if Ui.gesture_state(g) == (if s.app.env.device is .Tv { 3i64 } else { 1i64 }) {
+                s.step(if s.app.sheet != .None { .Close } else { .Back })
+            }
+        },
         "keys:" => if arg is .Some(n) { s.keys(n) },
         "aside:" => if arg is .Some(g) { s.aside(g) },
         "arrived:" => if arg is .Some(a) { s.hang(a) },
@@ -310,7 +343,10 @@ fn State.hear(mut s: State, name: str, arg: Option<Obj>) needs { Ui, objc.Runtim
         "ended:" => s.ended(),
         "interrupted:" => if arg is .Some(n) { s.interrupted(n) },
         "toggle:" => s.toggle(),
-        "play:" => s.step(.Key("Play")), "pause:" => s.step(.Key("Pause")), "next:" => s.step(.Key("Next")), "previous:" => s.step(.Key("Previous")),
+        "play:" => s.step(.Key("Play")),
+        "pause:" => s.step(.Key("Pause")),
+        "next:" => s.step(.Key("Next")),
+        "previous:" => s.step(.Key("Previous")),
         "forward:" => s.step(.Skip(10_000)), "backward:" => s.step(.Skip(-10_000)),
         "move:" => if arg is .Some(e) { s.step(.Seek((Ui.position_time(e) * 1_000.0).to_i64())) },
         "asleep:" => s.step(.Seen(false)),
@@ -368,13 +404,19 @@ fn State.keys(mut s: State, news: Obj) needs { Ui, objc.BlockRuntime } {
     let .Some(box) = Ui.get(d, ns("UIKeyboardFrameEndUserInfoKey")) else { return }
     let top = Ui.as_rect(box).origin.y
     let up = 0.0
-    for n in s.screen.nodes { if n.kind is .Field { if s.views.lookup(n.id) is .Some(v) { if Ui.has_keys(v) {
-        let at = Ui.convert(v, Ui.bounds(v), .Some(s.stage))
-        // Room for a button under the field too.
-        let foot = at.origin.y + at.size.height + 76.0
-        if foot > top { up = foot - top }
-        if at.origin.y - up < 60.0 { up = (at.origin.y - 60.0).max(0.0) }
-    } } } }
+    for n in s.screen.nodes {
+        if n.kind is .Field {
+            if s.views.lookup(n.id) is .Some(v) {
+                if Ui.has_keys(v) {
+                    let at = Ui.convert(v, Ui.bounds(v), .Some(s.stage))
+                    // Room for a button under the field too.
+                    let foot = at.origin.y + at.size.height + 76.0
+                    if foot > top { up = foot - top }
+                    if at.origin.y - up < 60.0 { up = (at.origin.y - 60.0).max(0.0) }
+                }
+            }
+        }
+    }
     let v = s.stage
     ease(280, Ui.once({ => Ui.set_path(Ui.layer(v), number(-up), ns("transform.translation.y")) }))
 }
@@ -382,12 +424,16 @@ fn State.keys(mut s: State, news: Obj) needs { Ui, objc.BlockRuntime } {
 /// Puts the keyboard away after a touch outside every field.
 fn State.aside(mut s: State, g: Obj) needs { Ui, objc.Runtime } {
     let typing: Option<Obj> = .None
-    for n in s.screen.nodes { if n.kind is .Field { if s.views.lookup(n.id) is .Some(v) {
-        let at = Ui.place_in(g, .Some(v))
-        let b = Ui.bounds(v).size
-        if at.x >= 0.0 && at.y >= 0.0 && at.x < b.width && at.y < b.height { return }
-        if Ui.has_keys(v) { typing = .Some(v) }
-    } } }
+    for n in s.screen.nodes {
+        if n.kind is .Field {
+            if s.views.lookup(n.id) is .Some(v) {
+                let at = Ui.place_in(g, .Some(v))
+                let b = Ui.bounds(v).size
+                if at.x >= 0.0 && at.y >= 0.0 && at.x < b.width && at.y < b.height { return }
+                if Ui.has_keys(v) { typing = .Some(v) }
+            }
+        }
+    }
     // A moment later, so that what was touched is still under the finger when it's let go.
     if typing is .Some(v) { Ui.later(v, sel(c"resignFirstResponder"), .None, 0.05) }
 }
@@ -407,7 +453,9 @@ fn State.fit(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.Blo
     let bottom = if tv { 0.0 } else { safe.bottom.to_f32() }
     s.app.env.side = if tv { 0.0 } else { safe.left.max(safe.right).to_f32() }
     let e = s.app.env
-    if w > 0.0 && (e.width != w || e.height != h || e.top != top || e.bottom != bottom) { s.step(.Resize { width: w, height: h, top, bottom }) }
+    if w > 0.0 && (e.width != w || e.height != h || e.top != top || e.bottom != bottom) {
+        s.step(.Resize { width: w, height: h, top, bottom })
+    }
 }
 
 fn State.say_time(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } { s.step(.Tick(now())) }
@@ -434,13 +482,21 @@ fn State.look_after(mut s: State, asked: u32) needs { Ui, objc.Runtime, objc.Cla
         let adrift = focus == 0 && !shut && panel == 0 && !playing && s.screen.find(s.lit) is .None && !s.known(kept("_focus"))
         if adrift { focus = s.screen.opening(circulate.app.BAR) }
         let want = if focus != 0 { focus } else if shut { s.before } else { 0u32 }
-        if s.views.lookup(want) is .Some(v) { keep_here("_focus", v.raw) } else if held != panel || !s.known(kept("_focus")) { keep_here("_focus", 0) }
+        if s.views.lookup(want) is .Some(v) {
+            keep_here("_focus", v.raw)
+        } else if held != panel || !s.known(kept("_focus")) {
+            keep_here("_focus", 0)
+        }
         if focus != 0 || held != panel { Ui.needs_focus(s.root) }
         if s.menu is .Some(g) { Ui.set_enabled(g, s.app.pages.len() > 1 || s.app.sheet != .None) }
         s.sync_theatre()
         return
     }
-    if focus != 0 { if s.screen.find(focus) is .Some(i) { if s.screen.nodes[i].kind is .Field { if s.views.lookup(focus) is .Some(v) { let _ = Ui.take_keys(v) } } } }
+    if focus != 0 {
+        if s.screen.find(focus) is .Some(i) {
+            if s.screen.nodes[i].kind is .Field { if s.views.lookup(focus) is .Some(v) { let _ = Ui.take_keys(v) } }
+        }
+    }
     let shown = playing && !(s.app.on() && circulate.app.showing(s.app.playing[0], s.app.env.now))
     let was = kept("_dark")
     let is_now: u64 = if shown { 1 } else { 0 }
@@ -449,7 +505,9 @@ fn State.look_after(mut s: State, asked: u32) needs { Ui, objc.Runtime, objc.Cla
         Ui.needs_status(s.root)
         Ui.needs_indicator(s.root)
     }
-    let turns: u64 = if Ui.idiom(Ui.device(Ui.device_cls())) != 0 { 30 } else if !playing { 2 } else if s.app.on() && s.app.playing[0].full { 24 } else { 26 }
+    let turns: u64 = if Ui.idiom(
+        Ui.device(Ui.device_cls()),
+    ) != 0 { 30 } else if !playing { 2 } else if s.app.on() && s.app.playing[0].full { 24 } else { 26 }
     if turns != kept("_turns") {
         keep_here("_turns", turns)
         Ui.needs_turning(s.root)
@@ -465,4 +523,6 @@ fn State.known(s: State, raw: u64) -> bool {
     false
 }
 
-fn State.refit_soon(s: State) needs { Ui, objc.Runtime } { if Ui.delegate(Ui.app(Ui.app_cls())) is .Some(h) { Ui.later(h, sel(c"refit:"), .None, 0.02) } }
+fn State.refit_soon(s: State) needs { Ui, objc.Runtime } {
+    if Ui.delegate(Ui.app(Ui.app_cls())) is .Some(h) { Ui.later(h, sel(c"refit:"), .None, 0.02) }
+}

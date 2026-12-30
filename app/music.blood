@@ -29,7 +29,9 @@ fn App.hear(mut a: App, mut fx: Vec<Effect>, items: Vec<circulate.api.Card>, at:
     let queue = if mixed { shuffled(items, a.env.now) } else { items.clone() }
     let turn = if mixed { 0 } else { at }
     let id = queue[turn].id
-    a.request_play(mut fx, id, -1, shared, Opening { queue, turn, straight: if mixed { items.clone() } else { [] }, start: if start < 0 { 0 } else { start } })
+    a.request_play(mut fx, id, -1, shared, Opening {
+        queue, turn, straight: if mixed { items.clone() } else { [] }, start: if start < 0 { 0 } else { start },
+    })
 }
 
 /// Goes to a place in the queue.
@@ -37,14 +39,16 @@ fn App.turn_to(mut a: App, mut fx: Vec<Effect>, turn: u64) {
     let id = a.queue[turn].id
     let shared = a.playing[0].shared.clone()
     let o = Opening { queue: a.queue.clone(), turn, straight: a.straight.clone(), start: 0, onward: true }
-    if a.ahead is .Some(.Ready(p)) { if p.item.id == id {
-        // It is already here.
-        let info = p.clone()
-        a.report(mut fx, "stopped")
-        a.opening = .Some(o)
-        a.begin(mut fx, info, shared)
-        return
-    } }
+    if a.ahead is .Some(.Ready(p)) {
+        if p.item.id == id {
+            // It is already here.
+            let info = p.clone()
+            a.report(mut fx, "stopped")
+            a.opening = .Some(o)
+            a.begin(mut fx, info, shared)
+            return
+        }
+    }
     a.request_play(mut fx, id, -1, shared, o)
 }
 
@@ -160,15 +164,17 @@ fn App.ready(mut a: App, mut fx: Vec<Effect>, id: i64, p: circulate.api.PlayInfo
 fn App.rolled(mut a: App, mut fx: Vec<Effect>) {
     let info: Option<circulate.api.PlayInfo> = match a.ahead { .Some(.Ready(p)) => .Some(p.clone()), _ => .None }
     let next = a.following(false)
-    if info is .Some(p) { if next is .Some(t) {
-        let shared = a.playing[0].shared.clone()
-        a.playing[0].position = a.playing[0].info.duration
-        a.report(mut fx, "stopped")
-        a.turn = t
-        a.adopt(p, shared, 0)
-        a.introduce(mut fx)
-        return
-    } }
+    if info is .Some(p) {
+        if next is .Some(t) {
+            let shared = a.playing[0].shared.clone()
+            a.playing[0].position = a.playing[0].info.duration
+            a.report(mut fx, "stopped")
+            a.turn = t
+            a.adopt(p, shared, 0)
+            a.introduce(mut fx)
+            return
+        }
+    }
     a.next_track(mut fx, false)
 }
 
@@ -178,17 +184,22 @@ fn App.listed(a: App, from: From) -> Vec<circulate.api.Card> {
         .Title(id) => match a.title(id) { .Some(d) => d.tracks.clone(), .None => [] },
         .Library(id) => match a.grid(id) { .Some(i) => a.grids[i].items.clone(), .None => [] },
         .Collection(id) => match a.collection(id) { .Some(c) => c.items.clone(), .None => [] },
-        .Found => match a.results { .Ready(r) => match r.shelves.find_index({ s => s.style == "track" }) { .Some(i) => r.shelves[i].items.clone(), .None => [] }, _ => [] },
+        .Found => match a.results {
+            .Ready(r) => match r.shelves.find_index({ s => s.style == "track" }) { .Some(i) => r.shelves[i].items.clone(), .None => [] },
+            _ => [],
+        },
         .Shared => match a.shared { .Ready(s) => s.detail.tracks.clone(), _ => [] },
     }
 }
 
 /// Plays a list from one of its tracks on. Choosing the track that is on pauses it, or goes on with it.
 fn App.play_from(mut a: App, mut fx: Vec<Effect>, from: From, id: i64) {
-    if a.tuned() { if a.playing[0].info.item.id == id {
-        a.toggle(mut fx)
-        return
-    } }
+    if a.tuned() {
+        if a.playing[0].info.item.id == id {
+            a.toggle(mut fx)
+            return
+        }
+    }
     let items = a.listed(from)
     let shared = if from is .Shared { match a.page() { .Shared(t) => t.clone(), _ => "" } } else { "" }
     if items.find_index({ c => c.id == id }) is .Some(i) { a.hear(mut fx, items, i, false, shared) }
@@ -196,10 +207,12 @@ fn App.play_from(mut a: App, mut fx: Vec<Effect>, from: From, id: i64) {
 
 /// Plays or lines up everything in an album or by an artist.
 fn App.play_music(mut a: App, mut fx: Vec<Effect>, id: i64, how: Put) {
-    if a.title(id) is .Some(d) { if d.card.kind == "album" {
-        a.gathered(mut fx, how, d.tracks)
-        return
-    } }
+    if a.title(id) is .Some(d) {
+        if d.card.kind == "album" {
+            a.gathered(mut fx, how, d.tracks)
+            return
+        }
+    }
     a.ask(mut fx, .Tracks(how), "GET", "/api/items/$id/tracks", "")
 }
 
@@ -216,7 +229,11 @@ fn App.follow_words(mut a: App, mut fx: Vec<Effect>) {
     let id = a.playing[0].info.item.id
     if a.words is .Waiting && !a.waiting_for(.Words(id)) {
         // Words are for people with an account: a link shares the music.
-        if a.playing[0].shared != "" { a.words = .Ready(circulate.api.Lyrics { timed: false, lines: [] }) } else { a.ask(mut fx, .Words(id), "GET", "/api/items/$id/lyrics", "") }
+        if a.playing[0].shared != "" {
+            a.words = .Ready(circulate.api.Lyrics { timed: false, lines: [] })
+        } else {
+            a.ask(mut fx, .Words(id), "GET", "/api/items/$id/lyrics", "")
+        }
     }
     // On a TV the few lines around it are all there is.
     if a.side == .Words && a.env.device != .Tv { if a.line() is .Some(i) { fx.push(.Center("line$i")) } }

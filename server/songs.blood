@@ -43,7 +43,8 @@ pub fn read(path: str, tags: circulate.server.media.Tags) -> Song {
         title: first_of([tags.title.clone(), named.title.clone(), circulate.server.names.base(path)]), artist: artist.clone(),
         album: first_of([tags.album.clone(), place.title.clone(), "Unknown album"]),
         sure: whose != "", album_artist: if whose != "" { whose } else { lead(artist) }, folder,
-        disc: if disc > 0 { disc } else if named.disc > 0 { named.disc } else { 1 }, track: if tags.track > 0 { tags.track } else { named.track },
+        disc: if disc > 0 { disc } else if named.disc > 0 { named.disc } else { 1 },
+        track: if tags.track > 0 { tags.track } else { named.track },
         year: if tags.year > 0 { tags.year } else { place.year },
     }
 }

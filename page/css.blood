@@ -43,17 +43,29 @@ pub fn look_css<M>(n: stage.Node<M>) -> str {
     match s.fill {
         .None => {},
         .Flat(c) => out.push("background-color:${color(c)};"),
-        .Fade { angle, from, to } => out.push("--a:${color(from)};--c:${color(to)};background-image:linear-gradient(${num(angle)}deg,var(--a),var(--c));"),
-        .Blend { angle, from, mid, at, to } => out.push("--a:${color(from)};--b:${color(mid)};--c:${color(to)};background-image:linear-gradient(${num(angle)}deg,var(--a),var(--b) ${num(at * 100.0)}%,var(--c));"),
-        .Glow { x, y, reach, from, to } => out.push("--a:${color(from)};--c:${color(to)};background-image:radial-gradient(circle ${px(reach * n.width)} at ${num(x * 100.0)}% ${num(y * 100.0)}%,var(--a),var(--c));"),
+        .Fade { angle, from, to } => out.push(
+            "--a:${color(from)};--c:${color(to)};background-image:linear-gradient(${num(angle)}deg,var(--a),var(--c));",
+        ),
+        .Blend { angle, from, mid, at, to } => out.push(
+            "--a:${color(from)};--b:${color(mid)};--c:${color(to)};background-image:linear-gradient(${num(angle)}deg,var(--a),var(--b) ${num(at * 100.0)}%,var(--c));",
+        ),
+        .Glow { x, y, reach, from, to } => out.push(
+            "--a:${color(from)};--c:${color(to)};background-image:radial-gradient(circle ${px(reach * n.width)} at ${num(x * 100.0)}% ${num(y * 100.0)}%,var(--a),var(--c));",
+        ),
         .Hatch { color: c, step } => out.push(hatch_css(c, step)),
         .Grain => out.push("background-image:url(/grain.png);background-size:128px 128px;"),
     }
     if s.torn { out.push(torn_css(n.width, n.height)) } else if s.radius > 0.0 { out.push("border-radius:${px(s.radius)};") }
     if s.border > 0.0 { out.push("border:${px(s.border)} solid ${color(s.line)};") }
-    match s.shadow { .None => {}, .Soft => out.push("box-shadow:0 10px 28px -14px #000c;"), .Deep => out.push("box-shadow:0 30px 80px -12px #000d,0 0 0 1px #ffffff12;") }
+    match s.shadow {
+        .None => {},
+        .Soft => out.push("box-shadow:0 10px 28px -14px #000c;"),
+        .Deep => out.push("box-shadow:0 30px 80px -12px #000d,0 0 0 1px #ffffff12;"),
+    }
     if s.opacity < 1.0 { out.push("opacity:${num(s.opacity)};") }
-    if s.blur > 0.0 { out.push("-webkit-backdrop-filter:blur(${px(s.blur)}) saturate(1.5);backdrop-filter:blur(${px(s.blur)}) saturate(1.5);") }
+    if s.blur > 0.0 {
+        out.push("-webkit-backdrop-filter:blur(${px(s.blur)}) saturate(1.5);backdrop-filter:blur(${px(s.blur)}) saturate(1.5);")
+    }
     if s.ease > 0 { out.push("transition-duration:${s.ease}ms;") }
     if s.hover is .Fill(c) { out.push("--h:${color(c)};") }
     match n.kind {
@@ -95,7 +107,13 @@ pub fn classes<M>(n: stage.Node<M>) -> str {
     if s.clip { out.push(" clip") }
     if s.ghost && n.tap is .None { out.push(" ghost") }
     if s.ease > 0 { out.push(" ez") }
-    match s.enter { .None => {}, .Fade => out.push(" e-fade"), .Rise => out.push(" e-rise"), .Slide => out.push(" e-slide"), .Grow => out.push(" e-grow") }
+    match s.enter {
+        .None => {},
+        .Fade => out.push(" e-fade"),
+        .Rise => out.push(" e-rise"),
+        .Slide => out.push(" e-slide"),
+        .Grow => out.push(" e-grow"),
+    }
     match s.hover { .None => {}, .Lift => out.push(" lift"), .Glow => out.push(" glow"), .Fill(_) => out.push(" fill") }
     if n.tap is .Some(_) { out.push(" tap") }
     if n.slide is .Some(_) { out.push(" slide") }
@@ -110,5 +128,6 @@ test "numbers and colours come out short" {
 test "letters say which family they are from" {
     let mono = type_css(stage.Type { size: 13.0, face: .Mono, weight: 700, caps: true })
     assert mono == "font:700 13px/1.4 OpenMono,ui-monospace,monospace;text-transform:uppercase;"
-    assert type_css(stage.Type { size: 40.0, stretch: 62 }).contains("Archivo") && !type_css(stage.Type { size: 40.0 }).contains("uppercase")
+    assert type_css(stage.Type { size: 40.0, stretch: 62 }).contains("Archivo")
+        && !type_css(stage.Type { size: 40.0 }).contains("uppercase")
 }

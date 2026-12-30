@@ -1,12 +1,16 @@
 namespace circulate.app
 
 fn env() -> Env {
-    Env { origin: "http://tv", now: 1_000_000, caps: circulate.api.Caps { containers: ["mp4"], video: ["h264"], audio: ["aac"], music: ["flac/flac"], hls: false, max_height: 0 } }
+    Env {
+        origin: "http://tv", now: 1_000_000,
+        caps: circulate.api.Caps { containers: ["mp4"], video: ["h264"], audio: ["aac"], music: ["flac/flac"], hls: false, max_height: 0 },
+    }
 }
 
 fn card(id: i64, title: str) -> circulate.api.Card {
     circulate.api.Card {
-        id, kind: "movie", title: title.clone(), library: 1, show: 0, show_title: "", season: 0, episode: 0, last_episode: 0, overview: "", year: 2020,
+        id, kind: "movie", title: title.clone(), library: 1, show: 0, show_title: "", season: 0, episode: 0, last_episode: 0, overview: "",
+        year: 2020,
         poster: "", wide: "", tint: 0, glow: 0, duration: 600_000, position: 0, watched: false, unwatched: 0,
     }
 }
@@ -23,7 +27,9 @@ fn sends(fx: Vec<Effect>, path: str) -> bool {
     false
 }
 
-fn user() -> circulate.api.User { circulate.api.User { id: 1, name: "Ada", owner: true, hue: 3, created_at: 0, last_seen: 0, libraries: [1], can_download: true } }
+fn user() -> circulate.api.User {
+    circulate.api.User { id: 1, name: "Ada", owner: true, hue: 3, created_at: 0, last_seen: 0, libraries: [1], can_download: true }
+}
 
 priv const INFO: str = "{\"name\":\"Attic\",\"version\":\"1\",\"needs_setup\":false,\"ffmpeg\":true}"
 
@@ -69,9 +75,13 @@ test "pages stack up and come off again" {
 
 fn play_info(next: Option<circulate.api.Card>) -> str {
     std.json.encode(circulate.api.PlayInfo {
-        session: "s1", item: card(4, "One"), mode: "direct", reason: "", url: "/play/s1/file", mime: "video/mp4", duration: 600_000, start: 90_000,
+        session: "s1", item: card(4, "One"), mode: "direct", reason: "", url: "/play/s1/file", mime: "video/mp4", duration: 600_000,
+        start: 90_000,
         quality: 0, qualities: [0], audio: 1, audio_tracks: [], subtitles: [], next: next.clone(),
-        chapters: [circulate.api.Chapter { title: "Intro", start: 100_000, end: 140_000 }, circulate.api.Chapter { title: "Credits", start: 560_000, end: 600_000 }],
+        chapters: [
+            circulate.api.Chapter { title: "Intro", start: 100_000, end: 140_000 },
+            circulate.api.Chapter { title: "Credits", start: 560_000, end: 600_000 },
+        ],
     })
 }
 
@@ -145,7 +155,10 @@ test "the player's menus open at once, and a tap on the picture puts things away
 }
 
 fn many(kind: str, items: Vec<circulate.api.Card>) -> str {
-    std.json.encode(circulate.api.Collection { id: 7, kind: kind.clone(), title: "Friday", overview: "", count: items.len().to_i64(), duration: 0, items: items.clone(), mine: true })
+    std.json.encode(circulate.api.Collection {
+        id: 7, kind: kind.clone(), title: "Friday", overview: "", count: items.len().to_i64(), duration: 0, items: items.clone(),
+        mine: true,
+    })
 }
 
 test "a playlist plays through, from the first title someone hasn't seen" {
@@ -168,12 +181,16 @@ test "a playlist plays through, from the first title someone hasn't seen" {
 test "a show in a collection plays its own episodes before what follows it" {
     let a = signed_in()
     let opened = a.step(.Go(.Collection(7)))
-    let _ = answer(mut a, opened, "/api/collections/7", 200, many("collection", [circulate.api.Card { kind: "show", ..card(20, "Show") }, card(5, "Five")]))
+    let _ = answer(mut a, opened, "/api/collections/7", 200, many(
+        "collection", [circulate.api.Card { kind: "show", ..card(20, "Show") }, card(5, "Five")],
+    ))
     let fx = a.step(.PlayAll(7, false))
     let info = std.json.decode<circulate.api.PlayInfo>(play_info(.None))?
     let first = circulate.api.Card { kind: "episode", show: 20, ..card(21, "One") }
     let second = circulate.api.Card { kind: "episode", show: 20, ..card(22, "Two") }
-    let _ = answer(mut a, fx, "/api/play", 200, std.json.encode(circulate.api.PlayInfo { item: first, next: .Some(second.clone()), ..info.clone() }))
+    let _ = answer(mut a, fx, "/api/play", 200, std.json.encode(
+        circulate.api.PlayInfo { item: first, next: .Some(second.clone()), ..info.clone() },
+    ))
     assert a.playing[0].info.next is .Some(circulate.api.Card { id: 22, .. })
     let on = a.step(.Next)
     let _ = answer(mut a, on, "/api/play", 200, std.json.encode(circulate.api.PlayInfo { item: second, ..info }))
@@ -235,7 +252,11 @@ test "a grid adds pages and starts over when the order changes" {
     let a = signed_in()
     let fx = a.step(.Go(.Library(1)))
     let page = std.json.encode(circulate.api.Page { items: [card(1, "A"), card(2, "B")], total: 3, genres: ["Drama"] })
-    for f in fx { if f is .Send { id, url, .. } { if url.contains("/libraries/1/items") { let _ = a.step(.Reply { id, status: 200, body: page.clone() }) } } }
+    for f in fx {
+        if f is .Send { id, url, .. } {
+            if url.contains("/libraries/1/items") { let _ = a.step(.Reply { id, status: 200, body: page.clone() }) }
+        }
+    }
     assert a.grids[0].items.len() == 2
     let more = a.step(.More(1))
     assert more[0] is .Send { url: "http://tv/api/libraries/1/items?sort=title&genre=&unwatched=0&offset=2&limit=60", .. }
@@ -321,11 +342,15 @@ test "history grows as it is read, and an entry leaves at once" {
     let a = signed_in()
     let entry = viewing_of(9)
     let first = a.step(.Go(.History))
-    let _ = answer(mut a, first, "/api/history", 200, std.json.encode(circulate.api.History { entries: [entry.clone(), viewing_of(7)], more: true }))
+    let _ = answer(mut a, first, "/api/history", 200, std.json.encode(
+        circulate.api.History { entries: [entry.clone(), viewing_of(7)], more: true },
+    ))
     let more = a.step(.Earlier)
     // Asked for once, however often the end of the page comes into sight.
     assert sends(more, "/api/history?before=7") && a.step(.Earlier).len() == 0
-    let _ = answer(mut a, more, "/api/history?before=7", 200, std.json.encode(circulate.api.History { entries: [viewing_of(3)], more: false }))
+    let _ = answer(mut a, more, "/api/history?before=7", 200, std.json.encode(
+        circulate.api.History { entries: [viewing_of(3)], more: false },
+    ))
     assert past(a) == [9, 7, 3] && a.step(.Earlier).len() == 0
     let drop = a.step(.Sure(.DropViewing(7)))
     assert past(a) == [9, 3] && sends(drop, "/api/history/7")
@@ -334,7 +359,9 @@ test "history grows as it is read, and an entry leaves at once" {
     assert sends(back, "/api/history")
 }
 
-priv fn viewing_of(id: i64) -> circulate.api.Viewing { circulate.api.Viewing { id, item: card(id, "Film $id"), device: "TV", at: 900_000, watched: 300_000 } }
+priv fn viewing_of(id: i64) -> circulate.api.Viewing {
+    circulate.api.Viewing { id, item: card(id, "Film $id"), device: "TV", at: 900_000, watched: 300_000 }
+}
 
 priv fn past(a: App) -> Vec<i64> {
     let ids: Vec<i64> = []
@@ -364,7 +391,9 @@ test "an agent asks to come in, and its person says how far" {
     assert app.page() == .SignIn && !sends(gate, "/api/agents/knock/QUESTION")
     let _ = app.step(.Type(.Name, "Ada"))
     let sent = app.step(.Submit)
-    let come = answer(mut app, sent, "/api/sign-in", 200, std.json.encode(circulate.api.Session { token: "t", user: user(), server: std.json.decode<circulate.api.ServerInfo>(INFO)? }))
+    let come = answer(mut app, sent, "/api/sign-in", 200, std.json.encode(
+        circulate.api.Session { token: "t", user: user(), server: std.json.decode<circulate.api.ServerInfo>(INFO)? },
+    ))
     assert app.page() == .Allow("QUESTION") && !inside(app.page())
     let _ = answer(mut app, come, "/api/agents/knock/QUESTION", 200, "{\"name\":\"Claude\",\"goes_to\":\"claude.ai\",\"reach\":\"use\"}")
     assert app.forms.reach == "use" && app.ranges().len() == 3

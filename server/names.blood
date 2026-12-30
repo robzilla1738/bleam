@@ -25,9 +25,13 @@ pub struct Episode {
     pub title: str = ""
 }
 
-priv const VIDEO_EXTENSIONS: [str; 16] = ["mkv", "mp4", "m4v", "mov", "webm", "avi", "ts", "m2ts", "mts", "mpg", "mpeg", "wmv", "flv", "ogv", "3gp", "divx"]
+priv const VIDEO_EXTENSIONS: [str; 16] = [
+    "mkv", "mp4", "m4v", "mov", "webm", "avi", "ts", "m2ts", "mts", "mpg", "mpeg", "wmv", "flv", "ogv", "3gp", "divx",
+]
 
-priv const MUSIC_EXTENSIONS: [str; 16] = ["mp3", "m4a", "m4b", "flac", "ogg", "oga", "opus", "wav", "aif", "aiff", "aac", "wma", "ape", "wv", "alac", "mka"]
+priv const MUSIC_EXTENSIONS: [str; 16] = [
+    "mp3", "m4a", "m4b", "flac", "ogg", "oga", "opus", "wav", "aif", "aiff", "aac", "wma", "ape", "wv", "alac", "mka",
+]
 
 /// Release tags. The title ends at the first of these.
 priv const TAGS: [str; 58] = [
@@ -88,7 +92,9 @@ priv fn ends_in(path: str, extensions: [str; 16]) -> bool {
 pub fn is_extra(name: str) -> bool {
     let low = std.text.ascii_lower_str(name)
     for f in EXTRA_FOLDERS { if low == f { return true } }
-    for suffix in ["-trailer", ".trailer", "-sample", ".sample", "-featurette", "-behindthescenes", "-deleted", "-interview", "-scene", "-short"] {
+    for suffix in [
+        "-trailer", ".trailer", "-sample", ".sample", "-featurette", "-behindthescenes", "-deleted", "-interview", "-scene", "-short",
+    ] {
         if low.ends_with(suffix) { return true }
     }
     false

@@ -87,14 +87,22 @@ priv fn App.shown(a: App) -> circulate.api.ScreenState {
     let busy = a.opening is .Some(_) || a.requests.any({ r => r.want is .Entered | .Handed(_) })
     if !a.on() || a.playing[0].shared != "" { return circulate.api.ScreenState { state: if busy { "waiting" } else { "" }, volume, rev } }
     let p = a.playing[0]
-    let state = if busy { "waiting" } else { match p.phase { .Playing => "playing", .Paused | .Ended => "paused", .Loading | .Waiting => "waiting", .Broken => "failed" } }
+    let state = if busy {
+        "waiting"
+    } else {
+        match p.phase { .Playing => "playing", .Paused | .Ended => "paused", .Loading | .Waiting => "waiting", .Broken => "failed" }
+    }
     let more = if a.tuned() { a.following(true) is .Some(_) } else { p.info.next is .Some(_) }
-    circulate.api.ScreenState { item: p.info.item.id, state, position: p.position, speed: p.speed, volume: if p.muted { 0 } else { volume }, more, rev }
+    circulate.api.ScreenState {
+        item: p.info.item.id, state, position: p.position, speed: p.speed, volume: if p.muted { 0 } else { volume }, more, rev,
+    }
 }
 
 /// Whether `s` is more than time passing since `last`, which was so at `at`.
 priv fn changed(last: circulate.api.ScreenState, at: i64, s: circulate.api.ScreenState, now: i64) -> bool {
-    if last.item != s.item || last.state != s.state || last.speed != s.speed || last.volume != s.volume || last.more != s.more { return true }
+    if last.item != s.item || last.state != s.state || last.speed != s.speed || last.volume != s.volume || last.more != s.more {
+        return true
+    }
     let due = if s.state == "playing" { last.position + (now - at) * s.speed / 100 } else { last.position }
     (s.position - due).abs() > 2_500
 }
@@ -206,12 +214,18 @@ fn App.tell(mut a: App, mut fx: Vec<Effect>, id: str, d: circulate.api.ScreenAsk
     let s = a.wire[0].others[i].clone()
     let at = a.place_there(s)
     match d.what {
-        "run" => s.state = "playing", "hold" => s.state = "paused", "seek" => at = d.position, "skip" => at = if at + d.value < 0 { 0 } else { at + d.value },
+        "run" => s.state = "playing",
+        "hold" => s.state = "paused",
+        "seek" => at = d.position,
+        "skip" => at = if at + d.value < 0 { 0 } else { at + d.value },
         "volume" => s.volume = d.value,
         _ => {},
     }
     // The others stay where they are; only this one starts from here.
-    for j in 0..a.wire[0].others.len() { let x = a.wire[0].others[j].clone(); if j != i { a.wire[0].others[j].position = a.place_there(x) } }
+    for j in 0..a.wire[0].others.len() {
+        let x = a.wire[0].others[j].clone()
+        if j != i { a.wire[0].others[j].position = a.place_there(x) }
+    }
     s.position = at
     a.wire[0].others[i] = s
     a.wire[0].at = a.env.now

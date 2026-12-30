@@ -152,7 +152,10 @@ pub enum Sheet {
 
 /// What to do once someone says they're sure.
 @derive(Eq, Show)
-pub enum Sure { DropLibrary(i64), DropCollection(i64), DropPerson(i64), SignOut, Elsewhere, DropDevice(i64), DropAgent(i64), DropShare(str), DropInvite(str), StopPlay(str), DropViewing(i64) }
+pub enum Sure {
+    DropLibrary(i64), DropCollection(i64), DropPerson(i64), SignOut, Elsewhere, DropDevice(i64), DropAgent(i64), DropShare(str),
+    DropInvite(str), StopPlay(str), DropViewing(i64),
+}
 
 @derive(Eq, Show)
 pub struct Grid {
@@ -495,7 +498,12 @@ pub enum Msg {
 impl stage.Carry for Msg {
     fn typed(m: Self, text: str) -> Self { match m { .Type(b, _) => .Type(b, text.clone()), _ => m.clone() } }
     fn slid(m: Self, at: f32, how: stage.Touch) -> Self {
-        match m { .Slide(_, _) => .Slide(at, how), .Drag(id, _, _) => .Drag(id.clone(), at, how), .SetVolume(_, _) => .SetVolume(at, how), _ => m.clone() }
+        match m {
+            .Slide(_, _) => .Slide(at, how),
+            .Drag(id, _, _) => .Drag(id.clone(), at, how),
+            .SetVolume(_, _) => .SetVolume(at, how),
+            _ => m.clone(),
+        }
     }
 }
 

@@ -38,8 +38,14 @@ fn far_strip(mut v: stage.Ui<Msg>, a: App, page: Look, s: circulate.api.Screen) 
     let wide = l.form is .Wide
     v.keyed("strip")
     v.row(low(a, l)) { mut v =>
-        v.tap(stage.Tap { send: .Open(.Far(s.id.clone())), label: "${full_name(c)}, on ${s.device}" }, stage.Style { grow: 1.0, h: .Full, gap: 14.0, align: .Center, hover: .Glow }) { mut v =>
-            if is_music(c.kind) { cover(mut v, a, l, c, if wide { 52.0 } else { 42.0 }) } else { frame(mut v, a, l, circulate.api.Card { position: 0, watched: false, ..c.clone() }, if wide { 92.0 } else { 72.0 }, false) }
+        v.tap(stage.Tap { send: .Open(.Far(s.id.clone())), label: "${full_name(c)}, on ${s.device}" }, stage.Style {
+            grow: 1.0, h: .Full, gap: 14.0, align: .Center, hover: .Glow,
+        }) { mut v =>
+            if is_music(c.kind) {
+                cover(mut v, a, l, c, if wide { 52.0 } else { 42.0 })
+            } else {
+                frame(mut v, a, l, circulate.api.Card { position: 0, watched: false, ..c.clone() }, if wide { 92.0 } else { 72.0 }, false)
+            }
             v.col(stage.Style { grow: 1.0 }) { mut v =>
                 v.text(full_name(c), one_line(l.strong()))
                 v.text("On ${s.device}", one_line(tinted(l.small(), l.tint)))
@@ -51,9 +57,17 @@ fn far_strip(mut v: stage.Ui<Msg>, a: App, page: Look, s: circulate.api.Screen) 
             if !is_music(c.kind) { key(mut v, l, s, "skip-back", "Back ten seconds", "skip", -10_000) }
         }
         switch(mut v, l, s, if wide { 46.0 } else { 42.0 })
-        if wide { if is_music(c.kind) { key(mut v, l, s, "next", "The next song", "next") } else { key(mut v, l, s, "skip-on", "Ahead ten seconds", "skip", 10_000) } }
+        if wide {
+            if is_music(c.kind) {
+                key(mut v, l, s, "next", "The next song", "next")
+            } else {
+                key(mut v, l, s, "skip-on", "Ahead ten seconds", "skip", 10_000)
+            }
+        }
         v.stack(stage.Style {
-            pin: .Some(if wide { stage.Pin { left: .Some(0.0), top: .Some(0.0) } } else { stage.Pin { left: .Some(0.0), bottom: .Some(0.0) } }),
+            pin: .Some(
+                if wide { stage.Pin { left: .Some(0.0), top: .Some(0.0) } } else { stage.Pin { left: .Some(0.0), bottom: .Some(0.0) } },
+            ),
             w: .Px((if wide { l.w } else { l.w - 16.0 }) * a.share_there(s)), h: .Px(3.0), fill: .Flat(l.tint), ghost: true,
         }) { _ => }
     }
@@ -75,7 +89,9 @@ fn far_panel(mut v: stage.Ui<Msg>, a: App, page: Look, id: str) {
     frame(mut v, a, l, circulate.api.Card { position: 0, watched: false, ..c.clone() }, wide, false)
     v.col(stage.Style {}) { mut v =>
         v.keyed("far-place")
-        v.slider(if music { "Place in the song" } else { "Place in the film" }, Msg.Drag(id.clone(), 0.0, .Held), stage.Style { h: .Px(30.0), justify: .Center, hover: .Glow }) { mut v =>
+        v.slider(if music { "Place in the song" } else { "Place in the film" }, Msg.Drag(id.clone(), 0.0, .Held), stage.Style {
+            h: .Px(30.0), justify: .Center, hover: .Glow,
+        }) { mut v =>
             let held = a.wire[0].drag >= 0
             rail(mut v, l, wide, if held { 9.0 } else { 6.0 }, a.share_there(s), 0.0, [])
             knob(mut v, l, wide, a.share_there(s), held)
@@ -86,10 +102,18 @@ fn far_panel(mut v: stage.Ui<Msg>, a: App, page: Look, id: str) {
         }
     }
     v.row(stage.Style { gap: 10.0, align: .Center, justify: .Center }) { mut v =>
-        if music { key(mut v, l, s, "previous", "The song before", "previous") } else { key(mut v, l, s, "skip-back", "Back ten seconds", "skip", -10_000) }
+        if music {
+            key(mut v, l, s, "previous", "The song before", "previous")
+        } else {
+            key(mut v, l, s, "skip-back", "Back ten seconds", "skip", -10_000)
+        }
         switch(mut v, l, s, 62.0)
         if !music { key(mut v, l, s, "skip-on", "Ahead ten seconds", "skip", 10_000) }
-        if s.more { key(mut v, l, s, "next", if music { "The next song" } else { "Play what comes next" }, "next") } else if music { v.gap(SMALL_TOOL) }
+        if s.more {
+            key(mut v, l, s, "next", if music { "The next song" } else { "Play what comes next" }, "next")
+        } else if music {
+            v.gap(SMALL_TOOL)
+        }
     }
     v.row(stage.Style { gap: 6.0, align: .Center, justify: .Center }) { mut v =>
         key(mut v, l, s, "down", "Quieter", "volume", if s.volume < 10 { 0 } else { s.volume - 10 })
@@ -98,27 +122,35 @@ fn far_panel(mut v: stage.Ui<Msg>, a: App, page: Look, id: str) {
     }
     v.row(stage.Style { gap: 8.0, justify: .Between, align: .Center }) { mut v =>
         button(mut v, l, .Plain, "stop", "Stop", .Tell(id.clone(), circulate.api.ScreenAsk { what: "stop" }))
-        button(mut v, l, .Quiet, "screen", "Continue here", .Tell(id.clone(), circulate.api.ScreenAsk { what: "hand", to: a.wire[0].id.clone() }))
+        button(mut v, l, .Quiet, "screen", "Continue here", .Tell(
+            id.clone(), circulate.api.ScreenAsk { what: "hand", to: a.wire[0].id.clone() },
+        ))
     }
 }
 
 /// Which other app should play a title.
 fn play_on_panel(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card) {
     panel_title(mut v, l, "Play on", full_name(c))
-    v.col(stage.Style { gap: 4.0 }) { mut v => for s in a.others() {
-        line(mut v, l, s.device, doing(s), { mut v => v.icon("screen", 22.0, l.tint) }, { mut v =>
-            button(mut v, l, .Bright, "play", "Play", .Tell(s.id.clone(), circulate.api.ScreenAsk { what: "play", item: c.id }))
-        })
-    } }
+    v.col(stage.Style { gap: 4.0 }) { mut v =>
+        for s in a.others() {
+            line(mut v, l, s.device, doing(s), { mut v => v.icon("screen", 22.0, l.tint) }, { mut v =>
+                button(mut v, l, .Bright, "play", "Play", .Tell(s.id.clone(), circulate.api.ScreenAsk { what: "play", item: c.id }))
+            })
+        }
+    }
     v.text("These are the devices with Circulate open and you signed in.", l.small())
 }
 
 /// The same as a panel, for music.
 fn send_panel(mut v: stage.Ui<Msg>, a: App, l: Look) {
     panel_title(mut v, l, "Continue on", "It plays on there from here, and stops here.")
-    v.col(stage.Style { gap: 4.0 }) { mut v => for s in a.others() {
-        line(mut v, l, s.device, doing(s), { mut v => v.icon("screen", 22.0, l.tint) }, { mut v => button(mut v, l, .Bright, "", "Continue", .Cast(s.id.clone())) })
-    } }
+    v.col(stage.Style { gap: 4.0 }) { mut v =>
+        for s in a.others() {
+            line(mut v, l, s.device, doing(s), { mut v => v.icon("screen", 22.0, l.tint) }, { mut v =>
+                button(mut v, l, .Bright, "", "Continue", .Cast(s.id.clone()))
+            })
+        }
+    }
 }
 
 /// The player's panel for going on with a film somewhere else.

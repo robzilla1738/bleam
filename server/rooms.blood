@@ -54,7 +54,10 @@ priv const KEPT: i64 = 10 * 60_000
 pub fn open(id: str, c: circulate.api.Card, position: i64, going: bool, now: i64) -> Room {
     // Everyone sees the same card, so nobody learns how far someone else got on their own.
     let card = circulate.api.Card { position: 0, watched: false, ..c.clone() }
-    Room { id: id.clone(), item: c.id, card, going, running: going, position, at: now, speed: 100, rev: 1, members: [], deeds: [], empty: 0, closed: false }
+    Room {
+        id: id.clone(), item: c.id, card, going, running: going, position, at: now, speed: 100, rev: 1, members: [], deeds: [], empty: 0,
+        closed: false,
+    }
 }
 
 /// Where the room is now.
@@ -187,7 +190,9 @@ pub fn Room.seen_by(r: Room, key: str, since: i64, held: i64, now: i64) -> circu
         people.push(circulate.api.Watcher { name: m.name.clone(), hue: m.hue.to_u32(), state, you: m.key == key })
     }
     let news: Vec<circulate.api.News> = []
-    for d in r.deeds { if d.rev > since && d.key != key { news.push(circulate.api.News { who: d.who.clone(), what: d.what.clone(), value: d.position }) } }
+    for d in r.deeds {
+        if d.rev > since && d.key != key { news.push(circulate.api.News { who: d.who.clone(), what: d.what.clone(), value: d.position }) }
+    }
     circulate.api.Room {
         id: r.id.clone(), item: r.card.clone(), going: r.going, running: r.running, position: r.place(now), speed: r.speed,
         rev: r.rev, held, people, news,

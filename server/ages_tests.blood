@@ -2,8 +2,10 @@ namespace circulate.server.ages
 
 test "marks from many countries become ages" {
     let known: Vec<(str, i64)> = [
-        ("G", 0), ("U", 0), ("TV-Y7", 7), ("PG", 8), ("pg-13", 13), ("Rated PG-13 for some violence", 13), ("Rated R", 17), ("TV-MA", 18), ("NC-17", 18),
-        ("12A", 12), ("15", 15), ("16+", 16), ("-18", 18), ("FSK 16", 16), ("DE:FSK 12", 12), ("DE:6", 6), ("US:TV-14", 14), ("MA15+", 15), ("0", 0),
+        ("G", 0), ("U", 0), ("TV-Y7", 7), ("PG", 8), ("pg-13", 13), ("Rated PG-13 for some violence", 13), ("Rated R", 17), ("TV-MA", 18),
+        ("NC-17", 18),
+        ("12A", 12), ("15", 15), ("16+", 16), ("-18", 18), ("FSK 16", 16), ("DE:FSK 12", 12), ("DE:6", 6), ("US:TV-14", 14), ("MA15+", 15),
+        ("0", 0),
     ]
     let wrong: Vec<str> = []
     for k in known { if age(k.0) != k.1 { wrong.push("${k.0} became ${age(k.0)}") } }

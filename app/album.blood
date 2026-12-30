@@ -28,7 +28,9 @@ pub fn front(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, width
         disc(mut v, o, width)
         if width < SMALL { return }
         let pad = width * 0.08
-        v.col(stage.Style { pin: stage.cover(), pad: stage.all(pad) }) { mut v => lettering(mut v, name, c.tint, width - pad * 2.0, width * 0.24) }
+        v.col(stage.Style { pin: stage.cover(), pad: stage.all(pad) }) { mut v =>
+            lettering(mut v, name, c.tint, width - pad * 2.0, width * 0.24)
+        }
     }
 }
 
@@ -38,8 +40,18 @@ priv fn disc(mut v: stage.Ui<Msg>, o: Look, width: f32) {
         let size = width * part
         let middle = width * 0.70
         v.stack(stage.Style {
-            pin: .Some(stage.Pin { left: .Some(middle - size / 2.0), top: .Some(middle - size / 2.0) }), w: .Px(size), h: .Px(size), radius: size / 2.0, border: if part > 0.5 { 1.0 } else { 0.0 },
-            line: o.tint.fade(0.16), fill: if part > 1.0 { .Flat(DARK.fade(0.46)) } else if part == 0.30 { .Flat(o.tint.fade(0.86)) } else if part < 0.1 { .Flat(DARK) } else { .None },
+            pin: .Some(stage.Pin { left: .Some(middle - size / 2.0), top: .Some(middle - size / 2.0) }), w: .Px(size), h: .Px(size),
+            radius: size / 2.0, border: if part > 0.5 { 1.0 } else { 0.0 },
+            line: o.tint.fade(0.16),
+            fill: if part > 1.0 {
+                .Flat(DARK.fade(0.46))
+            } else if part == 0.30 {
+                .Flat(o.tint.fade(0.86))
+            } else if part < 0.1 {
+                .Flat(DARK)
+            } else {
+                .None
+            },
         }) { _ => }
     }
 }
@@ -48,7 +60,8 @@ priv fn disc(mut v: stage.Ui<Msg>, o: Look, width: f32) {
 priv fn portrait(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, width: f32) {
     let o = art(l, c)
     v.row(stage.Style {
-        w: .Px(width), h: .Px(width), radius: width / 2.0, clip: true, shadow: .Soft, align: .Center, justify: .Center, fill: .Fade { angle: 200.0, from: o.glow, to: stage.mix(o.glow, DARK, 0.72) }, ease: 220,
+        w: .Px(width), h: .Px(width), radius: width / 2.0, clip: true, shadow: .Soft, align: .Center, justify: .Center,
+        fill: .Fade { angle: 200.0, from: o.glow, to: stage.mix(o.glow, DARK, 0.72) }, ease: 220,
     }) { mut v =>
         if c.poster != "" { v.image(a.picture(c.poster, width), stage.Style { pin: stage.cover() }, c.title) }
         else { v.text(initial(c.title), stage.Type { size: width * 0.54, color: o.tint, ..l.display(1.0) }) }
@@ -58,7 +71,9 @@ priv fn portrait(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, w
 /// An album that opens, with its name below, and `under` that: whose it is, or when it came out.
 pub fn album_tile(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, width: f32, under: str, focus: bool = false) {
     v.keyed("t${c.id}")
-    v.tap_col(stage.Tap { send: .Go(.Title(c.id)), label: "${c.title} by ${c.artist}", focus }, stage.Style { w: .Px(width), gap: (if l.form is .Tv { 15.0f32 } else { 10.0f32 }) * l.k, hover: .Lift }) { mut v =>
+    v.tap_col(stage.Tap { send: .Go(.Title(c.id)), label: "${c.title} by ${c.artist}", focus }, stage.Style {
+        w: .Px(width), gap: (if l.form is .Tv { 15.0f32 } else { 10.0f32 }) * l.k, hover: .Lift,
+    }) { mut v =>
         cover(mut v, a, l, c, width)
         v.col(stage.Style { gap: 1.0 }) { mut v =>
             v.text(c.title, one_line(l.name()))
@@ -72,7 +87,9 @@ priv fn year_of(c: circulate.api.Card) -> str { if c.year > 0 { "${c.year}" } el
 
 pub fn artist_tile(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, width: f32, focus: bool = false) {
     v.keyed("t${c.id}")
-    v.tap_col(stage.Tap { send: .Go(.Title(c.id)), label: c.title.clone(), focus }, stage.Style { w: .Px(width), gap: (if l.form is .Tv { 18.0f32 } else { 12.0f32 }) * l.k, hover: .Lift }) { mut v =>
+    v.tap_col(stage.Tap { send: .Go(.Title(c.id)), label: c.title.clone(), focus }, stage.Style {
+        w: .Px(width), gap: (if l.form is .Tv { 18.0f32 } else { 12.0f32 }) * l.k, hover: .Lift,
+    }) { mut v =>
         portrait(mut v, a, l, c, width)
         v.text(c.title, centered(one_line(l.name())))
     }
@@ -102,7 +119,8 @@ pub fn track_row(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, r
     v.keyed("s${c.id}")
     v.row(stage.Style { gap: 2.0 * l.k, align: .Center }) { mut v =>
         v.tap(stage.Tap { send: .PlayFromList(r.from, c.id), label: "Play ${c.title}", on, focus }, stage.Style {
-            grow: 1.0, pad: stage.sides(10.0 * l.k, (if r.numbered { 9.0f32 } else { 6.0f32 }) * l.k), gap: 14.0 * l.k, align: .Center, hover: .Fill(l.ink.fade(0.07)), ease: 140,
+            grow: 1.0, pad: stage.sides(10.0 * l.k, (if r.numbered { 9.0f32 } else { 6.0f32 }) * l.k), gap: 14.0 * l.k, align: .Center,
+            hover: .Fill(l.ink.fade(0.07)), ease: 140,
         }) { mut v =>
             if r.numbered { number_of(mut v, a, l, c, on) } else { thumb(mut v, a, l, c, 44.0 * l.k, on) }
             words_of(mut v, l, c, on, if c.artist == r.artist { "" } else { c.artist }, o)
@@ -126,9 +144,11 @@ priv fn number_of(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, 
 pub fn thumb(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, size: f32, on: bool) {
     v.stack(stage.Style { w: .Px(size), h: .Px(size), clip: true }) { mut v =>
         cover(mut v, a, l, c, size)
-        if on { v.row(stage.Style { pin: stage.cover(), fill: .Flat(DARK.fade(0.62)), align: .Center, justify: .Center }) { mut v =>
-            v.icon(if a.playing[0].phase is .Paused { "pause" } else { "audio" }, size * 0.42, of(l, c).tint)
-        } }
+        if on {
+            v.row(stage.Style { pin: stage.cover(), fill: .Flat(DARK.fade(0.62)), align: .Center, justify: .Center }) { mut v =>
+                v.icon(if a.playing[0].phase is .Paused { "pause" } else { "audio" }, size * 0.42, of(l, c).tint)
+            }
+        }
     }
 }
 
@@ -143,7 +163,9 @@ pub fn words_of(mut v: stage.Ui<Msg>, l: Look, c: circulate.api.Card, on: bool, 
 /// A quiet button for more, at the end of a row.
 pub fn dots(mut v: stage.Ui<Msg>, l: Look, label: str, send: Msg) {
     let size = 40.0 * l.k
-    v.tap(stage.Tap { send: send.clone(), label: label.clone() }, stage.Style { w: .Px(size), h: .Px(size), align: .Center, justify: .Center, hover: .Fill(l.ink.fade(0.10)), ease: 120 }) { mut v =>
+    v.tap(stage.Tap { send: send.clone(), label: label.clone() }, stage.Style {
+        w: .Px(size), h: .Px(size), align: .Center, justify: .Center, hover: .Fill(l.ink.fade(0.10)), ease: 120,
+    }) { mut v =>
         v.icon("more", 18.0 * l.k, l.faint)
     }
 }
@@ -152,7 +174,9 @@ pub fn dots(mut v: stage.Ui<Msg>, l: Look, label: str, send: Msg) {
 pub fn track_list(mut v: stage.Ui<Msg>, a: App, l: Look, items: Vec<circulate.api.Card>, r: Rows, focus: bool = false) {
     let side = l.gutter - 10.0 * l.k
     if !r.wide || l.w < 900.0 {
-        v.col(stage.Style { pad: stage.sides(side, 0.0), gap: 2.0 * l.k }) { mut v => for i in 0..items.len() { track_row(mut v, a, l, items[i], r, focus && i == 0) } }
+        v.col(stage.Style { pad: stage.sides(side, 0.0), gap: 2.0 * l.k }) { mut v =>
+            for i in 0..items.len() { track_row(mut v, a, l, items[i], r, focus && i == 0) }
+        }
         return
     }
     let half = (items.len() + 1) / 2
@@ -181,7 +205,11 @@ pub fn aura(mut v: stage.Ui<Msg>, l: Look, y: f32) {
 pub fn record(mut v: stage.Ui<Msg>, a: App, l: Look, d: circulate.api.Detail, token: str) {
     let c = d.card
     let album = c.kind == "album"
-    let size: f32 = match l.form { .Phone => l.w * (if album { 0.62f32 } else { 0.46f32 }), .Tv => 420.0, .Wide => (l.w * 0.25).clamp(200.0, 340.0) }
+    let size: f32 = match l.form {
+        .Phone => l.w * (if album { 0.62f32 } else { 0.46f32 }),
+        .Tv => 420.0,
+        .Wide => (l.w * 0.25).clamp(200.0, 340.0),
+    }
     bill(mut v, l, size, { mut v => likeness(mut v, a, l, c, size) }) { mut v => heading_of(mut v, a, l, d, token) }
     v.gap(30.0 * l.k)
     v.col(stage.Style { gap: 40.0 * l.k }) { mut v =>
@@ -194,13 +222,29 @@ pub fn record(mut v: stage.Ui<Msg>, a: App, l: Look, d: circulate.api.Detail, to
         if !album && d.albums.len() > 0 {
             v.col(stage.Style { gap: 16.0 * l.k }) { mut v =>
                 v.row(stage.Style { pad: stage.sides(l.gutter, 0.0) }) { mut v => v.text("Albums", l.heading()) }
-                grid_of(mut v, l, d.albums.len(), .Square) { mut v, i, width => album_tile(mut v, a, l, d.albums[i], width, year_of(d.albums[i])) }
+                grid_of(mut v, l, d.albums.len(), .Square) { mut v, i, width =>
+                    album_tile(mut v, a, l, d.albums[i], width, year_of(d.albums[i]))
+                }
             }
         }
-        if album && d.overview != "" { v.row(stage.Style { pad: stage.sides(l.gutter, 0.0) }) { mut v => v.text(d.overview, l.prose(), stage.Style { max_w: 720.0 * l.k }) } }
-        if album && d.albums.len() > 0 { row_of(mut v, a, l, "More by ${c.artist}", "by-artist", .Some(Msg.Go(.Title(c.show)))) { mut v => for x in d.albums { album_tile(mut v, a, l, x, l.square, year_of(x)) } } }
-        if d.similar.len() > 0 { row_of(mut v, a, l, if album { "More like this" } else { "Also on" }, "similar", .None) { mut v => for x in d.similar { album_tile(mut v, a, l, x, l.square, x.artist) } } }
-        if album && d.files.len() == 0 && d.tracks.len() == 0 { blank(mut v, l, "music", "Nothing on it", "The files of this album are gone.", .None) }
+        if album && d.overview != "" {
+            v.row(stage.Style { pad: stage.sides(l.gutter, 0.0) }) { mut v =>
+                v.text(d.overview, l.prose(), stage.Style { max_w: 720.0 * l.k })
+            }
+        }
+        if album && d.albums.len() > 0 {
+            row_of(mut v, a, l, "More by ${c.artist}", "by-artist", .Some(Msg.Go(.Title(c.show)))) { mut v =>
+                for x in d.albums { album_tile(mut v, a, l, x, l.square, year_of(x)) }
+            }
+        }
+        if d.similar.len() > 0 {
+            row_of(mut v, a, l, if album { "More like this" } else { "Also on" }, "similar", .None) { mut v =>
+                for x in d.similar { album_tile(mut v, a, l, x, l.square, x.artist) }
+            }
+        }
+        if album && d.files.len() == 0 && d.tracks.len() == 0 {
+            blank(mut v, l, "music", "Nothing on it", "The files of this album are gone.", .None)
+        }
     }
     v.gap(l.foot())
 }
@@ -213,32 +257,47 @@ pub fn bill(mut v: stage.Ui<Msg>, l: Look, size: f32, picture: (mut stage.Ui<Msg
     v.stack(stage.Style {}) { mut v =>
         aura(mut v, l, l.head() + size * 0.5)
         let pad = stage.edges(l.head() + (if phone { 12.0f32 } else { 30.0f32 }) * l.k, l.gutter, 0.0, l.gutter)
-        if phone { v.col(stage.Style { pad, gap: 22.0, align: .Start, enter: .Rise }) { mut v =>
-            picture(mut v)
-            v.col(stage.Style { w: .Full }) { mut v => words(mut v) }
-        } }
-        else { v.row(stage.Style { pad, gap: 40.0 * l.k, align: .End, enter: .Rise }) { mut v =>
-            picture(mut v)
-            v.col(stage.Style { grow: 1.0 }) { mut v => words(mut v) }
-        } }
+        if phone {
+            v.col(stage.Style { pad, gap: 22.0, align: .Start, enter: .Rise }) { mut v =>
+                picture(mut v)
+                v.col(stage.Style { w: .Full }) { mut v => words(mut v) }
+            }
+        } else {
+            v.row(stage.Style { pad, gap: 40.0 * l.k, align: .End, enter: .Rise }) { mut v =>
+                picture(mut v)
+                v.col(stage.Style { grow: 1.0 }) { mut v => words(mut v) }
+            }
+        }
     }
 }
 
 /// An album's cover, or an artist's picture.
-priv fn likeness(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, size: f32) { if c.kind == "artist" { portrait(mut v, a, l, c, size) } else { cover(mut v, a, l, c, size) } }
+priv fn likeness(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Card, size: f32) {
+    if c.kind == "artist" { portrait(mut v, a, l, c, size) } else { cover(mut v, a, l, c, size) }
+}
 
 /// A name, what is known about it, and what can be done with it.
 priv fn heading_of(mut v: stage.Ui<Msg>, a: App, l: Look, d: circulate.api.Detail, token: str) {
     let c = d.card
     let album = c.kind == "album"
     v.col(stage.Style { gap: 14.0 * l.k, align: .Start }) { mut v =>
-        v.text(c.title, stage.Type { lines: 3, ..l.display(match l.form { .Phone => 52.0, .Tv => 80.0, .Wide => (l.w * 0.070).clamp(56.0, 112.0) }) }, stage.Style { max_w: 900.0 * l.k })
+        v.text(
+            c.title,
+            stage.Type { lines: 3, ..l.display(match l.form { .Phone => 52.0, .Tv => 80.0, .Wide => (l.w * 0.070).clamp(56.0, 112.0) }) },
+            stage.Style { max_w: 900.0 * l.k },
+        )
         v.row(stage.Style { gap: 12.0 * l.k, align: .Center, wrap: true }) { mut v =>
             let t = l.data()
             if album {
                 // Who made it leads to everything else by them. A guest has nowhere to go.
                 let name = tinted(l.data(), l.tint)
-                if token == "" { v.tap(stage.Tap { send: .Go(.Title(c.show)), label: c.artist.clone() }, stage.Style { hover: .Glow }) { mut v => v.text(c.artist, name) } } else { v.text(c.artist, name) }
+                if token == "" {
+                    v.tap(stage.Tap { send: .Go(.Title(c.show)), label: c.artist.clone() }, stage.Style { hover: .Glow }) { mut v =>
+                        v.text(c.artist, name)
+                    }
+                } else {
+                    v.text(c.artist, name)
+                }
                 if c.year > 0 { v.text("${c.year}", t) }
                 v.text("${count(d.tracks.len().to_i64(), "song", "songs")}, ${length(c.duration)}", t)
             } else if d.albums.len() > 0 { v.text(count(d.albums.len().to_i64(), "album", "albums"), t) }
@@ -263,7 +322,9 @@ priv fn heading_of(mut v: stage.Ui<Msg>, a: App, l: Look, d: circulate.api.Detai
 /// An album's tracks, disc by disc when there are several.
 priv fn sides(mut v: stage.Ui<Msg>, a: App, l: Look, d: circulate.api.Detail, token: str) {
     let discs = d.tracks.len() > 0 && d.tracks[d.tracks.len() - 1].season != d.tracks[0].season
-    let r = Rows { from: if token == "" { .Title(d.card.id) } else { .Shared }, numbered: true, artist: d.card.artist.clone(), more: token == "" }
+    let r = Rows {
+        from: if token == "" { .Title(d.card.id) } else { .Shared }, numbered: true, artist: d.card.artist.clone(), more: token == "",
+    }
     v.col(stage.Style { gap: 22.0 * l.k }) { mut v =>
         let at: u64 = 0
         while at < d.tracks.len() {
@@ -271,7 +332,9 @@ priv fn sides(mut v: stage.Ui<Msg>, a: App, l: Look, d: circulate.api.Detail, to
             let end = at
             while end < d.tracks.len() && d.tracks[end].season == n { end += 1 }
             v.col(stage.Style { gap: 6.0 * l.k }) { mut v =>
-                if discs { v.row(stage.Style { pad: stage.sides(l.gutter, 0.0) }) { mut v => v.text("Disc $n", tinted(l.strong(), l.soft)) } }
+                if discs {
+                    v.row(stage.Style { pad: stage.sides(l.gutter, 0.0) }) { mut v => v.text("Disc $n", tinted(l.strong(), l.soft)) }
+                }
                 track_list(mut v, a, l, d.tracks[at..end].to_vec(), r)
             }
             at = end

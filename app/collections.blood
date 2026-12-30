@@ -6,7 +6,13 @@ priv fn holds(c: circulate.api.Collection) -> str {
     if c.count == 0 { return "Nothing yet" }
     let films = true
     for x in c.items { if x.kind != "movie" { films = false } }
-    let n = if c.music { count(c.count, "song", "songs") } else if films { count(c.count, "film", "films") } else { count(c.count, "title", "titles") }
+    let n = if c.music {
+        count(c.count, "song", "songs")
+    } else if films {
+        count(c.count, "film", "films")
+    } else {
+        count(c.count, "title", "titles")
+    }
     if c.duration > 0 { "$n, ${length(c.duration)}" } else { n }
 }
 
@@ -18,12 +24,15 @@ priv fn deck(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Collection,
     v.stack(stage.Style { w: .Px(width), h: .Px(width * (1.5 + DECK)), radius: CORNER }) { mut v =>
         if c.items.len() == 0 {
             v.row(stage.Style {
-                pin: stage.cover(), radius: CORNER, border: 1.0, line: l.ink.fade(0.16), fill: .Flat(l.ink.fade(0.05)), align: .Center, justify: .Center,
+                pin: stage.cover(), radius: CORNER, border: 1.0, line: l.ink.fade(0.16), fill: .Flat(l.ink.fade(0.05)), align: .Center,
+                justify: .Center,
             }) { mut v => v.icon("playlist", width * 0.24, l.faint) }
             return
         }
         if c.music {
-            v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), bottom: .Some(0.0) }) }) { mut v => sleeve(mut v, a, l, c, width) }
+            v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), bottom: .Some(0.0) }) }) { mut v =>
+                sleeve(mut v, a, l, c, width)
+            }
             return
         }
         // The ones behind are narrower and darker, and only their top edge shows.
@@ -33,11 +42,14 @@ priv fn deck(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Collection,
             let part = 1.0 - 0.09 * back.to_f32()
             let left = width * (1.0 - part) / 2.0
             v.stack(stage.Style {
-                pin: .Some(stage.Pin { left: .Some(left), top: .Some(width * DECK * (2.0 - back.to_f32()) / 2.0) }), w: .Px(width * part), h: .Px(width * 0.5), radius: CORNER, clip: true,
+                pin: .Some(stage.Pin { left: .Some(left), top: .Some(width * DECK * (2.0 - back.to_f32()) / 2.0) }), w: .Px(width * part),
+                h: .Px(width * 0.5), radius: CORNER, clip: true,
                 fill: .Fade { angle: 180.0, from: stage.mix(x.tint, x.glow, 0.25 + 0.25 * back.to_f32()), to: x.glow },
             }) { _ => }
         }
-        v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), bottom: .Some(0.0) }) }) { mut v => poster(mut v, a, l, circulate.api.Card { watched: false, unwatched: 0, ..c.items[0].clone() }, width) }
+        v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), bottom: .Some(0.0) }) }) { mut v =>
+            poster(mut v, a, l, circulate.api.Card { watched: false, unwatched: 0, ..c.items[0].clone() }, width)
+        }
     }
 }
 
@@ -68,7 +80,9 @@ priv fn mosaic(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Collectio
 
 priv fn deck_tile(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Collection, width: f32, focus: bool = false) {
     v.keyed("c${c.id}")
-    v.tap_col(stage.Tap { send: .Go(.Collection(c.id)), label: c.title.clone(), focus }, stage.Style { w: .Px(width), gap: (if l.form is .Tv { 15.0f32 } else { 10.0f32 }) * l.k, hover: .Lift }) { mut v =>
+    v.tap_col(stage.Tap { send: .Go(.Collection(c.id)), label: c.title.clone(), focus }, stage.Style {
+        w: .Px(width), gap: (if l.form is .Tv { 15.0f32 } else { 10.0f32 }) * l.k, hover: .Lift,
+    }) { mut v =>
         deck(mut v, a, l, c, width)
         v.col(stage.Style { gap: 1.0 }) { mut v =>
             v.text(c.title, one_line(l.name()))
@@ -80,9 +94,14 @@ priv fn deck_tile(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Collec
 /// The tile that starts a new playlist.
 priv fn new_tile(mut v: stage.Ui<Msg>, l: Look, width: f32, focus: bool) {
     v.keyed("new")
-    v.tap_col(stage.Tap { send: .Open(.Collection(0)), label: "New playlist", focus }, stage.Style { w: .Px(width), gap: (if l.form is .Tv { 15.0f32 } else { 10.0f32 }) * l.k, hover: .Lift }) { mut v =>
+    v.tap_col(stage.Tap { send: .Open(.Collection(0)), label: "New playlist", focus }, stage.Style {
+        w: .Px(width), gap: (if l.form is .Tv { 15.0f32 } else { 10.0f32 }) * l.k, hover: .Lift,
+    }) { mut v =>
         v.col(stage.Style { h: .Px(width * (1.5 + DECK)), pad: stage.edges(width * DECK, 0.0, 0.0, 0.0) }) { mut v =>
-            v.row(stage.Style { grow: 1.0, radius: CORNER, border: 1.0, line: l.ink.fade(0.20), fill: .Flat(l.ink.fade(0.04)), align: .Center, justify: .Center }) { mut v => v.icon("plus", width * 0.20, l.tint) }
+            v.row(stage.Style {
+                grow: 1.0, radius: CORNER, border: 1.0, line: l.ink.fade(0.20), fill: .Flat(l.ink.fade(0.04)), align: .Center,
+                justify: .Center,
+            }) { mut v => v.icon("plus", width * 0.20, l.tint) }
         }
         v.text("New playlist", one_line(l.name()))
     }
@@ -109,7 +128,11 @@ pub fn collections(mut v: stage.Ui<Msg>, a: App, l: Look) {
     leaf(mut v, a, l, "/collections", .None) { mut v =>
         page_title(mut v, l, "Collections", if some.len() > 0 { count(some.len().to_i64(), "collection", "collections") } else { "" })
         if some.len() == 0 {
-            blank(mut v, l, "playlist", "No collections yet", "Films that belong to a series are gathered here by themselves. You can also start a collection from any title's page.", .None)
+            blank(
+                mut v, l, "playlist", "No collections yet",
+                "Films that belong to a series are gathered here by themselves. You can also start a collection from any title's page.",
+                .None,
+            )
         } else {
             grid_of(mut v, l, some.len(), .Poster) { mut v, i, width => deck_tile(mut v, a, l, some[i], width, i == 0) }
         }
@@ -129,9 +152,11 @@ pub fn collection(mut v: stage.Ui<Msg>, a: App, l: Look, id: i64) {
         }
         heading(mut v, a, l, c)
         v.gap(28.0 * l.k)
-        if c.items.len() == 0 { blank(mut v, l, "playlist", "Nothing in here yet", "Open a film, a show or an album and choose “Add to a playlist”.", .None) }
-        else if c.kind == "collection" && !a.arranging { grid_of(mut v, l, c.items.len(), .Poster) { mut v, i, width => poster_tile(mut v, a, l, c.items[i], width) } }
-        else { running_order(mut v, a, l, c) }
+        if c.items.len() == 0 {
+            blank(mut v, l, "playlist", "Nothing in here yet", "Open a film, a show or an album and choose “Add to a playlist”.", .None)
+        } else if c.kind == "collection" && !a.arranging {
+            grid_of(mut v, l, c.items.len(), .Poster) { mut v, i, width => poster_tile(mut v, a, l, c.items[i], width) }
+        } else { running_order(mut v, a, l, c) }
         v.gap(l.foot())
     }
 }
@@ -145,10 +170,12 @@ pub fn cover_card(c: circulate.api.Collection) -> Option<circulate.api.Card> {
 priv fn heading(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Collection) {
     if c.music && c.items.len() > 0 {
         let size: f32 = match l.form { .Phone => l.w * 0.46, .Tv => 380.0, .Wide => (l.w * 0.21).clamp(180.0, 290.0) }
-        bill(mut v, l, size, { mut v => mosaic(mut v, a, l, c, size) }) { mut v => v.col(stage.Style { gap: 18.0 * l.k }) { mut v =>
-            naming(mut v, l, c)
-            handles(mut v, a, l, c)
-        } }
+        bill(mut v, l, size, { mut v => mosaic(mut v, a, l, c, size) }) { mut v =>
+            v.col(stage.Style { gap: 18.0 * l.k }) { mut v =>
+                naming(mut v, l, c)
+                handles(mut v, a, l, c)
+            }
+        }
         return
     }
     let tall: f32 = match l.form { .Phone => l.w * 0.80, .Tv => 560.0, .Wide => (l.w * 0.32).clamp(380.0, 560.0) }
@@ -205,21 +232,45 @@ priv fn running_order(mut v: stage.Ui<Msg>, a: App, l: Look, c: circulate.api.Co
             let x = c.items[i]
             v.keyed("m${x.id}")
             v.row(stage.Style { gap: 8.0 * l.k, align: .Center }) { mut v =>
-                v.tap(stage.Tap { send: if c.music { .PlayFromList(.Collection(c.id), x.id) } else { .PlayIn(c.id, x.id) }, label: "Play ${x.title}", on: a.hearing(x) }, stage.Style {
-                    grow: 1.0, pad: stage.all(10.0 * l.k), gap: (if phone { 12.0f32 } else { 20.0f32 }) * l.k, radius: CORNER, align: .Center, hover: .Fill(l.ink.fade(0.07)), ease: 160,
+                v.tap(stage.Tap {
+                    send: if c.music { .PlayFromList(.Collection(c.id), x.id) } else { .PlayIn(c.id, x.id) }, label: "Play ${x.title}",
+                    on: a.hearing(x),
+                }, stage.Style {
+                    grow: 1.0, pad: stage.all(10.0 * l.k), gap: (if phone { 12.0f32 } else { 20.0f32 }) * l.k, radius: CORNER,
+                    align: .Center, hover: .Fill(l.ink.fade(0.07)), ease: 160,
                 }) { mut v =>
                     if !phone { v.text("${i + 1}", one_line(tinted(l.strong(), l.tint)), stage.Style { w: .Px(24.0 * l.k) }) }
                     if c.music { thumb(mut v, a, l, x, 48.0 * l.k, a.hearing(x)) } else { frame(mut v, a, of(l, x), x, picture * l.k, false) }
                     v.col(stage.Style { grow: 1.0, gap: 3.0 * l.k }) { mut v =>
                         v.text(x.title, stage.Type { lines: if phone { 2 } else { 1 }, ..l.strong() })
-                        let from = if c.music { x.artist.clone() } else if x.show_title != "" { "${x.show_title}, ${place(x)}" } else if x.year > 0 { "${x.year}" } else { "" }
-                        let long = if c.music { clock(x.duration) } else if x.position > 0 { "${length(x.duration - x.position)} left" } else if x.duration > 0 { length(x.duration) } else { "" }
+                        let from = if c.music {
+                            x.artist.clone()
+                        } else if x.show_title != "" {
+                            "${x.show_title}, ${place(x)}"
+                        } else if x.year > 0 {
+                            "${x.year}"
+                        } else {
+                            ""
+                        }
+                        let long = if c.music {
+                            clock(x.duration)
+                        } else if x.position > 0 {
+                            "${length(x.duration - x.position)} left"
+                        } else if x.duration > 0 {
+                            length(x.duration)
+                        } else {
+                            ""
+                        }
                         v.text(if from != "" && long != "" { "$from · $long" } else { "$from$long" }, one_line(l.small()))
                     }
                 }
                 if a.arranging {
                     if i > 0 { square(mut v, l, "up", "Move ${x.title} up", .Shift(c.id, x.id, -1)) } else if !phone { v.gap(44.0 * l.k) }
-                    if i + 1 < c.items.len() { square(mut v, l, "down", "Move ${x.title} down", .Shift(c.id, x.id, 1)) } else if !phone { v.gap(44.0 * l.k) }
+                    if i + 1 < c.items.len() {
+                        square(mut v, l, "down", "Move ${x.title} down", .Shift(c.id, x.id, 1))
+                    } else if !phone {
+                        v.gap(44.0 * l.k)
+                    }
                     square(mut v, l, "close", "Take ${x.title} out", .Put(c.id, x.id, false))
                 } else if c.music { dots(mut v, l, "More about ${x.title}", .Open(.Track { card: x.clone(), turn: .None })) }
             }
@@ -266,7 +317,10 @@ pub fn gather_panel(mut v: stage.Ui<Msg>, a: App, l: Look, card: circulate.api.C
 
 /// The name of a new playlist or collection.
 priv fn new_group(mut v: stage.Ui<Msg>, a: App, l: Look, focus: bool, music: bool) {
-    entry(mut v, l, if a.forms.kind == "collection" { "A new collection" } else { "A new playlist" }, .Title, a.forms.title, "Its name", .Text, focus)
+    entry(
+        mut v, l, if a.forms.kind == "collection" { "A new collection" } else { "A new playlist" }, .Title, a.forms.title, "Its name",
+        .Text, focus,
+    )
     if a.owner() && !music {
         v.row(stage.Style { gap: l.apart(), wrap: true }) { mut v =>
             choice(mut v, l, "Playlist, for you", a.forms.kind != "collection", .Kind("playlist"))
@@ -324,7 +378,9 @@ pub fn first_of(items: Vec<circulate.api.Card>) -> u64 {
 }
 
 /// Whether `playing` is what the queue's `c` stands for. A show stands for each of its episodes.
-fn stands_for(c: circulate.api.Card, playing: circulate.api.Card) -> bool { c.id == playing.id || (c.kind == "show" && playing.show == c.id) }
+fn stands_for(c: circulate.api.Card, playing: circulate.api.Card) -> bool {
+    c.id == playing.id || (c.kind == "show" && playing.show == c.id)
+}
 
 /// What comes after `info`: the next in the queue, once a show in it has gone through its episodes.
 fn App.after(a: App, info: circulate.api.PlayInfo) -> Option<circulate.api.Card> {

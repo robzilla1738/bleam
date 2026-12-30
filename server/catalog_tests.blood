@@ -5,7 +5,10 @@ priv fn stock() needs { sql.Db } fails { sql.Error } {
     let _ = sql.migrate(circulate.server.schema.migrations())?
     let _ = sql"INSERT INTO users(id, name, name_key, password, owner, created_at) VALUES(1, 'Ada', 'ada', '', 1, 0), (2, 'Bo', 'bo', '', 0, 0)".exec()?
     let _ = sql"INSERT INTO libraries(id, name, kind, paths, created_at) VALUES(1, 'Films', 'movies', '[]', 0), (2, 'Late films', 'movies', '[]', 0), (3, 'Shows', 'shows', '[]', 0)".exec()?
-    for f in [(10i64, 1i64, "Paper Moons", 2_023i64), (11, 1, "Eleven Lanterns", 2_019), (12, 2, "Night Ferry", 2_020), (13, 1, "Red Static", 2_016)] {
+    for f in [
+        (10i64, 1i64, "Paper Moons", 2_023i64), (11, 1, "Eleven Lanterns", 2_019), (12, 2, "Night Ferry", 2_020),
+        (13, 1, "Red Static", 2_016),
+    ] {
         let _ = sql"INSERT INTO items(id, library, kind, match_key, title, sort_title, year, added_at, duration) VALUES(${f.0}, ${f.1}, 'movie', '', ${f.2}, ${f.2}, ${f.3}, ${f.0}, 60000)".exec()?
     }
     let _ = sql"INSERT INTO items(id, library, kind, match_key, title, sort_title, added_at) VALUES(20, 3, 'show', '', 'Small Hours', 'Small Hours', 1)".exec()?
@@ -41,7 +44,9 @@ priv fn opens_collection(lens: Lens, id: i64) -> u16 needs { sql.Db } fails { sq
 }
 
 priv fn makes(lens: Lens, kind: str, title: str) -> u16 needs { sql.Db, std.sys.Clock } fails { sql.Error } {
-    let _ = make(lens, circulate.api.CollectionDraft { kind: kind.clone(), title: title.clone() }) catch { circulate.server.auth.Refused { status, .. } => return status, e => fail e }
+    let _ = make(lens, circulate.api.CollectionDraft { kind: kind.clone(), title: title.clone() }) catch {
+        circulate.server.auth.Refused { status, .. } => return status, e => fail e
+    }
     200
 }
 

@@ -55,7 +55,9 @@ fn State.tell(mut s: State, name: str, fields: Vec<str>) {
 }
 
 /// Text without the two characters that split commands.
-fn clean(t: str) -> str { if t.contains("\u{1f}") || t.contains("\u{1e}") { t.replace("\u{1f}", " ").replace("\u{1e}", " ") } else { t.clone() } }
+fn clean(t: str) -> str {
+    if t.contains("\u{1f}") || t.contains("\u{1e}") { t.replace("\u{1f}", " ").replace("\u{1e}", " ") } else { t.clone() }
+}
 
 fn State.send(mut s: State) needs { Page } {
     if s.out == "" { return }
@@ -79,7 +81,10 @@ fn State.act(mut s: State, fx: Vec<circulate.app.Effect>) {
                 s.mime = mime.clone()
                 s.start = start
                 s.waiting = -1
-                s.tell("load", [if hls && !s.app.env.caps.hls { "" } else { url.clone() }, "$start", "$volume", "$speed", if music { "1" } else { "0" }, if still { "1" } else { "0" }])
+                s.tell("load", [
+                    if hls && !s.app.env.caps.hls { "" } else { url.clone() }, "$start", "$volume", "$speed", if music { "1" } else { "0" },
+                    if still { "1" } else { "0" },
+                ])
                 if hls && !s.app.env.caps.hls { s.tell("fetch", ["${REEL + s.generation * 2}", "GET", url.clone(), "", ""]) }
             },
             .Label { title, detail, album, art } => s.tell("label", [title.clone(), detail.clone(), album.clone(), art.clone()]),
@@ -99,10 +104,14 @@ fn State.act(mut s: State, fx: Vec<circulate.app.Effect>) {
             .Share { title, url } => s.tell("share", [title.clone(), url.clone()]),
             .Visit(url) => s.tell("visit", [url.clone()]),
             .Download(url) => s.tell("download", [url.clone()]),
-            .Top(path) => if s.screen.nodes.find_index({ n => n.key == path }) is .Some(i) { s.tell("scroll", ["${s.screen.nodes[i].id}", "0", "0", "1"]) },
+            .Top(path) => if s.screen.nodes.find_index({ n => n.key == path }) is .Some(i) {
+                s.tell("scroll", ["${s.screen.nodes[i].id}", "0", "0", "1"])
+            },
             // A page came from its server, so there is none to look for.
             .Browse(_) => {},
-            .Nudge { key, by } => if s.screen.nodes.find_index({ n => n.key == key }) is .Some(i) { s.tell("nudge", ["${s.screen.nodes[i].id}", "${(s.screen.nodes[i].width * 0.8).to_i64() * by}"]) },
+            .Nudge { key, by } => if s.screen.nodes.find_index({ n => n.key == key }) is .Some(i) {
+                s.tell("nudge", ["${s.screen.nodes[i].id}", "${(s.screen.nodes[i].width * 0.8).to_i64() * by}"])
+            },
         }
     }
 }
@@ -120,7 +129,13 @@ fn State.playlist(mut s: State, id: u32, status: i64, body: str) -> bool {
     if (id - REEL) / 2 != s.generation { return false }
     if status != 200 {
         s.generation += 1
-        return s.step(.Video(if status == 0 || status == 404 { .Lost("The connection to the server was lost.") } else { .Failed("The server couldn't start this title.") }))
+        return s.step(.Video(
+            if status == 0 || status == 404 {
+                .Lost("The connection to the server was lost.")
+            } else {
+                .Failed("The server couldn't start this title.")
+            },
+        ))
     }
     if id % 2 == 0 {
         let c = circulate.page.codecs(body)
@@ -140,7 +155,9 @@ fn State.feed(mut s: State, position: i64, held: str) {
     let r = old.clone()
     r.position = position
     r.held = []
-    for span in held.split(",") { if (try span.find("-")) is .Ok(i) { r.held.push((std.num.parse_i64(span[0..i]) ?? 0, std.num.parse_i64(span[i + 1..]) ?? 0)) } }
+    for span in held.split(",") {
+        if (try span.find("-")) is .Ok(i) { r.held.push((std.num.parse_i64(span[0..i]) ?? 0, std.num.parse_i64(span[i + 1..]) ?? 0)) }
+    }
     if r.spent() is .Some(to) { s.tell("cut", ["${s.generation}", "$to"]) }
     if r.next() is .Some(want) {
         let i = want.to_i64()
@@ -191,7 +208,9 @@ fn State.draw(mut s: State) needs { Page } {
                 let text = if n.kind is .Icon { circulate.page.icon(n.text) } else { n.text.clone() }
                 let hint = if n.kind is .Field { n.name.clone() } else { n.hint.clone() }
                 let extra = if n.kind is .Field { "${entry_name(n.entry)}\u{1d}${n.hint}" } else { "" }
-                s.out.push("A\u{1f}$id\u{1f}$parent\u{1f}$kind\u{1f}${circulate.page.classes(n)}\u{1f}${circulate.page.frame_css(n)}${circulate.page.look_css(n)}\u{1f}${clean(text)}\u{1f}${clean(hint)}\u{1f}${if n.on { "1" } else { "0" }}\u{1f}$extra\u{1e}")
+                let css = "${circulate.page.frame_css(n)}${circulate.page.look_css(n)}"
+                s.out.push("A\u{1f}$id\u{1f}$parent\u{1f}$kind\u{1f}${circulate.page.classes(n)}\u{1f}$css\u{1f}")
+                s.out.push("${clean(text)}\u{1f}${clean(hint)}\u{1f}${if n.on { "1" } else { "0" }}\u{1f}$extra\u{1e}")
                 if n.flow is .ScrollX | .ScrollY {
                     s.out.push("E\u{1f}$id\u{1f}${circulate.page.num(n.content_w)}\u{1f}${circulate.page.num(n.content_h)}\u{1e}")
                     restore.push(id)
@@ -206,7 +225,10 @@ fn State.draw(mut s: State) needs { Page } {
             .Paint { id, at } => s.paint(id, at),
             .Content { id, at } => {
                 let n = s.screen.nodes[at.to_u64()]
-                s.tell("T", ["$id", if n.kind is .Icon { circulate.page.icon(n.text) } else { n.text.clone() }, if n.kind is .Field { n.name.clone() } else { n.hint.clone() }, n.hint.clone()])
+                s.tell("T", [
+                    "$id", if n.kind is .Icon { circulate.page.icon(n.text) } else { n.text.clone() },
+                    if n.kind is .Field { n.name.clone() } else { n.hint.clone() }, n.hint.clone(),
+                ])
             },
             .Extent { id, at } => {
                 let n = s.screen.nodes[at.to_u64()]
@@ -224,10 +246,12 @@ fn State.draw(mut s: State) needs { Page } {
             .Remove { id } => s.out.push("R\u{1f}$id\u{1e}"),
         }
     }
-    for id in restore { if s.screen.find(id) is .Some(i) {
-        let at = s.screen.offset(s.screen.nodes[i].key)
-        if at.0 != 0.0 || at.1 != 0.0 { s.tell("scroll", ["$id", circulate.page.num(at.0), circulate.page.num(at.1), "0"]) }
-    } }
+    for id in restore {
+        if s.screen.find(id) is .Some(i) {
+            let at = s.screen.offset(s.screen.nodes[i].key)
+            if at.0 != 0.0 || at.1 != 0.0 { s.tell("scroll", ["$id", circulate.page.num(at.0), circulate.page.num(at.1), "0"]) }
+        }
+    }
     if s.app.env.device is .Tv { focus = s.screen.landing(s.spot(), s.app.pages.len(), focus) }
     if focus != 0 { s.focus(focus) }
     if s.center != "" {
@@ -256,18 +280,24 @@ fn State.focus(mut s: State, id: u32) {
 /// What the page that has focus is called.
 fn State.spot(s: State) -> str { if s.app.page() is .Player { "player" } else { s.app.scroller() } }
 
-fn entry_name(e: stage.Entry) -> str { match e { .Text => "text", .Secret => "secret", .Search => "search", .Address => "address", .Number => "number", .Long => "long" } }
+fn entry_name(e: stage.Entry) -> str {
+    match e { .Text => "text", .Secret => "secret", .Search => "search", .Address => "address", .Number => "number", .Long => "long" }
+}
 
 fn State.paint(mut s: State, id: u32, at: u32) {
     let n = s.screen.nodes[at.to_u64()]
-    s.tell("P", ["$id", circulate.page.classes(n), "${circulate.page.frame_css(n)}${circulate.page.look_css(n)}", if n.on { "1" } else { "0" }])
+    s.tell("P", [
+        "$id", circulate.page.classes(n), "${circulate.page.frame_css(n)}${circulate.page.look_css(n)}", if n.on { "1" } else { "0" },
+    ])
 }
 
 // The way in --------------------------------------------------------------------------------------
 
 /// Reads one setting out of `name=value` lines.
 fn setting(all: str, name: str) -> str {
-    for line in all.split("\n") { if line.starts_with(name) && line[name.len()..].starts_with("=") { return line[name.len() + 1..].clone() } }
+    for line in all.split("\n") {
+        if line.starts_with(name) && line[name.len()..].starts_with("=") { return line[name.len() + 1..].clone() }
+    }
     ""
 }
 
@@ -286,17 +316,25 @@ pub fn boot(settings: [u8]) -> u64 needs { Page } {
     let all = std.text.from_utf8_slice(settings) ?? ""
     let tv = setting(all, "tv") == "1"
     let env = circulate.app.Env {
-        device: if tv { .Tv } else { .Web }, name: setting(all, "name"), width: real(setting(all, "width")), height: real(setting(all, "height")),
-        top: real(setting(all, "top")), bottom: real(setting(all, "bottom")), scale: real(setting(all, "scale")), touch: setting(all, "touch") == "1",
+        device: if tv { .Tv } else { .Web }, name: setting(all, "name"), width: real(setting(all, "width")),
+        height: real(setting(all, "height")),
+        top: real(setting(all, "top")), bottom: real(setting(all, "bottom")), scale: real(setting(all, "scale")),
+        touch: setting(all, "touch") == "1",
         origin: setting(all, "origin"), path: setting(all, "path"), now: whole(setting(all, "now"), 0),
-        caps: circulate.api.Caps { containers: words(setting(all, "containers")), video: words(setting(all, "video")), audio: words(setting(all, "audio")), music: words(setting(all, "music")), hls: setting(all, "hls") == "1", max_height: 0 },
+        caps: circulate.api.Caps {
+            containers: words(setting(all, "containers")), video: words(setting(all, "video")), audio: words(setting(all, "audio")),
+            music: words(setting(all, "music")), hls: setting(all, "hls") == "1", max_height: 0,
+        },
     }
     let saved = circulate.app.Saved {
         token: setting(all, "token"), quality: whole(setting(all, "quality"), 0), volume: whole(setting(all, "volume"), 100),
         captions: setting(all, "captions"), caption_size: whole(setting(all, "caption_size"), 100), accent: setting(all, "accent"),
     }
     let begun = circulate.app.start(env, saved)
-    let s = State { app: begun.0.clone(), screen: stage.Screen.new<circulate.app.Msg>(), out: "", reel: .None, url: "", mime: "", start: 0, generation: 0, waiting: -1, title: "", cursor: true, center: "" }
+    let s = State {
+        app: begun.0.clone(), screen: stage.Screen.new<circulate.app.Msg>(), out: "", reel: .None, url: "", mime: "", start: 0,
+        generation: 0, waiting: -1, title: "", cursor: true, center: "",
+    }
     s.act(begun.1)
     s.draw()
     match std.hot.try_box_new<State>(move s) { .Ok(h) => h, .Err(_) => 0u64 }
@@ -341,13 +379,19 @@ fn State.happened(mut s: State, kind: u32, id: u32, x: f64, y: f64, text: str) -
         TAP => if s.screen.tapped(id) is .Some(m) { return s.step(m) },
         TYPE => if s.screen.typed(id, text) is .Some(m) { return s.step(m) },
         SUBMIT => if s.screen.submitted(id) is .Some(m) { return s.step(m) },
-        SLIDE => if s.screen.slid(id, x.to_f32(), match y.to_i64() { 0 => .Held, 1 => .Released, 2 => .Over, _ => .Away }) is .Some(m) { return s.step(m) },
+        SLIDE => if s.screen.slid(id, x.to_f32(), match y.to_i64() { 0 => .Held, 1 => .Released, 2 => .Over, _ => .Away }) is .Some(m) {
+            return s.step(m)
+        },
         SCROLL => {
             if s.screen.scrolled(id, x.to_f32(), y.to_f32()) is .Some(m) { let _ = s.step(m) }
             return s.app.scrolled != (s.screen.offset(s.app.scroller()).1 > 24.0)
         },
         KEY => return s.key(id, text),
-        REPLY => return if id >= REEL { s.playlist(id, x.to_i64(), text) } else { s.step(.Reply { id, status: x.to_i64(), body: text.clone() }) },
+        REPLY => return if id >= REEL {
+            s.playlist(id, x.to_i64(), text)
+        } else {
+            s.step(.Reply { id, status: x.to_i64(), body: text.clone() })
+        },
         TICK => return s.step(.Tick(x.to_i64())),
         RESIZE => return s.step(.Resize { width: x.to_f32(), height: y.to_f32(), top: s.app.env.top, bottom: s.app.env.bottom }),
         SEEN => return s.step(if x < 0.0 { circulate.app.Msg.Quit } else { .Seen(x > 0.0) }),
@@ -358,7 +402,16 @@ fn State.happened(mut s: State, kind: u32, id: u32, x: f64, y: f64, text: str) -
             return s.step(.Video(.At { position: x.to_i64(), buffered: y.to_i64() }))
         },
         STATE => {
-            return s.step(.Video(match text { "playing" => .Playing, "paused" => .Paused, "waiting" => .Waiting, "ended" => .Ended, "rolled" => .Rolled, "ready" => .Ready, "lost" => .Lost("The connection to the server was lost."), _ => .Failed(text.clone()) }))
+            return s.step(.Video(match text {
+                "playing" => .Playing,
+                "paused" => .Paused,
+                "waiting" => .Waiting,
+                "ended" => .Ended,
+                "rolled" => .Rolled,
+                "ready" => .Ready,
+                "lost" => .Lost("The connection to the server was lost."),
+                _ => .Failed(text.clone()),
+            }))
         },
         FULL => return s.step(.Video(.Full(x > 0.0))),
         PULLED => return s.pulled(id, x.to_i64(), y > 0.0),
@@ -368,11 +421,19 @@ fn State.happened(mut s: State, kind: u32, id: u32, x: f64, y: f64, text: str) -
 }
 
 fn State.key(mut s: State, focused: u32, name: str) -> bool {
-    let way: Option<stage.Way> = match name { "ArrowLeft" => .Some(.Left), "ArrowRight" => .Some(.Right), "ArrowUp" => .Some(.Up), "ArrowDown" | "Focus" => .Some(.Down), _ => .None }
+    let way: Option<stage.Way> = match name {
+        "ArrowLeft" => .Some(.Left),
+        "ArrowRight" => .Some(.Right),
+        "ArrowUp" => .Some(.Up),
+        "ArrowDown" | "Focus" => .Some(.Down),
+        _ => .None,
+    }
     let browsing = s.app.env.device is .Tv && !(s.app.page() is .Player)
-    if way is .Some(w) { if browsing {
-        if s.screen.toward(focused, w, "sheet") is .Some(id) { s.focus(id) }
-        return false
-    } }
+    if way is .Some(w) {
+        if browsing {
+            if s.screen.toward(focused, w, "sheet") is .Some(id) { s.focus(id) }
+            return false
+        }
+    }
     if name == "Focus" { false } else { s.step(.Key(name.clone())) }
 }

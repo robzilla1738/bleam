@@ -33,7 +33,8 @@ priv fn gather(lens: Lens, g: Group, most: u64) -> circulate.api.Collection need
         if items.len() < most { items.push(card(lens.key, r)) }
     }
     circulate.api.Collection {
-        id: g.id, kind: g.kind.clone(), title: g.title.clone(), overview: g.overview.clone(), count: rows.len().to_i64(), duration, items, mine: g.mine(lens),
+        id: g.id, kind: g.kind.clone(), title: g.title.clone(), overview: g.overview.clone(), count: rows.len().to_i64(), duration, items,
+        mine: g.mine(lens),
         music: rows.len() > 0 && is_music(rows[0].kind),
     }
 }
@@ -99,7 +100,9 @@ priv fn named(title: str) -> str fails { circulate.server.auth.Refused } {
     t
 }
 
-pub fn make(lens: Lens, d: circulate.api.CollectionDraft) -> circulate.api.Collection needs { sql.Db, std.sys.Clock } fails { circulate.server.auth.Refused, sql.Error } {
+pub fn make(lens: Lens, d: circulate.api.CollectionDraft) -> circulate.api.Collection needs { sql.Db, std.sys.Clock } fails {
+    circulate.server.auth.Refused, sql.Error
+} {
     let title = named(d.title)?
     let now = circulate.server.schema.now()
     if d.kind != "playlist" && d.kind != "collection" { fail circulate.server.auth.no(400, "Make a playlist or a collection.") }
@@ -111,7 +114,9 @@ pub fn make(lens: Lens, d: circulate.api.CollectionDraft) -> circulate.api.Colle
     collection(lens, id)?
 }
 
-pub fn rename(lens: Lens, id: i64, d: circulate.api.CollectionDraft) -> circulate.api.Collection needs { sql.Db } fails { circulate.server.auth.Refused, sql.Error } {
+pub fn rename(lens: Lens, id: i64, d: circulate.api.CollectionDraft) -> circulate.api.Collection needs { sql.Db } fails {
+    circulate.server.auth.Refused, sql.Error
+} {
     let _ = own(lens, id)?
     let title = named(d.title)?
     let _ = sql"UPDATE collections SET title = $title, overview = ${d.overview.trim()} WHERE id = $id".exec()?
@@ -140,10 +145,19 @@ pub fn put(lens: Lens, id: i64, title: i64, on: bool) needs { sql.Db } fails { c
         return
     }
     if sql"SELECT 1 FROM members m JOIN items i ON i.id = m.item WHERE m.collection = $id AND (i.kind IN ('artist', 'album', 'track')) <> ${is_music(r.kind)} LIMIT 1".scalar_opt<i64>()? is .Some(_) {
-        fail circulate.server.auth.no(400, if is_music(r.kind) { "${g.title} holds films and shows. Make another one for music." } else { "${g.title} holds music. Make another one for things to watch." })
+        fail circulate.server.auth.no(
+            400,
+            if is_music(r.kind) {
+                "${g.title} holds films and shows. Make another one for music."
+            } else {
+                "${g.title} holds music. Make another one for things to watch."
+            },
+        )
     }
     let ids: Vec<circulate.server.auth.Id> = if whole {
-        sql"SELECT id FROM items WHERE ${part_of(what)} ORDER BY season = 0, (SELECT a.year FROM items a WHERE a.id = items.parent AND a.kind = 'album'), parent, season, episode, id".query_as<circulate.server.auth.Id>()?
+        sql"SELECT id FROM items WHERE ${part_of(what)} 
+            ORDER BY season = 0, (SELECT a.year FROM items a WHERE a.id = items.parent AND a.kind = 'album'),
+                parent, season, episode, id".query_as<circulate.server.auth.Id>()?
     } else { [circulate.server.auth.Id { id: what }] }
     // Until someone arranges a collection its titles all have place 0, which leaves them in order of their years.
     let place = sql"SELECT max(ord) FROM members WHERE collection = $id".scalar_opt<i64>()? ?? 0
@@ -154,7 +168,9 @@ pub fn put(lens: Lens, id: i64, title: i64, on: bool) needs { sql.Db } fails { c
 }
 
 /// Puts the titles in the order given. Those it leaves out follow in the order they had.
-pub fn arrange(lens: Lens, id: i64, items: Vec<i64>) -> circulate.api.Collection needs { sql.Db } fails { circulate.server.auth.Refused, sql.Error } {
+pub fn arrange(lens: Lens, id: i64, items: Vec<i64>) -> circulate.api.Collection needs { sql.Db } fails {
+    circulate.server.auth.Refused, sql.Error
+} {
     let _ = own(lens, id)?
     let place: i64 = 0
     for i in items {

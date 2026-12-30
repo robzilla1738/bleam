@@ -39,7 +39,10 @@ pub fn job(data: str, file: i64, path: str, p: circulate.server.media.Probe) -> 
 
 /// What a player is told about a strip.
 pub fn describe(j: Job, address: str) -> circulate.api.Strip needs { std.sys.Fs } {
-    circulate.api.Strip { every: every(j.duration), width: WIDTH, height: j.height, columns: COLUMNS, rows: ROWS, url: address.clone(), ready: ready(j.folder) }
+    circulate.api.Strip {
+        every: every(j.duration), width: WIDTH, height: j.height, columns: COLUMNS, rows: ROWS, url: address.clone(),
+        ready: ready(j.folder),
+    }
 }
 
 /// How many sheets are there so far.
@@ -78,8 +81,10 @@ priv fn make(j: Job) needs { std.sys.Fs, std.sys.Process } {
 /// What to run, after `nice`.
 pub fn command(j: Job) -> Vec<str> {
     [
-        "-n", "15", "ffmpeg", "-v", "error", "-nostdin", "-y", "-threads", "1", "-skip_frame", "nokey", "-i", "file:${j.path}", "-map", "0:V:0", "-an", "-sn", "-dn",
-        "-vf", "fps=1000/${every(j.duration)}:start_time=0,scale=$WIDTH:${j.height}:flags=area,setsar=1,format=yuvj420p,tile=${COLUMNS}x$ROWS",
+        "-n", "15", "ffmpeg", "-v", "error", "-nostdin", "-y", "-threads", "1", "-skip_frame", "nokey", "-i", "file:${j.path}", "-map",
+        "0:V:0", "-an", "-sn", "-dn",
+        "-vf",
+        "fps=1000/${every(j.duration)}:start_time=0,scale=$WIDTH:${j.height}:flags=area,setsar=1,format=yuvj420p,tile=${COLUMNS}x$ROWS",
         "-fps_mode", "passthrough", "-q:v", "5", "-atomic_writing", "1", "-start_number", "0", "file:${j.folder}/%d.jpg",
     ]
 }

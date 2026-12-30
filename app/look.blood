@@ -106,7 +106,9 @@ pub fn Look.prose(l: Look) -> stage.Type { l.plain(14.5, 1.68, l.ink.fade(0.80))
 pub fn Look.data(l: Look) -> stage.Type { one_line(l.plain(14.0, 1.4, l.ink.fade(0.86))) }
 
 /// Words to press: tabs, choices and quiet buttons.
-pub fn Look.word(l: Look, color: stage.Color) -> stage.Type { stage.Type { track: 24.0, caps: true, lines: 1, ..l.plain(13.5, 1.2, color) } }
+pub fn Look.word(l: Look, color: stage.Color) -> stage.Type {
+    stage.Type { track: 24.0, caps: true, lines: 1, ..l.plain(13.5, 1.2, color) }
+}
 
 /// Words on a stamp.
 pub fn Look.stamp(l: Look, size: f32, color: stage.Color) -> stage.Type {
@@ -116,7 +118,9 @@ pub fn Look.stamp(l: Look, size: f32, color: stage.Color) -> stage.Type {
 /// Says what the choices or boxes under it are for.
 pub fn Look.label(l: Look) -> stage.Type { stage.Type { track: 50.0, caps: true, ..l.plain(12.0, 1.4, l.soft) } }
 
-priv fn Look.plain(l: Look, size: f32, leading: f32, color: stage.Color) -> stage.Type { stage.Type { size: size * l.k, face: .Mono, leading, color } }
+priv fn Look.plain(l: Look, size: f32, leading: f32, color: stage.Color) -> stage.Type {
+    stage.Type { size: size * l.k, face: .Mono, leading, color }
+}
 
 pub fn one_line(t: stage.Type) -> stage.Type { stage.Type { lines: 1, ..t } }
 pub fn tinted(t: stage.Type, c: stage.Color) -> stage.Type { stage.Type { color: c, ..t } }

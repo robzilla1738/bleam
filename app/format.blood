@@ -70,12 +70,28 @@ pub fn named(c: circulate.api.Card) -> (str, str) {
 
 /// What something is called where its kind isn't clear: `Harbour, Night Ferry`, `Low Water, Maren Holt`.
 pub fn full_name(c: circulate.api.Card) -> str {
-    if is_music(c.kind) { if c.artist != "" { "${c.title}, ${c.artist}" } else { c.title.clone() } } else if c.show_title != "" { "${c.show_title}, ${c.title}" } else { c.title.clone() }
+    if is_music(c.kind) {
+        if c.artist != "" { "${c.title}, ${c.artist}" } else { c.title.clone() }
+    } else if c.show_title != "" {
+        "${c.show_title}, ${c.title}"
+    } else {
+        c.title.clone()
+    }
 }
 
 /// `4K`, `1080p`.
 pub fn picture(height: i64, width: i64) -> str {
-    if width >= 3_800 || height >= 2_100 { "4K" } else if width >= 1_900 || height >= 1_060 { "1080p" } else if width >= 1_270 || height >= 700 { "720p" } else if height > 0 { "${height}p" } else { "" }
+    if width >= 3_800 || height >= 2_100 {
+        "4K"
+    } else if width >= 1_900 || height >= 1_060 {
+        "1080p"
+    } else if width >= 1_270 || height >= 700 {
+        "720p"
+    } else if height > 0 {
+        "${height}p"
+    } else {
+        ""
+    }
 }
 
 /// Reads WebVTT: when each line shows, and its text without markup.

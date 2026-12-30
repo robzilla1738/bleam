@@ -43,5 +43,7 @@ fn State.learn(mut s: State, n: Obj) needs { Ui, objc.Runtime, objc.ClassRuntime
     let .Some(d) = Ui.entries(Ui.neighbour_cls(), record) else { return }
     let .Some(address) = Ui.get(d, ns("url")) else { return }
     let title = match Ui.get(d, ns("name")) { .Some(t) => words_of(t), .None => "" }
-    s.step(.Near(circulate.app.Near { id: read(.Some(Ui.name(n))), name: if title == "" { "Circulate" } else { title }, address: words_of(address) }))
+    s.step(.Near(
+        circulate.app.Near { id: read(.Some(Ui.name(n))), name: if title == "" { "Circulate" } else { title }, address: words_of(address) },
+    ))
 }

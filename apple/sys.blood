@@ -73,7 +73,9 @@ extern service Ui {
     @objc("date") fn date(c: objc.ObjcClass) -> Obj;
     @objc("timeIntervalSince1970") fn since_1970(d: Obj) -> f64;
     @objc("URLWithString:") fn url(c: objc.ObjcClass, s: Obj) -> Option<Obj>;
-    @objc("scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:") fn every(c: objc.ObjcClass, seconds: f64, target: Obj, s: objc.ObjcSel, info: Option<Obj>, repeats: bool) -> Obj;
+    @objc(
+        "scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:",
+    ) fn every(c: objc.ObjcClass, seconds: f64, target: Obj, s: objc.ObjcSel, info: Option<Obj>, repeats: bool) -> Obj;
     @objc("standardUserDefaults") fn defaults(c: objc.ObjcClass) -> Obj;
     // Servers on this network.
     @objc("searchForServicesOfType:inDomain:") fn search(b: Obj, kind: Obj, domain: Obj);
@@ -99,11 +101,17 @@ extern service Ui {
     @objc("setTimeoutIntervalForRequest:") fn set_timeout(c: Obj, seconds: f64);
     @objc("setURLCache:") fn set_url_cache(c: Obj, cache: Obj);
     @objc("initWithMemoryCapacity:diskCapacity:directoryURL:") fn init_url_cache(c: Obj, memory: u64, disk: u64, dir: Option<Obj>) -> Obj;
-    @objc("sessionWithConfiguration:delegate:delegateQueue:") fn session(c: objc.ObjcClass, config: Obj, delegate: Option<Obj>, queue: Option<Obj>) -> Obj;
-    @objc("dataTaskWithRequest:completionHandler:") fn task(s: Obj, r: Obj, f: objc.OnceBlock<fn(Option<Obj>, Option<Obj>, Option<Obj>) -> ()>) -> Obj;
+    @objc(
+        "sessionWithConfiguration:delegate:delegateQueue:",
+    ) fn session(c: objc.ObjcClass, config: Obj, delegate: Option<Obj>, queue: Option<Obj>) -> Obj;
+    @objc(
+        "dataTaskWithRequest:completionHandler:",
+    ) fn task(s: Obj, r: Obj, f: objc.OnceBlock<fn(Option<Obj>, Option<Obj>, Option<Obj>) -> ()>) -> Obj;
     @objc("resume") fn resume(t: Obj);
     @objc("statusCode") fn status_code(r: Obj) -> i64;
-    @objc_block("once") fn on_reply(f: (Option<Obj>, Option<Obj>, Option<Obj>) -> ()) -> objc.OnceBlock<fn(Option<Obj>, Option<Obj>, Option<Obj>) -> ()>;
+    @objc_block("once") fn on_reply(
+        f: (Option<Obj>, Option<Obj>, Option<Obj>) -> (),
+    ) -> objc.OnceBlock<fn(Option<Obj>, Option<Obj>, Option<Obj>) -> ()>;
     @objc_block("once") fn once(f: () -> ()) -> objc.OnceBlock<fn() -> ()>;
     @objc_block("repeatable") fn on_choice(f: (Option<Obj>) -> ()) -> objc.ObjcBlock<fn(Option<Obj>) -> ()>;
 
@@ -181,7 +189,9 @@ extern service Ui {
     @objc("setBackgroundColor:") fn set_ground(v: Obj, c: Option<Obj>);
     @objc("setTintColor:") fn set_tint(v: Obj, c: Obj);
     @objc("layer") fn layer(v: Obj) -> Obj;
-    @objc("animateWithDuration:delay:options:animations:completion:") fn animate(c: objc.ObjcClass, seconds: f64, delay: f64, options: u64, f: objc.OnceBlock<fn() -> ()>, then: Option<Obj>);
+    @objc(
+        "animateWithDuration:delay:options:animations:completion:",
+    ) fn animate(c: objc.ObjcClass, seconds: f64, delay: f64, options: u64, f: objc.OnceBlock<fn() -> ()>, then: Option<Obj>);
     @objc("addTarget:action:forControlEvents:") fn target(v: Obj, who: Obj, s: objc.ObjcSel, events: u64);
     @objc("initWithTarget:action:") fn init_gesture(g: Obj, who: Obj, s: objc.ObjcSel) -> Obj;
     @objc("setAllowedPressTypes:") fn set_presses(g: Obj, types: Obj);
@@ -208,7 +218,9 @@ extern service Ui {
     @objc("fontWithDescriptor:size:") fn font(c: objc.ObjcClass, d: Obj, size: f64) -> Obj;
     @objc("lineHeight") fn line_height(f: Obj) -> f64;
     @objc("initWithString:attributes:") fn init_styled(o: Obj, s: Obj, attributes: Obj) -> Obj;
-    @objc("boundingRectWithSize:options:context:") fn measure(s: Obj, move size: objc.CgSize, options: i64, context: Option<Obj>) -> objc.CgRect;
+    @objc(
+        "boundingRectWithSize:options:context:",
+    ) fn measure(s: Obj, move size: objc.CgSize, options: i64, context: Option<Obj>) -> objc.CgRect;
     @objc("setMinimumLineHeight:") fn set_min_line(p: Obj, n: f64);
     @objc("setMaximumLineHeight:") fn set_max_line(p: Obj, n: f64);
     @objc("setAlignment:") fn set_alignment(p: Obj, n: i64);
@@ -300,7 +312,9 @@ extern service Ui {
     @objc("bezierPathWithRoundedRect:cornerRadius:") fn round_path(c: objc.ObjcClass, move r: objc.CgRect, radius: f64) -> Obj;
     @objc("moveToPoint:") fn move_to(p: Obj, move a: objc.CgPoint);
     @objc("addLineToPoint:") fn line_to(p: Obj, move a: objc.CgPoint);
-    @objc("addCurveToPoint:controlPoint1:controlPoint2:") fn curve_to(p: Obj, move a: objc.CgPoint, move b: objc.CgPoint, move c: objc.CgPoint);
+    @objc(
+        "addCurveToPoint:controlPoint1:controlPoint2:",
+    ) fn curve_to(p: Obj, move a: objc.CgPoint, move b: objc.CgPoint, move c: objc.CgPoint);
     @objc("closePath") fn close(p: Obj);
     @objc("CGPath") fn cg_path(p: Obj) -> Obj;
 
@@ -352,9 +366,13 @@ extern service Ui {
     @objc("setIdentifier:") fn set_identifier(m: Obj, s: Obj);
     @objc("setExtendedLanguageTag:") fn set_language(m: Obj, s: Obj);
     @objc("setValue:") fn set_value(m: Obj, v: Obj);
-    @objc("actionWithTitle:image:identifier:handler:") fn action(c: objc.ObjcClass, title: Obj, image: Option<Obj>, id: Option<Obj>, f: objc.ObjcBlock<fn(Option<Obj>) -> ()>) -> Obj;
+    @objc(
+        "actionWithTitle:image:identifier:handler:",
+    ) fn action(c: objc.ObjcClass, title: Obj, image: Option<Obj>, id: Option<Obj>, f: objc.ObjcBlock<fn(Option<Obj>) -> ()>) -> Obj;
     @objc("setState:") fn set_state(a: Obj, n: i64);
-    @objc("menuWithTitle:image:identifier:options:children:") fn menu(c: objc.ObjcClass, title: Obj, image: Option<Obj>, id: Option<Obj>, options: u64, children: Obj) -> Obj;
+    @objc(
+        "menuWithTitle:image:identifier:options:children:",
+    ) fn menu(c: objc.ObjcClass, title: Obj, image: Option<Obj>, id: Option<Obj>, options: u64, children: Obj) -> Obj;
     @objc("sharedInstance") fn shared(c: objc.ObjcClass) -> Obj;
     @objc("setCategory:error:") fn set_category(a: Obj, name: Obj, error: Option<Obj>) -> bool;
     @objc("setActive:error:") fn set_active(a: Obj, on: bool, error: Option<Obj>) -> bool;

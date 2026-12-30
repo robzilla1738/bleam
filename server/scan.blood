@@ -54,7 +54,9 @@ pub fn library(id: i64, setup: Setup, hub: std.sync.Mutex<circulate.server.hub.S
             if probes[i] is .Some(p) {
                 if if music { p.is_music() } else { p.video() is .Some(_) } { place(lib, f, p)? }
             }
-            report(hub, circulate.api.Scan { library: id, name: lib.name.clone(), done: (at + i + 1).to_i64(), total, current: circulate.server.names.base(f.path) })
+            report(hub, circulate.api.Scan {
+                library: id, name: lib.name.clone(), done: (at + i + 1).to_i64(), total, current: circulate.server.names.base(f.path),
+            })
         }
         dress(id, setup, hub)?
         at += n
@@ -69,7 +71,9 @@ priv fn probe(path: str) -> Option<circulate.server.media.Probe> needs { std.sys
 
 priv fn report(hub: std.sync.Mutex<circulate.server.hub.State>, s: circulate.api.Scan) {
     hub.with({ mut st =>
-        for r in mut st.scans { if r.library == s.library { r.name = s.name.clone(); r.done = s.done; r.total = s.total; r.current = s.current.clone() } }
+        for r in mut st.scans {
+            if r.library == s.library { r.name = s.name.clone(); r.done = s.done; r.total = s.total; r.current = s.current.clone() }
+        }
     })
 }
 
@@ -120,7 +124,11 @@ priv fn walk(root: str, dir: str, depth: u64, music: bool, mut out: Disk) needs 
         }
         if st.kind is .Dir {
             if music || !circulate.server.names.is_extra(e.name) { walk(root, path, depth + 1, music, mut out) }
-        } else if st.kind is .File && if music { circulate.server.names.is_music(e.name) } else { circulate.server.names.is_video(e.name) && !circulate.server.names.is_extra(circulate.server.names.stem(e.name)) } {
+        } else if st.kind is .File && if music {
+            circulate.server.names.is_music(e.name)
+        } else {
+            circulate.server.names.is_video(e.name) && !circulate.server.names.is_extra(circulate.server.names.stem(e.name))
+        } {
             out.found.push(Found { path, root: root.clone(), size: st.len.to_i64(), modified: st.modified.ns / 1_000_000 })
         }
     }
@@ -132,17 +140,24 @@ priv fn place(lib: LibraryRow, f: Found, p: circulate.server.media.Probe) needs 
     let item = match lib.kind {
         "movies" => {
             let t = circulate.server.names.movie(relative)
-            ensure(Fresh { library: lib.id, kind: "movie", key: "${circulate.server.names.match_key(t.title)}|${t.year}", title: t.title, year: t.year, tmdb: t.tmdb, added: f.modified })?
+            ensure(Fresh {
+                library: lib.id, kind: "movie", key: "${circulate.server.names.match_key(t.title)}|${t.year}", title: t.title, year: t.year,
+                tmdb: t.tmdb, added: f.modified,
+            })?
         },
         "shows" => {
             let .Some(e) = circulate.server.names.episode(relative) else { return }
             let key = circulate.server.names.match_key(e.show)
             let show = ensure(Fresh { library: lib.id, kind: "show", key, title: e.show, year: e.year, tmdb: e.tmdb, added: f.modified })?
             let name = if e.season == 0 { "Specials" } else { "Season ${e.season}" }
-            let season = ensure(Fresh { library: lib.id, kind: "season", parent: show, show, key: "$show|${e.season}", title: name, season: e.season, added: f.modified })?
+            let season = ensure(Fresh {
+                library: lib.id, kind: "season", parent: show, show, key: "$show|${e.season}", title: name, season: e.season,
+                added: f.modified,
+            })?
             let title = if e.title == "" { "Episode ${e.episode}" } else { e.title.clone() }
             ensure(Fresh {
-                library: lib.id, kind: "episode", parent: season, show, key: "$show|${e.season}|${e.episode}", title, season: e.season, episode: e.episode, last: e.last, added: f.modified,
+                library: lib.id, kind: "episode", parent: season, show, key: "$show|${e.season}|${e.episode}", title, season: e.season,
+                episode: e.episode, last: e.last, added: f.modified,
             })?
         },
         "music" => track(lib.id, relative, f, p)?,
@@ -168,7 +183,9 @@ fn ensure(n: Fresh) -> i64 needs { sql.Db, std.sys.Clock } fails { sql.Error } {
     let have = sql"SELECT id FROM items WHERE library = ${n.library} AND kind = ${n.kind} AND match_key = ${n.key} LIMIT 1".scalar_opt<i64>()?
     if have is .Some(id) {
         // A show counts as new when an episode arrives, and an artist when an album does.
-        if n.kind == "show" || n.kind == "artist" { let _ = sql"UPDATE items SET added_at = max(added_at, ${n.added}) WHERE id = $id".exec()? }
+        if n.kind == "show" || n.kind == "artist" {
+            let _ = sql"UPDATE items SET added_at = max(added_at, ${n.added}) WHERE id = $id".exec()?
+        }
         return id
     }
     let sort = circulate.server.names.sort_key(n.title)
@@ -214,7 +231,9 @@ priv fn dress(library: i64, setup: Setup, hub: std.sync.Mutex<circulate.server.h
 @derive(sql.Row)
 struct Source { path: str, probe: str }
 
-fn Source.read(s: Source) -> circulate.server.media.Probe { std.json.decode<circulate.server.media.Probe>(s.probe) ?? circulate.server.media.Probe {} }
+fn Source.read(s: Source) -> circulate.server.media.Probe {
+    std.json.decode<circulate.server.media.Probe>(s.probe) ?? circulate.server.media.Probe {}
+}
 
 /// Reads details and artwork for one item.
 priv fn one(b: Bare, setup: Setup) needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process } fails { sql.Error } {
@@ -275,7 +294,9 @@ priv fn one(b: Bare, setup: Setup) needs { sql.Db, std.sys.Clock, std.sys.Fs, st
     if wide == "" && b.kind != "season" {
         wide = keep(b.id, "wide", path, setup, { out => circulate.server.art.from_frame(path, p.duration, out) })
     }
-    let colours = if poster != "" { circulate.server.art.colours(circulate.server.art.stored(setup.data, b.id, "poster", poster), b.id.to_u64()) }
+    let colours = if poster != "" {
+        circulate.server.art.colours(circulate.server.art.stored(setup.data, b.id, "poster", poster), b.id.to_u64())
+    }
         else if wide != "" { circulate.server.art.colours(circulate.server.art.stored(setup.data, b.id, "wide", wide), b.id.to_u64()) }
         else { circulate.server.palette.fallback(b.id.to_u64()) }
     let tint = colours.tint.to_i64()
@@ -304,7 +325,9 @@ priv fn names_in(dir: str) -> Vec<str> needs { std.sys.Fs } {
 
 priv fn videos_in(entries: Vec<str>) -> u64 {
     let n: u64 = 0
-    for e in entries { if circulate.server.names.is_video(e) && !circulate.server.names.is_extra(circulate.server.names.stem(e)) { n += 1 } }
+    for e in entries {
+        if circulate.server.names.is_video(e) && !circulate.server.names.is_extra(circulate.server.names.stem(e)) { n += 1 }
+    }
     n
 }
 

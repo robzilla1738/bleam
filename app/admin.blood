@@ -1,7 +1,9 @@
 /// The owner's pages: what is playing, libraries, people, links and settings.
 namespace circulate.app
 
-fn tab_name(t: Tab) -> str { match t { .Activity => "Activity", .Libraries => "Libraries", .People => "People", .Sharing => "Links", .Settings => "Settings" } }
+fn tab_name(t: Tab) -> str {
+    match t { .Activity => "Activity", .Libraries => "Libraries", .People => "People", .Sharing => "Links", .Settings => "Settings" }
+}
 
 fn tab_key(t: Tab) -> str { path_of(.Server(t)) }
 
@@ -9,7 +11,9 @@ pub fn server(mut v: stage.Ui<Msg>, a: App, l: Look, tab: Tab) {
     leaf(mut v, a, l, tab_key(tab), .None) { mut v =>
         page_title(mut v, l, match a.info { .Some(i) => i.name.clone(), .None => "Server" }, "")
         v.shelf("tabs", stage.Style { pad: stage.sides(l.gutter, l.halo()), gap: l.apart(), align: .Center }) { mut v =>
-            for t in [Tab.Activity, Tab.Libraries, Tab.People, Tab.Sharing, Tab.Settings] { choice(mut v, l, tab_name(t), t == tab, .Go(.Server(t))) }
+            for t in [Tab.Activity, Tab.Libraries, Tab.People, Tab.Sharing, Tab.Settings] {
+                choice(mut v, l, tab_name(t), t == tab, .Go(.Server(t)))
+            }
         }
         v.gap(34.0 * l.k)
         column(mut v, l) { mut v =>
@@ -64,18 +68,33 @@ priv fn activity(mut v: stage.Ui<Msg>, a: App, l: Look) {
             for p in x.playing {
                 v.keyed("p${p.session}")
                 let o = of(l, p.item)
-                v.row(stage.Style { gap: 18.0, pad: stage.all(12.0), align: .Center, clip: true, fill: .Flat(l.ink.fade(0.05)), enter: .Fade }) { mut v =>
+                v.row(stage.Style {
+                    gap: 18.0, pad: stage.all(12.0), align: .Center, clip: true, fill: .Flat(l.ink.fade(0.05)), enter: .Fade,
+                }) { mut v =>
                     frame(mut v, a, o, p.item, if l.form is .Phone { 116.0 } else { 188.0 }, false)
                     v.col(stage.Style { grow: 1.0, gap: 4.0 }) { mut v =>
                         let names = named(p.item)
-                        v.text(if p.item.show_title != "" { "${names.0}, ${if is_music(p.item.kind) { names.1 } else { place(p.item) }}" } else { names.0 }, one_line(l.strong()))
+                        v.text(
+                            if p.item.show_title != "" {
+                                "${names.0}, ${if is_music(p.item.kind) { names.1 } else { place(p.item) }}"
+                            } else {
+                                names.0
+                            },
+                            one_line(l.strong()),
+                        )
                         v.row(stage.Style { gap: 8.0, align: .Center }) { mut v =>
                             face(mut v, p.user, p.hue, 20.0)
-                            v.text("${p.user} on ${p.device}${if p.state == "paused" { ", paused" } else { "" }}", one_line(l.small()), stage.Style { grow: 1.0 })
+                            v.text(
+                                "${p.user} on ${p.device}${if p.state == "paused" { ", paused" } else { "" }}", one_line(l.small()),
+                                stage.Style { grow: 1.0 },
+                            )
                         }
                         v.text(p.reason, stage.Type { lines: 2, ..l.small() })
                     }
-                    square(mut v, l, "stop", "Stop this", .Open(.Confirm { title: "Stop this for ${p.user}?", text: "Their player closes. They can start it again.", yes: "Stop it", then: .StopPlay(p.session.clone()) }))
+                    square(mut v, l, "stop", "Stop this", .Open(.Confirm {
+                        title: "Stop this for ${p.user}?", text: "Their player closes. They can start it again.", yes: "Stop it",
+                        then: .StopPlay(p.session.clone()),
+                    }))
                 }
             }
         }
@@ -92,14 +111,19 @@ priv fn libraries(mut v: stage.Ui<Msg>, a: App, l: Look) {
                 v.icon(match x.kind { "shows" => "shows", "videos" => "camera", "music" => "music", _ => "film" }, 24.0, l.tint)
                 v.col(stage.Style { grow: 1.0, gap: 3.0 }) { mut v =>
                     v.text(x.name, one_line(l.strong()))
-                    v.text(if x.scanning { "Looking for titles" } else { "${holds_of(x)}, checked ${ago(x.scanned_at, a.env.now)}" }, one_line(l.small()))
+                    v.text(
+                        if x.scanning { "Looking for titles" } else { "${holds_of(x)}, checked ${ago(x.scanned_at, a.env.now)}" },
+                        one_line(l.small()),
+                    )
                     for p in x.paths { v.text(p, one_line(tinted(l.small(), l.faint))) }
                 }
                 if x.scanning { spinner(mut v, 22.0, l.tint) } else { square(mut v, l, "refresh", "Look for new files", .Scan(x.id)) }
                 square(mut v, l, "edit", "Change this library", .Open(.Library(x.id)))
             }
         }
-        if a.libraries.len() == 0 { v.text("Add a folder of films, shows, music or home videos to begin. Your files stay where they are.", l.body()) }
+        if a.libraries.len() == 0 {
+            v.text("Add a folder of films, shows, music or home videos to begin. Your files stay where they are.", l.body())
+        }
     }
     v.row(stage.Style {}) { mut v => button(mut v, l, .Bright, "plus", "Add a library", .Open(.Library(0))) }
 }
@@ -112,10 +136,16 @@ priv fn people(mut v: stage.Ui<Msg>, a: App, l: Look) {
                 let sees = if u.owner { "Owner. Sees everything" } else if u.libraries.len() == 0 { "Sees no libraries yet" } else {
                     let names: Vec<str> = []
                     for x in a.libraries { if u.libraries.contains(x.id) { names.push(x.name.clone()) } }
-                    if names.len() == 0 { "Sees ${count(u.libraries.len().to_i64(), "library", "libraries")}" } else { "Sees ${std.text.join(names, ", ")}" }
+                    if names.len() == 0 {
+                        "Sees ${count(u.libraries.len().to_i64(), "library", "libraries")}"
+                    } else {
+                        "Sees ${std.text.join(names, ", ")}"
+                    }
                 }
                 if u.max_age >= 0 { sees.push(" up to age ${u.max_age}") }
-                line(mut v, l, u.name, if u.last_seen > 0 { "$sees. Here ${ago(u.last_seen, a.env.now)}" } else { sees }, { mut v => face(mut v, u.name, u.hue, 40.0) }) { mut v =>
+                line(mut v, l, u.name, if u.last_seen > 0 { "$sees. Here ${ago(u.last_seen, a.env.now)}" } else { sees }, { mut v =>
+                    face(mut v, u.name, u.hue, 40.0)
+                }) { mut v =>
                     if !u.owner { button(mut v, l, .Plain, "", "Change", .Open(.Access(u.id))) }
                 }
             }
@@ -145,9 +175,19 @@ priv fn sharing(mut v: stage.Ui<Msg>, a: App, l: Look) {
             for s in a.shares {
                 v.keyed("s${s.token}")
                 let c = s.item
-                let plays = if s.max_views > 0 { "Played ${s.views} of ${s.max_views} times" } else { "Played ${count(s.views, "time", "times")}" }
-                line(mut v, l, full_name(c), "$plays. Ends ${until(s.expires_at, a.env.now)}", { mut v => frame(mut v, a, of(l, c), c, 104.0, false) }) { mut v =>
-                    if l.form != .Phone { button(mut v, l, .Plain, "", "Copy link", .CopyText("${a.base()}/s/${s.token}")) } else { square(mut v, l, "link", "Copy the link", .CopyText("${a.base()}/s/${s.token}")) }
+                let plays = if s.max_views > 0 {
+                    "Played ${s.views} of ${s.max_views} times"
+                } else {
+                    "Played ${count(s.views, "time", "times")}"
+                }
+                line(mut v, l, full_name(c), "$plays. Ends ${until(s.expires_at, a.env.now)}", { mut v =>
+                    frame(mut v, a, of(l, c), c, 104.0, false)
+                }) { mut v =>
+                    if l.form != .Phone {
+                        button(mut v, l, .Plain, "", "Copy link", .CopyText("${a.base()}/s/${s.token}"))
+                    } else {
+                        square(mut v, l, "link", "Copy the link", .CopyText("${a.base()}/s/${s.token}"))
+                    }
                     square(mut v, l, "close", "End this link", .Sure(.DropShare(s.token.clone())))
                 }
             }
@@ -176,7 +216,11 @@ priv fn settings(mut v: stage.Ui<Msg>, a: App, l: Look) {
         }
         v.col(stage.Style { gap: 8.0 }) { mut v =>
             v.text("Convert video to at most", l.label())
-            v.row(stage.Style { gap: l.apart(), wrap: true }) { mut v => for h in [0i64, 2160, 1080, 720] { choice(mut v, l, if h == 0 { "Its own size" } else { quality_name(h) }, a.forms.height == h, .Height(h)) } }
+            v.row(stage.Style { gap: l.apart(), wrap: true }) { mut v =>
+                for h in [0i64, 2160, 1080, 720] {
+                    choice(mut v, l, if h == 0 { "Its own size" } else { quality_name(h) }, a.forms.height == h, .Height(h))
+                }
+            }
             v.text("Files that play as they are aren't affected.", l.small())
         }
         v.col(stage.Style { gap: 8.0 }) { mut v =>
@@ -185,11 +229,16 @@ priv fn settings(mut v: stage.Ui<Msg>, a: App, l: Look) {
                 choice(mut v, l, "Make them", a.forms.strips, .Set(.Strips, true))
                 choice(mut v, l, "Leave them out", !a.forms.strips, .Set(.Strips, false))
             }
-            v.text("Made once for each title, the first time it plays. That takes some work, and about 1 MB for each hour of film.", l.small())
+            v.text(
+                "Made once for each title, the first time it plays. That takes some work, and about 1 MB for each hour of film.", l.small(),
+            )
         }
         v.col(stage.Style { gap: 8.0 }) { mut v =>
             entry(mut v, l, "TMDB key", .TmdbKey, a.forms.tmdb_key, if s.tmdb_key_set { "A key is saved" } else { "Optional" }, .Secret)
-            v.text("With a key from The Movie Database, Circulate fills in missing descriptions, credits and posters. It then sends your titles' names and years there.", l.small())
+            v.text(
+                "With a key from The Movie Database, Circulate fills in missing descriptions, credits and posters. It then sends your titles' names and years there.",
+                l.small(),
+            )
             if s.tmdb_problem != "" { trouble(mut v, l, s.tmdb_problem) }
             v.text("This product uses the TMDB API but is not endorsed or certified by TMDB.", l.small())
         }
@@ -206,15 +255,26 @@ pub fn sheet(mut v: stage.Ui<Msg>, a: App, l: Look) {
     let phone = l.form is .Phone
     v.keyed("sheet")
     v.stack(stage.Style { pin: stage.cover() }) { mut v =>
-        v.tap(stage.Tap { send: .Close, label: "Close" }, stage.Style { pin: stage.cover(), fill: .Flat(DARK.fade(0.66)), enter: .Fade }) { _ => }
+        v.tap(stage.Tap { send: .Close, label: "Close" }, stage.Style {
+            pin: stage.cover(), fill: .Flat(DARK.fade(0.66)), enter: .Fade,
+        }) { _ => }
         let body: stage.Style = if phone {
-            stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), bottom: .Some(0.0) }), max_h: l.h * 0.88, fill: .Flat(l.panel), border: 1.0, line: l.hair, shadow: .Deep, enter: .Slide, clip: true }
+            stage.Style {
+                pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), bottom: .Some(0.0) }), max_h: l.h * 0.88, fill: .Flat(l.panel),
+                border: 1.0, line: l.hair, shadow: .Deep, enter: .Slide, clip: true,
+            }
         } else {
-            stage.Style { pin: .Some(stage.Pin {}), w: .Px((l.w - 40.0).min(480.0 * l.k)), max_h: l.h * 0.86, fill: .Flat(l.panel), border: 1.0, line: l.hair, shadow: .Deep, enter: .Grow, clip: true }
+            stage.Style {
+                pin: .Some(stage.Pin {}), w: .Px((l.w - 40.0).min(480.0 * l.k)), max_h: l.h * 0.86, fill: .Flat(l.panel), border: 1.0,
+                line: l.hair, shadow: .Deep, enter: .Grow, clip: true,
+            }
         }
         v.col(body) { mut v =>
             v.scroll("sheet-body", stage.Style { w: .Full }, .None) { mut v =>
-                v.col(stage.Style { pad: stage.edges(26.0 * l.k, 26.0 * l.k, (26.0 * l.k) + (if phone { l.bottom } else { 0.0f32 }), 26.0 * l.k), gap: 20.0 * l.k }) { mut v => panel(mut v, a, l) }
+                v.col(stage.Style {
+                    pad: stage.edges(26.0 * l.k, 26.0 * l.k, (26.0 * l.k) + (if phone { l.bottom } else { 0.0f32 }), 26.0 * l.k),
+                    gap: 20.0 * l.k,
+                }) { mut v => panel(mut v, a, l) }
             }
         }
     }
@@ -237,7 +297,9 @@ priv fn panel_end(mut v: stage.Ui<Msg>, a: App, l: Look, label: str) {
 
 /// A row in a panel that does one thing.
 priv fn act(mut v: stage.Ui<Msg>, l: Look, icon: str, label: str, send: Msg) {
-    v.tap(stage.Tap { send: send.clone(), label: label.clone() }, stage.Style { h: .Px(52.0 * l.k), pad: stage.sides(14.0, 0.0), gap: 14.0, align: .Center, hover: .Fill(l.ink.fade(0.08)), ease: 100 }) { mut v =>
+    v.tap(stage.Tap { send: send.clone(), label: label.clone() }, stage.Style {
+        h: .Px(52.0 * l.k), pad: stage.sides(14.0, 0.0), gap: 14.0, align: .Center, hover: .Fill(l.ink.fade(0.08)), ease: 100,
+    }) { mut v =>
         v.icon(icon, 20.0 * l.k, l.tint)
         v.text(label, l.strong(), stage.Style { grow: 1.0 })
     }
@@ -245,16 +307,24 @@ priv fn act(mut v: stage.Ui<Msg>, l: Look, icon: str, label: str, send: Msg) {
 
 /// A choice that can be on or off, with a tick.
 priv fn tick(mut v: stage.Ui<Msg>, l: Look, label: str, on: bool, send: Msg) {
-    v.tap(stage.Tap { send: send.clone(), label: label.clone(), on }, stage.Style { h: .Px(48.0 * l.k), pad: stage.sides(14.0, 0.0), gap: 14.0, align: .Center, fill: .Flat(l.ink.fade(0.05)), hover: .Fill(l.ink.fade(0.10)), ease: 100 }) { mut v =>
+    v.tap(stage.Tap { send: send.clone(), label: label.clone(), on }, stage.Style {
+        h: .Px(48.0 * l.k), pad: stage.sides(14.0, 0.0), gap: 14.0, align: .Center, fill: .Flat(l.ink.fade(0.05)),
+        hover: .Fill(l.ink.fade(0.10)), ease: 100,
+    }) { mut v =>
         v.text(label, one_line(l.strong()), stage.Style { grow: 1.0 })
-        v.row(stage.Style { w: .Px(24.0), h: .Px(24.0), align: .Center, justify: .Center, fill: if on { .Flat(l.tint) } else { .None }, border: if on { 0.0 } else { 1.5 }, line: l.ink.fade(0.3), ease: 120 }) { mut v => if on { v.icon("check", 15.0, l.on_tint()) } }
+        v.row(stage.Style {
+            w: .Px(24.0), h: .Px(24.0), align: .Center, justify: .Center, fill: if on { .Flat(l.tint) } else { .None },
+            border: if on { 0.0 } else { 1.5 }, line: l.ink.fade(0.3), ease: 120,
+        }) { mut v => if on { v.icon("check", 15.0, l.on_tint()) } }
     }
 }
 
 priv fn days(mut v: stage.Ui<Msg>, a: App, l: Look) {
     v.col(stage.Style { gap: 9.0 }) { mut v =>
         v.text("Works for", l.label())
-        v.row(stage.Style { gap: l.apart(), wrap: true }) { mut v => for n in [1i64, 7, 30] { choice(mut v, l, count(n, "day", "days"), a.forms.days == n, .Days(n)) } }
+        v.row(stage.Style { gap: l.apart(), wrap: true }) { mut v =>
+            for n in [1i64, 7, 30] { choice(mut v, l, count(n, "day", "days"), a.forms.days == n, .Days(n)) }
+        }
     }
 }
 
@@ -263,17 +333,29 @@ priv fn panel(mut v: stage.Ui<Msg>, a: App, l: Look) {
         .Share(id) => {
             let name = match a.title(id) { .Some(d) => d.card.title.clone(), .None => "this title" }
             let music = match a.title(id) { .Some(d) => is_music(d.card.kind), .None => false }
-            panel_title(mut v, l, "Share $name", "Whoever has the link can ${if music { "hear" } else { "watch" }} it in a browser. They don't need an account, and see nothing else on your server.")
+            panel_title(
+                mut v, l, "Share $name",
+                "Whoever has the link can ${if music { "hear" } else { "watch" }} it in a browser. They don't need an account, and see nothing else on your server.",
+            )
             days(mut v, a, l)
             v.col(stage.Style { gap: 9.0 }) { mut v =>
                 v.text("Can be played", l.label())
-                v.row(stage.Style { gap: l.apart(), wrap: true }) { mut v => for n in [0i64, 1, 5] { choice(mut v, l, if n == 0 { "Any number of times" } else if n == 1 { "Once" } else { "$n times" }, a.forms.plays == n, .Plays(n)) } }
+                v.row(stage.Style { gap: l.apart(), wrap: true }) { mut v =>
+                    for n in [0i64, 1, 5] {
+                        choice(
+                            mut v, l, if n == 0 { "Any number of times" } else if n == 1 { "Once" } else { "$n times" }, a.forms.plays == n,
+                            .Plays(n),
+                        )
+                    }
+                }
             }
             panel_end(mut v, a, l, "Make a link")
         },
         .Made { url, about } => {
             panel_title(mut v, l, "Your link is ready", about)
-            v.row(stage.Style { pad: stage.sides(16.0, 14.0), fill: .Flat(l.ink.fade(0.08)) }) { mut v => v.text(url, l.strong(), stage.Style { grow: 1.0 }) }
+            v.row(stage.Style { pad: stage.sides(16.0, 14.0), fill: .Flat(l.ink.fade(0.08)) }) { mut v =>
+                v.text(url, l.strong(), stage.Style { grow: 1.0 })
+            }
             v.row(stage.Style { gap: 8.0, justify: .End }) { mut v =>
                 button(mut v, l, .Plain, "", "Done", .Close)
                 if a.env.touch { button(mut v, l, .Quiet, "share", "Send", .SendLink(url.clone())) }
@@ -310,7 +392,9 @@ priv fn panel(mut v: stage.Ui<Msg>, a: App, l: Look) {
             v.stack(stage.Style { h: .Px(1.0), fill: .Flat(l.hair) }) { _ => }
             v.col(stage.Style {}) { mut v =>
                 act(mut v, l, "key", "Set a new password", .Open(.Reset(id)))
-                act(mut v, l, "trash", "Remove $name", .Open(.Confirm { title: "Remove $name?", text: "Their account, list and history go with them.", yes: "Remove", then: .DropPerson(id) }))
+                act(mut v, l, "trash", "Remove $name", .Open(.Confirm {
+                    title: "Remove $name?", text: "Their account, list and history go with them.", yes: "Remove", then: .DropPerson(id),
+                }))
             }
         },
         .Reset(id) => {
@@ -329,9 +413,18 @@ priv fn panel(mut v: stage.Ui<Msg>, a: App, l: Look) {
                     act(mut v, l, "queue", "Add to the queue", .PlayMusic(id, .Last))
                 } else if l.form is .Phone { act(mut v, l, "seen", seen_word(d.card), .Watched(id, !d.card.watched)) }
                 // Wide pages have buttons for these.
-                if a.owner() && l.form is .Phone && (!is_music(d.card.kind) || d.card.kind == "album") { act(mut v, l, "share", "Share with a link", .Open(.Share(id))) }
+                if a.owner() && l.form is .Phone && (!is_music(d.card.kind) || d.card.kind == "album") {
+                    act(mut v, l, "share", "Share with a link", .Open(.Share(id)))
+                }
                 let fetches = match a.me { .Some(u) => u.owner || u.can_download, .None => false }
-                if fetches { for f in d.files { act(mut v, l, "download", if d.files.len() > 1 { "Download ${f.name}" } else { "Download, ${size(f.size)}" }, .Fetch(f.id)) } }
+                if fetches {
+                    for f in d.files {
+                        act(
+                            mut v, l, "download", if d.files.len() > 1 { "Download ${f.name}" } else { "Download, ${size(f.size)}" },
+                            .Fetch(f.id),
+                        )
+                    }
+                }
                 if a.owner() {
                     act(mut v, l, "edit", "Edit details", .Open(.Edit(id)))
                     act(mut v, l, "refresh", "Look for new details", .Refresh(id))
@@ -355,7 +448,10 @@ priv fn panel(mut v: stage.Ui<Msg>, a: App, l: Look) {
         .Confirm { title, text, yes, then } => {
             panel_title(mut v, l, title, text)
             v.row(stage.Style { gap: if l.form is .Tv { 26.0 } else { 8.0 }, justify: .End }) { mut v =>
-                button(mut v, l, .Plain, "", match then { .SignOut | .Elsewhere => "Stay", .StopPlay(_) => "Let it play", _ => "Keep it" }, .Close, true)
+                button(
+                    mut v, l, .Plain, "", match then { .SignOut | .Elsewhere => "Stay", .StopPlay(_) => "Let it play", _ => "Keep it" },
+                    .Close, true,
+                )
                 button(mut v, l, .Danger, "", yes, .Sure(then.clone()))
             }
         },
@@ -379,7 +475,9 @@ priv fn ages(mut v: stage.Ui<Msg>, a: App, l: Look) {
     v.col(stage.Style { gap: 9.0 }) { mut v =>
         v.text("Titles for", l.label())
         v.row(stage.Style { gap: l.apart(), wrap: true }) { mut v =>
-            for n in [-1i64, 7, 10, 13, 16] { choice(mut v, l, if n < 0 { "Any age" } else { "Up to $n" }, a.forms.max_age == n, .MaxAge(n)) }
+            for n in [-1i64, 7, 10, 13, 16] {
+                choice(mut v, l, if n < 0 { "Any age" } else { "Up to $n" }, a.forms.max_age == n, .MaxAge(n))
+            }
         }
         if a.forms.max_age >= 0 {
             v.text("${lets(a.forms.max_age)} Anything else stays out of sight, in search too.", l.small())
@@ -392,13 +490,17 @@ priv fn ages(mut v: stage.Ui<Msg>, a: App, l: Look) {
 priv fn access(mut v: stage.Ui<Msg>, a: App, l: Look) {
     v.col(stage.Style { gap: 9.0 }) { mut v =>
         v.text("Can open", l.label())
-        v.col(stage.Style { gap: 6.0 }) { mut v => for x in a.libraries { tick(mut v, l, x.name, a.forms.picked.contains(x.id), .Pick(x.id)) } }
+        v.col(stage.Style { gap: 6.0 }) { mut v =>
+            for x in a.libraries { tick(mut v, l, x.name, a.forms.picked.contains(x.id), .Pick(x.id)) }
+        }
     }
 }
 
 priv fn library_panel(mut v: stage.Ui<Msg>, a: App, l: Look, id: i64) {
     panel_title(mut v, l, if id == 0 { "Add a library" } else { "Change this library" }, "")
-    v.row(stage.Style { gap: l.apart(), wrap: true }) { mut v => for k in ["movies", "shows", "music", "videos"] { choice(mut v, l, kind_name(k), a.forms.kind == k, .Kind(k.clone())) } }
+    v.row(stage.Style { gap: l.apart(), wrap: true }) { mut v =>
+        for k in ["movies", "shows", "music", "videos"] { choice(mut v, l, kind_name(k), a.forms.kind == k, .Kind(k.clone())) }
+    }
     v.text(match a.forms.kind {
         "shows" => "A folder for each show works best: “Harbour Lights/Season 1/S01E02 Low water.mkv”.",
         "music" => "Any folders you like. Artists, albums and songs come from the files' tags, covers from the tags or from a cover.jpg in the album's folder.",
@@ -410,24 +512,40 @@ priv fn library_panel(mut v: stage.Ui<Msg>, a: App, l: Look, id: i64) {
         v.text("Folders", l.label())
         for p in a.forms.paths {
             v.keyed("path-$p")
-            v.row(stage.Style { h: .Px(44.0), pad: stage.edges(0.0, 4.0, 0.0, 14.0), gap: 10.0, align: .Center, fill: .Flat(l.tint.fade(0.16)) }) { mut v =>
+            v.row(stage.Style {
+                h: .Px(44.0), pad: stage.edges(0.0, 4.0, 0.0, 14.0), gap: 10.0, align: .Center, fill: .Flat(l.tint.fade(0.16)),
+            }) { mut v =>
                 v.icon("folder", 18.0, l.tint)
                 v.text(p, one_line(l.strong()), stage.Style { grow: 1.0 })
-                v.tap(stage.Tap { send: .DropPath(p.clone()), label: "Leave out $p" }, stage.Style { w: .Px(36.0), h: .Px(36.0), align: .Center, justify: .Center, hover: .Fill(l.ink.fade(0.1)) }) { mut v => v.icon("close", 15.0, l.soft) }
+                v.tap(stage.Tap { send: .DropPath(p.clone()), label: "Leave out $p" }, stage.Style {
+                    w: .Px(36.0), h: .Px(36.0), align: .Center, justify: .Center, hover: .Fill(l.ink.fade(0.1)),
+                }) { mut v => v.icon("close", 15.0, l.soft) }
             }
         }
         if a.folder is .Some(f) {
             v.col(stage.Style { fill: .Flat(l.ink.fade(0.05)), clip: true }) { mut v =>
-                v.row(stage.Style { h: .Px(48.0), pad: stage.edges(0.0, 6.0, 0.0, 6.0), gap: 4.0, align: .Center, fill: .Flat(l.ink.fade(0.04)) }) { mut v =>
-                    if f.parent != "" { v.tap(stage.Tap { send: .Look(f.parent.clone()), label: "Up one folder" }, stage.Style { w: .Px(36.0), h: .Px(36.0), align: .Center, justify: .Center, hover: .Fill(l.ink.fade(0.1)) }) { mut v => v.icon("chevron-left", 16.0, l.ink) } } else { v.gap(8.0) }
+                v.row(stage.Style {
+                    h: .Px(48.0), pad: stage.edges(0.0, 6.0, 0.0, 6.0), gap: 4.0, align: .Center, fill: .Flat(l.ink.fade(0.04)),
+                }) { mut v =>
+                    if f.parent != "" {
+                        v.tap(stage.Tap { send: .Look(f.parent.clone()), label: "Up one folder" }, stage.Style {
+                            w: .Px(36.0), h: .Px(36.0), align: .Center, justify: .Center, hover: .Fill(l.ink.fade(0.1)),
+                        }) { mut v => v.icon("chevron-left", 16.0, l.ink) }
+                    } else {
+                        v.gap(8.0)
+                    }
                     v.text(f.path, one_line(l.small()), stage.Style { grow: 1.0 })
                     if !a.forms.paths.contains(f.path) { choice(mut v, l, "Use this", true, .AddPath(f.path.clone())) }
                 }
                 v.scroll("folders", stage.Style { max_h: 190.0, w: .Full }, .None) { mut v =>
-                    if f.folders.len() == 0 { v.row(stage.Style { pad: stage.all(14.0) }) { mut v => v.text("No folders in here.", l.small()) } }
+                    if f.folders.len() == 0 {
+                        v.row(stage.Style { pad: stage.all(14.0) }) { mut v => v.text("No folders in here.", l.small()) }
+                    }
                     for name in f.folders {
                         let full = if f.path.ends_with("/") { "${f.path}$name" } else { "${f.path}/$name" }
-                        v.tap(stage.Tap { send: .Look(full), label: name.clone() }, stage.Style { h: .Px(40.0), pad: stage.sides(14.0, 0.0), gap: 10.0, align: .Center, hover: .Fill(l.ink.fade(0.07)) }) { mut v =>
+                        v.tap(stage.Tap { send: .Look(full), label: name.clone() }, stage.Style {
+                            h: .Px(40.0), pad: stage.sides(14.0, 0.0), gap: 10.0, align: .Center, hover: .Fill(l.ink.fade(0.07)),
+                        }) { mut v =>
                             v.icon("folder", 17.0, l.soft)
                             v.text(name, one_line(tinted(l.small(), l.ink)), stage.Style { grow: 1.0 })
                             v.icon("chevron-right", 13.0, l.faint)
@@ -440,6 +558,9 @@ priv fn library_panel(mut v: stage.Ui<Msg>, a: App, l: Look, id: i64) {
     panel_end(mut v, a, l, if id == 0 { "Add library" } else { "Save" })
     if id > 0 {
         let name = a.forms.library_name.clone()
-        act(mut v, l, "trash", "Remove this library", .Open(.Confirm { title: "Remove $name?", text: "It leaves Circulate, with everyone's history in it. Your files stay where they are.", yes: "Remove", then: .DropLibrary(id) }))
+        act(mut v, l, "trash", "Remove this library", .Open(.Confirm {
+            title: "Remove $name?", text: "It leaves Circulate, with everyone's history in it. Your files stay where they are.",
+            yes: "Remove", then: .DropLibrary(id),
+        }))
     }
 }

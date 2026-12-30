@@ -144,7 +144,11 @@ priv fn arc(mut out: Vec<Stroke>, from: (f64, f64), to: (f64, f64), radius_x: f6
         ry *= short.sqrt()
     }
     let below = rx * rx * py * py + ry * ry * px * px
-    let k = if below == 0.0 { 0.0 } else { ((rx * rx * ry * ry - below) / below).max(0.0).sqrt() * (if large == sweep { -1.0f64 } else { 1.0f64 }) }
+    let k = if below == 0.0 {
+        0.0
+    } else {
+        ((rx * rx * ry * ry - below) / below).max(0.0).sqrt() * (if large == sweep { -1.0f64 } else { 1.0f64 })
+    }
     let qx = k * rx * py / ry
     let qy = -(k * ry * px / rx)
     let mx = c * qx - s * qy + (from.0 + to.0) / 2.0
@@ -175,24 +179,31 @@ priv fn arc(mut out: Vec<Stroke>, from: (f64, f64), to: (f64, f64), radius_x: f6
 test "an outline keeps to its points" {
     assert outline("M12 5v14M5 12h14") == [Stroke.Move(12.0, 5.0), .Line(12.0, 19.0), .Move(5.0, 12.0), .Line(19.0, 12.0)]
     assert outline("m1 1 2 2z") == [Stroke.Move(1.0, 1.0), .Line(3.0, 3.0), .Close]
-    assert outline("M0 0c1 1-.5.5 2 0s1 1 2 0") == [Stroke.Move(0.0, 0.0), .Curve { ax: 1.0, ay: 1.0, bx: -0.5, by: 0.5, x: 2.0, y: 0.0 }, .Curve { ax: 4.5, ay: -0.5, bx: 3.0, by: 1.0, x: 4.0, y: 0.0 }]
+    assert outline("M0 0c1 1-.5.5 2 0s1 1 2 0") == [
+        Stroke.Move(0.0, 0.0), .Curve { ax: 1.0, ay: 1.0, bx: -0.5, by: 0.5, x: 2.0, y: 0.0 },
+        .Curve { ax: 4.5, ay: -0.5, bx: 3.0, by: 1.0, x: 4.0, y: 0.0 },
+    ]
 }
 
 test "an arc is round" {
     // A circle's worth in two halves: no point strays from its edge.
     let o = outline("M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z")
     assert o.len() == 6
-    for s in o { if s is .Curve { ax, ay, bx, by, x, y } {
-        assert ((x - 12.0) * (x - 12.0) + (y - 12.0) * (y - 12.0) - 64.0).abs() < 0.000_1
-        // The curve's middle, from its four points.
-        let _ = (ax, ay, bx, by)
-    } }
+    for s in o {
+        if s is .Curve { ax, ay, bx, by, x, y } {
+            assert ((x - 12.0) * (x - 12.0) + (y - 12.0) * (y - 12.0) - 64.0).abs() < 0.000_1
+            // The curve's middle, from its four points.
+            let _ = (ax, ay, bx, by)
+        }
+    }
     assert o[5] is .Close
     assert o[2] is .Curve { x, .. } && (x - 12.0).abs() < 0.000_1
 }
 
 test "every icon has an outline" {
-    for name in ["circulate", "play", "pause", "home", "search", "gear", "airplay", "tv", "person", "spinner", "captions", "tune", "expand", "share"] {
+    for name in [
+        "circulate", "play", "pause", "home", "search", "gear", "airplay", "tv", "person", "spinner", "captions", "tune", "expand", "share",
+    ] {
         let d = icon(name)
         let o = outline(d[2..])
         assert o.len() > 1 && o[0] is .Move(_, _)

@@ -196,10 +196,12 @@ fn Sign.answer(s: Sign, q: Query, ip: std.sys.Ipv4Addr, simple: bool) -> Option<
             kinds = true
             asked.push(e.clone())
         }
-        for kind in ours { if e.kind == kind || e.kind == ANY {
-            if !wanted.contains(kind) { wanted.push(kind) }
-            if !asked.contains(e) { asked.push(e.clone()) }
-        } }
+        for kind in ours {
+            if e.kind == kind || e.kind == ANY {
+                if !wanted.contains(kind) { wanted.push(kind) }
+                if !asked.contains(e) { asked.push(e.clone()) }
+            }
+        }
     }
     // Someone who heard of this server lately doesn't need to hear of it again.
     let known = q.knows.any({ e => e.kind == PTR && e.name == SERVICE && e.target == s.instance() && e.ttl >= REMEMBER / 2 })
@@ -216,11 +218,13 @@ fn Sign.answer(s: Sign, q: Query, ip: std.sys.Ipv4Addr, simple: bool) -> Option<
     put_short(mut out, wanted.len() + (if kinds { 1u64 } else { 0u64 }))
     put_short(mut out, 0)
     put_short(mut out, more.len())
-    if simple { for e in asked {
-        put_name(mut out, e.name)
-        put_short(mut out, e.kind.to_u64())
-        put_short(mut out, 1)
-    } }
+    if simple {
+        for e in asked {
+            put_name(mut out, e.name)
+            put_short(mut out, e.kind.to_u64())
+            put_short(mut out, 1)
+        }
+    }
     if kinds {
         let data: Vec<u8> = []
         put_name(mut data, SERVICE)

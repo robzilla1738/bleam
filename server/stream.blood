@@ -31,11 +31,15 @@ pub struct Opening {
 }
 
 /// Opens a playback and says how to play it.
-pub fn open(o: Opening, data: str, tools: circulate.server.convert.Tools, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.api.PlayInfo
+pub fn open(
+    o: Opening, data: str, tools: circulate.server.convert.Tools, hub: std.sync.Mutex<circulate.server.hub.State>,
+) -> circulate.api.PlayInfo
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error }
 {
     let path = o.file.path.clone()
-    if !(std.sys.Fs.exists(path) ?? false) { fail circulate.server.auth.no(404, "The file for this title is missing. Its drive may be disconnected.") }
+    if !(std.sys.Fs.exists(path) ?? false) {
+        fail circulate.server.auth.no(404, "The file for this title is missing. Its drive may be disconnected.")
+    }
     let p = o.file.read()
     if p.is_music() { return listen(o, p, data, tools, hub)? }
     let caps = o.request.caps
@@ -83,31 +87,48 @@ pub fn open(o: Opening, data: str, tools: circulate.server.convert.Tools, hub: s
     let info = circulate.api.PlayInfo {
         session: id.clone(), item: card.clone(), mode: plan.mode.clone(), reason: plan.reason.clone(),
         url: if direct { "/play/$id/file" } else { "/play/$id/index.m3u8" },
-        mime: if !direct { "video/mp4; codecs=\"${circulate.server.convert.codecs(plan, p)}\"" } else if p.container == "webm" { "video/webm" } else { "video/mp4" },
+        mime: if !direct {
+            "video/mp4; codecs=\"${circulate.server.convert.codecs(plan, p)}\""
+        } else if p.container == "webm" {
+            "video/webm"
+        } else {
+            "video/mp4"
+        },
         duration: p.duration, start, quality: o.request.quality,
         qualities: if tools.ffmpeg { circulate.server.decide.qualities(v.height) } else { [0] },
-        audio: plan.audio_index, audio_tracks, subtitles: subtitles.clone(), chapters: circulate.server.catalog.chapters_of(p), next: o.next.clone(),
+        audio: plan.audio_index, audio_tracks, subtitles: subtitles.clone(), chapters: circulate.server.catalog.chapters_of(p),
+        next: o.next.clone(),
         strip: match strip { .Some(j) => .Some(circulate.server.strip.describe(j, "/play/$id/strip-")), .None => .None },
     }
     if o.strips { if strip is .Some(j) { if !circulate.server.strip.finished(j.folder) { hub.with({ mut s => s.request_strip(j) }) } } }
     let play = o.play(id, path, p, plan, start)
-    note(circulate.server.hub.Play { bounds, subtitles, strip: match strip { .Some(j) => j.folder.clone(), .None => "" }, ..play }, o.request.instead_of, hub)?
+    note(
+        circulate.server.hub.Play { bounds, subtitles, strip: match strip { .Some(j) => j.folder.clone(), .None => "" }, ..play },
+        o.request.instead_of, hub,
+    )?
     info
 }
 
 /// A playback with nothing converted for it yet.
-fn Opening.play(o: Opening, id: str, path: str, p: circulate.server.media.Probe, plan: circulate.server.decide.Plan, start: i64) -> circulate.server.hub.Play needs { std.sys.Clock } {
+fn Opening.play(
+    o: Opening, id: str, path: str, p: circulate.server.media.Probe, plan: circulate.server.decide.Plan, start: i64,
+) -> circulate.server.hub.Play needs { std.sys.Clock } {
     let now = circulate.server.schema.now()
     circulate.server.hub.Play {
-        id: id.clone(), user: o.user, user_name: o.user_name.clone(), hue: o.hue, device: o.device.clone(), item: o.card.id, card: o.card.clone(),
-        file: o.file.id, path: path.clone(), probe: p.clone(), plan: plan.clone(), bounds: [], subtitles: [], started_at: now, seen: now, position: start,
-        state: if o.request.ahead { "ready" } else { "playing" }, watched: 0, reported: now, runs: [], wanted: 0, next_run: 1, share: o.share.clone(),
+        id: id.clone(), user: o.user, user_name: o.user_name.clone(), hue: o.hue, device: o.device.clone(), item: o.card.id,
+        card: o.card.clone(),
+        file: o.file.id, path: path.clone(), probe: p.clone(), plan: plan.clone(), bounds: [], subtitles: [], started_at: now, seen: now,
+        position: start,
+        state: if o.request.ahead { "ready" } else { "playing" }, watched: 0, reported: now, runs: [], wanted: 0, next_run: 1,
+        share: o.share.clone(),
     }
 }
 
 /// Puts a playback on the list and in the history, in place of the one it takes over from. One that waits its
 /// turn gets its place in the history when it starts.
-fn note(move play: circulate.server.hub.Play, instead_of: str, hub: std.sync.Mutex<circulate.server.hub.State>) needs { sql.Db } fails { sql.Error } {
+fn note(move play: circulate.server.hub.Play, instead_of: str, hub: std.sync.Mutex<circulate.server.hub.State>) needs { sql.Db } fails {
+    sql.Error
+} {
     let waits = play.state == "ready"
     if !waits { write_down(play)? }
     hub.with({ mut s =>
@@ -149,7 +170,9 @@ pub fn sidecars(path: str) -> Vec<Side> needs { std.sys.Fs } {
             let low = std.text.ascii_lower_str(w)
             if low == "forced" { forced = true }
             else if low == "sdh" || low == "cc" || low == "hi" && language != "" { sdh = true }
-            else if low.len() >= 2 && low.len() <= 3 && circulate.server.media.language_name(low) != low && language == "" { language = low.clone() }
+            else if low.len() >= 2 && low.len() <= 3 && circulate.server.media.language_name(low) != low && language == "" {
+                language = low.clone()
+            }
         }
         let label = circulate.server.media.language_name(language)
         if label == "" { label = "Subtitles" }
@@ -165,7 +188,10 @@ pub fn subtitle(data: str, hub: std.sync.Mutex<circulate.server.hub.State>, id: 
     needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { circulate.server.auth.Refused }
 {
     let found = hub.with({ mut s =>
-        match s.play(id) { .Some(i) => Option<(str, i64)>.Some((s.plays[i].path.clone(), s.plays[i].file)), .None => Option<(str, i64)>.None }
+        match s.play(id) {
+            .Some(i) => Option<(str, i64)>.Some((s.plays[i].path.clone(), s.plays[i].file)),
+            .None => Option<(str, i64)>.None,
+        }
     })
     let .Some(src) = found else { fail circulate.server.auth.no(404, "This playback has ended.") }
     let source = src.0.clone()
@@ -177,14 +203,18 @@ pub fn subtitle(data: str, hub: std.sync.Mutex<circulate.server.hub.State>, id: 
         if i >= sides.len() { fail circulate.server.auth.no(404, "That subtitle file is gone.") }
         source = sides[i].path.clone()
         map = "0:0"
-        name = circulate.server.art.version_of(source, (std.sys.Fs.stat(source) catch { _ => fail circulate.server.auth.no(404, "That subtitle file is gone.") }).modified.ns)
+        name = circulate.server.art.version_of(
+            source, (std.sys.Fs.stat(source) catch { _ => fail circulate.server.auth.no(404, "That subtitle file is gone.") }).modified.ns,
+        )
     }
     let out = "$data/cache/subtitles/$name.vtt"
     if std.sys.Fs.exists(out) ?? false { return out }
     // Two viewers may ask at once: each writes its own file, and the last rename wins.
     let partial = "$out.${circulate.server.schema.now()}.part"
     let cmd = std.sys.command("ffmpeg")
-    for a in ["-v", "error", "-nostdin", "-y", "-i", "file:$source", "-map", map.clone(), "-c:s", "webvtt", "-f", "webvtt", "file:$partial"] { cmd.args.push(a.clone()) }
+    for a in [
+        "-v", "error", "-nostdin", "-y", "-i", "file:$source", "-map", map.clone(), "-c:s", "webvtt", "-f", "webvtt", "file:$partial",
+    ] { cmd.args.push(a.clone()) }
     std.sys.timeout(mut cmd, 300_000_000_000)
     let done: Option<std.sys.Output> = try std.sys.Process.run(cmd)
     if done is .None {
@@ -241,12 +271,16 @@ pub fn look(mut p: circulate.server.hub.Play, k: i64, data: str) -> Look {
     }
     let id = p.next_run
     p.next_run += 1
-    p.runs.push(circulate.server.hub.Run { id, folder: "$data/cache/play/${p.id}/$id", from: a, paused: false, pieces: [], done: false, failed: "" })
+    p.runs.push(circulate.server.hub.Run {
+        id, folder: "$data/cache/play/${p.id}/$id", from: a, paused: false, pieces: [], done: false, failed: "",
+    })
     .Start(id)
 }
 
 /// The bytes of segment `k`, converting them first when needed.
-pub fn segment(data: str, hub: std.sync.Mutex<circulate.server.hub.State>, orders: std.sync.Channel<circulate.server.hub.Order>, id: str, k: i64) -> Vec<u8>
+pub fn segment(
+    data: str, hub: std.sync.Mutex<circulate.server.hub.State>, orders: std.sync.Channel<circulate.server.hub.Order>, id: str, k: i64,
+) -> Vec<u8>
     needs { std.sys.Clock, std.sys.Fs } fails { circulate.server.auth.Refused }
 {
     let ready = await_segment(data, hub, orders, id, k)?
@@ -258,7 +292,9 @@ pub fn segment(data: str, hub: std.sync.Mutex<circulate.server.hub.State>, order
 }
 
 /// The header every segment of this playback shares.
-pub fn header(data: str, hub: std.sync.Mutex<circulate.server.hub.State>, orders: std.sync.Channel<circulate.server.hub.Order>, id: str) -> Vec<u8>
+pub fn header(
+    data: str, hub: std.sync.Mutex<circulate.server.hub.State>, orders: std.sync.Channel<circulate.server.hub.Order>, id: str,
+) -> Vec<u8>
     needs { std.sys.Clock, std.sys.Fs } fails { circulate.server.auth.Refused }
 {
     // Any run's header will do. Without one, start where the viewer is about to.
@@ -274,7 +310,9 @@ priv fn read(folder: str, name: str) -> Vec<u8> needs { std.sys.Fs } fails { cir
     std.sys.Fs.read("$folder/$name") catch { _ => fail circulate.server.auth.no(404, "This playback has ended.") }
 }
 
-priv fn await_segment(data: str, hub: std.sync.Mutex<circulate.server.hub.State>, orders: std.sync.Channel<circulate.server.hub.Order>, id: str, k: i64) -> (str, Vec<str>)
+priv fn await_segment(
+    data: str, hub: std.sync.Mutex<circulate.server.hub.State>, orders: std.sync.Channel<circulate.server.hub.Order>, id: str, k: i64,
+) -> (str, Vec<str>)
     needs { std.sys.Clock } fails { circulate.server.auth.Refused }
 {
     let began = circulate.server.schema.now()
@@ -304,13 +342,18 @@ priv fn await_segment(data: str, hub: std.sync.Mutex<circulate.server.hub.State>
 // The converter -----------------------------------------------------------------------------------
 
 /// Runs orders one after another until the channel closes. Several of these work side by side.
-pub fn converter(hub: std.sync.Mutex<circulate.server.hub.State>, orders: std.sync.Channel<circulate.server.hub.Order>, tools: circulate.server.convert.Tools) needs { std.sys.Fs, std.sys.Process } {
+pub fn converter(
+    hub: std.sync.Mutex<circulate.server.hub.State>, orders: std.sync.Channel<circulate.server.hub.Order>,
+    tools: circulate.server.convert.Tools,
+) needs { std.sys.Fs, std.sys.Process } {
     while (try orders.recv()) is .Ok(o) { convert(o, hub, tools) }
 }
 
 priv struct Task { args: Vec<str>, folder: str, from: i64 }
 
-priv fn convert(o: circulate.server.hub.Order, hub: std.sync.Mutex<circulate.server.hub.State>, tools: circulate.server.convert.Tools) needs { std.sys.Fs, std.sys.Process } {
+priv fn convert(
+    o: circulate.server.hub.Order, hub: std.sync.Mutex<circulate.server.hub.State>, tools: circulate.server.convert.Tools,
+) needs { std.sys.Fs, std.sys.Process } {
     let task = hub.with({ mut s => match s.play(o.play) {
         .Some(i) => find_task(s.plays[i], o.run, tools),
         .None => Option<Task>.None,
@@ -319,7 +362,9 @@ priv fn convert(o: circulate.server.hub.Order, hub: std.sync.Mutex<circulate.ser
     std.sys.Fs.make_dir_all(t.folder) catch { std.sys.IoError { .. } => return finish(hub, o, "The data folder isn't writable.") }
     let cmd = std.sys.command("ffmpeg")
     cmd.args = t.args.clone()
-    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .File { path: "${t.folder}/log.txt" }, own_group: false, reset_sigpipe: true }
+    let options = std.sys.SpawnOptions {
+        stdin: .Null, stdout: .Null, stderr: .File { path: "${t.folder}/log.txt" }, own_group: false, reset_sigpipe: true,
+    }
     let child = std.sys.spawn_io(cmd, options) catch { std.sys.IoError { .. } => return finish(hub, o, "ffmpeg isn't installed.") }
     let pid = child.pid().to_u64()
     let origin: i64 = -1
@@ -358,7 +403,10 @@ priv fn convert(o: circulate.server.hub.Order, hub: std.sync.Mutex<circulate.ser
 priv fn find_task(p: circulate.server.hub.Play, run: u64, tools: circulate.server.convert.Tools) -> Option<Task> {
     for r in p.runs {
         if r.id == run {
-            return .Some(Task { args: circulate.server.convert.arguments(p.plan, p.probe, p.path, r.from, r.folder, tools), folder: r.folder.clone(), from: r.from })
+            return .Some(Task {
+                args: circulate.server.convert.arguments(p.plan, p.probe, p.path, r.from, r.folder, tools), folder: r.folder.clone(),
+                from: r.from,
+            })
         }
     }
     .None
@@ -379,7 +427,9 @@ priv fn progressed(mut p: circulate.server.hub.Play, run: u64, pieces: Vec<circu
 priv fn finish(hub: std.sync.Mutex<circulate.server.hub.State>, o: circulate.server.hub.Order, why: str) {
     hub.with({ mut s =>
         if s.play(o.play) is .Some(i) {
-            for r in mut s.plays[i].runs { if r.id == o.run { r.done = true; r.failed = if why == "" { "It stopped without saying why." } else { why.clone() } } }
+            for r in mut s.plays[i].runs {
+                if r.id == o.run { r.done = true; r.failed = if why == "" { "It stopped without saying why." } else { why.clone() } }
+            }
         }
     })
 }

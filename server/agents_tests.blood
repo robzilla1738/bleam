@@ -21,11 +21,16 @@ priv fn Tool.why(t: Tool, raw: str) -> str {
 test "arguments are checked, and what is wrong is said" {
     let t = Tool {
         name: "try", title: "Try", about: "Tries.", reach: .Look, does: .Reads,
-        args: [need("title", .Id, "Its number."), may("titles", .Ids, "More."), one_of("sort", "The order.", false, ["name", "year"]), may("at", .Moment, "Where.")],
+        args: [
+            need("title", .Id, "Its number."), may("titles", .Ids, "More."), one_of("sort", "The order.", false, ["name", "year"]),
+            may("at", .Moment, "Where."),
+        ],
     }
     assert t.why("{\"title\":4,\"sort\":\"year\",\"at\":\"1:02:03\",\"titles\":[1,2]}") == ""
     assert t.why("{\"title\":4,\"sort\":null,\"at\":90}") == ""
-    assert t.why("{}").contains("needs \"title\"") && t.why("{\"title\":\"4\"}").contains("a number above 0") && t.why("{\"title\":0}") != ""
+    assert t.why("{}").contains("needs \"title\"")
+        && t.why("{\"title\":\"4\"}").contains("a number above 0")
+        && t.why("{\"title\":0}") != ""
     assert t.why("{\"title\":4,\"sort\":\"size\"}").contains("one of name, year") && t.why("{\"title\":4,\"titles\":[1,\"b\"]}") != ""
     assert t.why("{\"title\":4,\"at\":\"half past\"}") != "" && t.why("{\"title\":4,\"colour\":1}").contains("doesn't take \"colour\"")
     assert t.why("no") != ""

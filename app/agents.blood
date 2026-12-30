@@ -9,9 +9,16 @@ priv struct Range { reach: str, name: str, about: str }
 fn App.ranges(a: App) -> Vec<Range> {
     let out: Vec<Range> = [
         Range { reach: "look", name: "Look around", about: "Search, and read what you can see here." },
-        Range { reach: "use", name: "Use it for you", about: "Play on your devices too, and keep your list, your playlists and what you've watched." },
+        Range {
+            reach: "use", name: "Use it for you",
+            about: "Play on your devices too, and keep your list, your playlists and what you've watched.",
+        },
     ]
-    if a.owner() { out.push(Range { reach: "manage", name: "Run the server", about: "Everything you can do: libraries, people, invitations, links and settings." }) }
+    if a.owner() {
+        out.push(Range {
+            reach: "manage", name: "Run the server", about: "Everything you can do: libraries, people, invitations, links and settings.",
+        })
+    }
     out
 }
 
@@ -49,19 +56,25 @@ fn App.door_answered(mut a: App, mut fx: Vec<Effect>, yes: bool, back: str) {
 
 /// The choices of how far an agent may go, one under the other.
 priv fn ranges(mut v: stage.Ui<Msg>, a: App, l: Look) {
-    v.col(stage.Style { gap: 6.0 }) { mut v => for r in a.ranges() {
-        let on = a.forms.reach == r.reach
-        v.keyed("reach-${r.reach}")
-        v.tap(stage.Tap { send: .Trust(r.reach.clone()), label: "${r.name}. ${r.about}", on }, stage.Style {
-            pad: stage.sides(16.0, 13.0), gap: 14.0, align: .Center, fill: .Flat(l.ink.fade(if on { 0.10 } else { 0.04 })), hover: .Fill(l.ink.fade(0.14)), ease: 140,
-        }) { mut v =>
-            v.row(stage.Style { w: .Px(10.0), h: .Px(10.0), fill: if on { .Flat(l.tint) } else { .None }, border: if on { 0.0 } else { 1.5 }, line: l.ink.fade(0.4) }) { _ => }
-            v.col(stage.Style { grow: 1.0, gap: 2.0 }) { mut v =>
-                v.text(r.name, l.strong())
-                v.text(r.about, l.small())
+    v.col(stage.Style { gap: 6.0 }) { mut v =>
+        for r in a.ranges() {
+            let on = a.forms.reach == r.reach
+            v.keyed("reach-${r.reach}")
+            v.tap(stage.Tap { send: .Trust(r.reach.clone()), label: "${r.name}. ${r.about}", on }, stage.Style {
+                pad: stage.sides(16.0, 13.0), gap: 14.0, align: .Center, fill: .Flat(l.ink.fade(if on { 0.10 } else { 0.04 })),
+                hover: .Fill(l.ink.fade(0.14)), ease: 140,
+            }) { mut v =>
+                v.row(stage.Style {
+                    w: .Px(10.0), h: .Px(10.0), fill: if on { .Flat(l.tint) } else { .None }, border: if on { 0.0 } else { 1.5 },
+                    line: l.ink.fade(0.4),
+                }) { _ => }
+                v.col(stage.Style { grow: 1.0, gap: 2.0 }) { mut v =>
+                    v.text(r.name, l.strong())
+                    v.text(r.about, l.small())
+                }
             }
         }
-    } }
+    }
 }
 
 /// Something to copy, with the button for it.
@@ -74,15 +87,25 @@ priv fn copied(mut v: stage.Ui<Msg>, l: Look, text: str, label: str) {
 
 /// The part of someone's page about their agents.
 fn agents_section(mut v: stage.Ui<Msg>, a: App, l: Look) {
-    let about = if l.form is .Tv { "Connect one from a phone or a computer." } else { "Let an assistant such as Claude find something to watch, put it on, keep your playlists, or look after the server." }
+    let about = if l.form is .Tv {
+        "Connect one from a phone or a computer."
+    } else {
+        "Let an assistant such as Claude find something to watch, put it on, keep your playlists, or look after the server."
+    }
     section(mut v, l, "Agents", about) { mut v =>
         if a.agents.len() > 0 {
-            v.col(stage.Style { gap: 6.0 }) { mut v => for g in a.agents {
-                v.keyed("a${g.id}")
-                let used = if g.seen_at > g.made_at { "last used ${ago(g.seen_at, a.env.now)}" } else { "not used yet" }
-                let sure = Sheet.Confirm { title: "Remove ${g.name}?", text: "Its key stops working right away.", yes: "Remove", then: .DropAgent(g.id) }
-                line(mut v, l, g.name, "${may(g.reach)}, $used", { mut v => v.icon("agent", 22.0 * l.k, l.soft) }) { mut v => button(mut v, l, .Plain, "", "Remove", .Open(sure.clone())) }
-            } }
+            v.col(stage.Style { gap: 6.0 }) { mut v =>
+                for g in a.agents {
+                    v.keyed("a${g.id}")
+                    let used = if g.seen_at > g.made_at { "last used ${ago(g.seen_at, a.env.now)}" } else { "not used yet" }
+                    let sure = Sheet.Confirm {
+                        title: "Remove ${g.name}?", text: "Its key stops working right away.", yes: "Remove", then: .DropAgent(g.id),
+                    }
+                    line(mut v, l, g.name, "${may(g.reach)}, $used", { mut v => v.icon("agent", 22.0 * l.k, l.soft) }) { mut v =>
+                        button(mut v, l, .Plain, "", "Remove", .Open(sure.clone()))
+                    }
+                }
+            }
         }
         if l.form != .Tv { v.row(stage.Style {}) { mut v => button(mut v, l, .Quiet, "agent", "Connect an agent", .Open(.Agent)) } }
     }
@@ -90,7 +113,10 @@ fn agents_section(mut v: stage.Ui<Msg>, a: App, l: Look) {
 
 /// How to connect one: by its address alone if it can, or with a key.
 fn agent_panel(mut v: stage.Ui<Msg>, a: App, l: Look) {
-    panel_title(mut v, l, "Connect an agent", "Add this address to your agent as an MCP server. It sends you back here, where you say how far it may go.")
+    panel_title(
+        mut v, l, "Connect an agent",
+        "Add this address to your agent as an MCP server. It sends you back here, where you say how far it may go.",
+    )
     copied(mut v, l, a.agents_address(), "Copy the address")
     v.row(stage.Style { gap: 8.0, justify: .Between }) { mut v =>
         button(mut v, l, .Plain, "key", "It needs a key", .Open(.NewKey))
@@ -108,7 +134,10 @@ fn new_key_panel(mut v: stage.Ui<Msg>, a: App, l: Look) {
 
 /// A key that was just made.
 fn key_panel(mut v: stage.Ui<Msg>, a: App, l: Look, key: str) {
-    panel_title(mut v, l, "The key is ready", "It shows only this once. Whoever has it can do what you allowed, so give it to your agent and nobody else.")
+    panel_title(
+        mut v, l, "The key is ready",
+        "It shows only this once. Whoever has it can do what you allowed, so give it to your agent and nobody else.",
+    )
     v.col(stage.Style { gap: 9.0 }) { mut v =>
         v.text("Address", l.label())
         copied(mut v, l, a.agents_address(), "Copy the address")
@@ -130,11 +159,21 @@ fn allow(mut v: stage.Ui<Msg>, a: App, l: Look) {
                 button(mut v, l, .Quiet, "", "To Circulate", .Tab(.Home))
             },
             .Ready(k) => if a.answered is .Some(yes) {
-                intro(mut v, l, if yes { "${k.name} is in" } else { "Turned away" }, if yes { "You can close this page and go on in ${k.name}. Remove it any time under Agents on your page." } else { "${k.name} can't do anything here." })
+                intro(
+                    mut v, l, if yes { "${k.name} is in" } else { "Turned away" },
+                    if yes {
+                        "You can close this page and go on in ${k.name}. Remove it any time under Agents on your page."
+                    } else {
+                        "${k.name} can't do anything here."
+                    },
+                )
                 button(mut v, l, .Quiet, "", "To Circulate", .Tab(.Home))
             } else {
                 let name = match a.info { .Some(i) => i.name.clone(), .None => "Circulate" }
-                intro(mut v, l, "Let ${k.name} in?", "It would act for you on $name. Your answer goes to ${k.goes_to}. If you didn't start this yourself, say no.")
+                intro(
+                    mut v, l, "Let ${k.name} in?",
+                    "It would act for you on $name. Your answer goes to ${k.goes_to}. If you didn't start this yourself, say no.",
+                )
                 ranges(mut v, a, l)
                 trouble(mut v, l, a.forms.error)
                 v.row(stage.Style { gap: 8.0, justify: .End }) { mut v =>

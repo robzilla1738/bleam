@@ -11,7 +11,10 @@ priv fn server_name() -> str needs { sql.Db } fails { sql.Error } {
 
 priv fn info(site: Site) -> circulate.api.ServerInfo needs { sql.Db } fails { sql.Error } {
     let users = sql"SELECT count(*) AS n FROM users".query_one<Count>()?
-    circulate.api.ServerInfo { name: server_name()?, version: circulate.api.VERSION, needs_setup: users.n == 0, ffmpeg: site.tools.ffmpeg, address: circulate.server.schema.setting("public_url")? }
+    circulate.api.ServerInfo {
+        name: server_name()?, version: circulate.api.VERSION, needs_setup: users.n == 0, ffmpeg: site.tools.ffmpeg,
+        address: circulate.server.schema.setting("public_url")?,
+    }
 }
 
 @derive(sql.Row, Copy)
@@ -30,7 +33,9 @@ priv fn user(id: i64) -> circulate.api.User needs { sql.Db } fails { circulate.s
 /// Sets what someone may see and take along.
 priv fn allow(id: i64, d: circulate.api.AccessDraft) needs { sql.Db } fails { sql.Error } {
     let _ = sql"DELETE FROM access WHERE user = $id".exec()?
-    for lib in d.libraries { let _ = sql"INSERT OR IGNORE INTO access(user, library) SELECT $id, id FROM libraries WHERE id = $lib".exec()? }
+    for lib in d.libraries {
+        let _ = sql"INSERT OR IGNORE INTO access(user, library) SELECT $id, id FROM libraries WHERE id = $lib".exec()?
+    }
     let _ = sql"UPDATE users SET can_download = ${d.can_download}, max_age = ${d.max_age}, unrated = ${d.unrated} WHERE id = $id".exec()?
 }
 
@@ -77,12 +82,16 @@ priv fn sign_in(ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex<
 }
 
 priv fn set_password(id: i64, password: str) needs { sql.Db, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error } {
-    if password.char_count() < circulate.server.auth.MIN_PASSWORD { fail circulate.server.auth.no(400, "Use a password of at least ${circulate.server.auth.MIN_PASSWORD} characters.") }
+    if password.char_count() < circulate.server.auth.MIN_PASSWORD {
+        fail circulate.server.auth.no(400, "Use a password of at least ${circulate.server.auth.MIN_PASSWORD} characters.")
+    }
     let hashed = circulate.server.auth.hash_password(password)?
     let _ = sql"UPDATE users SET password = $hashed WHERE id = $id".exec()?
 }
 
-priv fn change_password(ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.server.wire.Answer
+priv fn change_password(
+    ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller, hub: std.sync.Mutex<circulate.server.hub.State>,
+) -> circulate.server.wire.Answer
     needs { sql.Db, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error }
 {
     let d = body<circulate.api.PasswordChange>(ask)?
@@ -112,7 +121,9 @@ priv fn link(ask: circulate.server.wire.Ask, hub: std.sync.Mutex<circulate.serve
     let code = circulate.server.auth.code(6)?
     let secret = circulate.server.auth.token()?
     let now = circulate.server.schema.now()
-    let waiting = circulate.server.hub.Pending { code: code.clone(), secret: secret.clone(), device: d.device.clone(), created_at: now, user: 0 }
+    let waiting = circulate.server.hub.Pending {
+        code: code.clone(), secret: secret.clone(), device: d.device.clone(), created_at: now, user: 0,
+    }
     let full = hub.with({ mut s =>
         if s.pending.len() >= 200 { true } else { s.pending.push(waiting.clone()); false }
     })
@@ -120,7 +131,9 @@ priv fn link(ask: circulate.server.wire.Ask, hub: std.sync.Mutex<circulate.serve
     circulate.server.wire.json(circulate.api.Link { code, secret })
 }
 
-priv fn link_state(ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.server.wire.Answer
+priv fn link_state(
+    ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>,
+) -> circulate.server.wire.Answer
     needs { sql.Db, std.sys.Clock, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error }
 {
     let code = seg(ask, 2)
@@ -143,12 +156,16 @@ priv fn link_state(ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mut
     circulate.server.wire.json(circulate.api.LinkState { approved: true, session: .Some(session(state.0, state.1, site)?) })
 }
 
-priv fn approve(ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.server.wire.Answer fails { circulate.server.auth.Refused } {
+priv fn approve(
+    ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller, hub: std.sync.Mutex<circulate.server.hub.State>,
+) -> circulate.server.wire.Answer fails { circulate.server.auth.Refused } {
     let code = std.text.ascii_upper_str(seg(ask, 2)).clone()
     let who = me.person.id
     let name = hub.with({ mut s =>
         let out = ""
-        for p in mut s.pending { if p.code == code && p.user == 0 { p.user = who; out = if p.device == "" { "device" } else { p.device.clone() } } }
+        for p in mut s.pending {
+            if p.code == code && p.user == 0 { p.user = who; out = if p.device == "" { "device" } else { p.device.clone() } }
+        }
         out
     })
     if name == "" { fail circulate.server.auth.no(404, "That code isn't waiting for approval. Codes last ten minutes.") }
@@ -160,7 +177,8 @@ priv struct InviteRow { code: str, note: str, libraries: str, max_age: i64, unra
 
 priv fn invite(r: InviteRow) -> circulate.api.Invite {
     circulate.api.Invite {
-        code: r.code.clone(), note: r.note.clone(), libraries: std.json.decode<Vec<i64>>(r.libraries) ?? [], max_age: r.max_age, unrated: r.unrated,
+        code: r.code.clone(), note: r.note.clone(), libraries: std.json.decode<Vec<i64>>(r.libraries) ?? [], max_age: r.max_age,
+        unrated: r.unrated,
         created_at: r.created_at, expires_at: r.expires_at, used_by: r.used_by.clone(),
     }
 }
@@ -182,7 +200,9 @@ priv fn invites(ask: circulate.server.wire.Ask) -> circulate.server.wire.Answer
         let _ = sql"DELETE FROM invites WHERE code = $code".exec()?
     }
     let out: Vec<circulate.api.Invite> = []
-    for r in sql"SELECT code, note, libraries, max_age, unrated, created_at, expires_at, used_by FROM invites ORDER BY created_at DESC, rowid DESC LIMIT 100".query_as<InviteRow>()? { out.push(invite(r)) }
+    for r in sql"SELECT code, note, libraries, max_age, unrated, created_at, expires_at, used_by FROM invites ORDER BY created_at DESC, rowid DESC LIMIT 100".query_as<InviteRow>()? {
+        out.push(invite(r))
+    }
     circulate.server.wire.json(circulate.api.Invites { invites: out })
 }
 
@@ -194,13 +214,19 @@ priv fn open_invite(code: str) -> circulate.api.Invite needs { sql.Db, std.sys.C
     invite(r)
 }
 
-priv fn owner_name() -> str needs { sql.Db } fails { sql.Error } { sql"SELECT name FROM users WHERE owner = 1 ORDER BY id LIMIT 1".scalar_opt<str>()? ?? "" }
+priv fn owner_name() -> str needs { sql.Db } fails {
+    sql.Error
+} { sql"SELECT name FROM users WHERE owner = 1 ORDER BY id LIMIT 1".scalar_opt<str>()? ?? "" }
 
-priv fn welcome(ask: circulate.server.wire.Ask) -> circulate.server.wire.Answer needs { sql.Db, std.sys.Clock } fails { circulate.server.auth.Refused, sql.Error } {
+priv fn welcome(ask: circulate.server.wire.Ask) -> circulate.server.wire.Answer needs { sql.Db, std.sys.Clock } fails {
+    circulate.server.auth.Refused, sql.Error
+} {
     let i = open_invite(seg(ask, 2))?
     let names: Vec<str> = []
     for lib in i.libraries { if sql"SELECT name FROM libraries WHERE id = $lib".scalar_opt<str>()? is .Some(n) { names.push(n.clone()) } }
-    circulate.server.wire.json(circulate.api.Welcome { server: server_name()?, from: owner_name()?, note: i.note.clone(), libraries: names })
+    circulate.server.wire.json(circulate.api.Welcome {
+        server: server_name()?, from: owner_name()?, note: i.note.clone(), libraries: names,
+    })
 }
 
 priv fn join(ask: circulate.server.wire.Ask, site: Site) -> circulate.server.wire.Answer

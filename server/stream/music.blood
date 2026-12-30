@@ -2,32 +2,48 @@
 namespace circulate.server.stream
 
 /// Opens a track. The next one can be opened while this one plays, so nothing has to wait between them.
-fn listen(o: Opening, p: circulate.server.media.Probe, data: str, tools: circulate.server.convert.Tools, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.api.PlayInfo
+fn listen(
+    o: Opening, p: circulate.server.media.Probe, data: str, tools: circulate.server.convert.Tools,
+    hub: std.sync.Mutex<circulate.server.hub.State>,
+) -> circulate.api.PlayInfo
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error }
 {
     let plan = circulate.server.decide.listen(p, o.request.caps)
     let direct = plan.mode == circulate.server.decide.DIRECT
-    if !direct && !tools.ffmpeg { fail circulate.server.auth.no(503, "This track needs converting, and ffmpeg isn't installed on the server.") }
+    if !direct && !tools.ffmpeg {
+        fail circulate.server.auth.no(503, "This track needs converting, and ffmpeg isn't installed on the server.")
+    }
     let path = if direct { o.file.path.clone() } else { copy(o.file, plan, data)? }
     let id = circulate.server.auth.token()?
     let mime = circulate.server.wire.mime_of(path)
     note(o.play(id, path, p, plan, 0), o.request.instead_of, hub)?
     circulate.api.PlayInfo {
         session: id.clone(), item: o.card.clone(), mode: plan.mode.clone(), reason: plan.reason.clone(), url: "/play/$id/file", mime,
-        duration: p.duration, start: 0, quality: 0, qualities: [0], audio: plan.audio_index, audio_tracks: [], subtitles: [], chapters: circulate.server.catalog.chapters_of(p), next: .None,
+        duration: p.duration, start: 0, quality: 0, qualities: [0], audio: plan.audio_index, audio_tracks: [], subtitles: [],
+        chapters: circulate.server.catalog.chapters_of(p), next: .None,
     }
 }
 
 /// The path of a converted copy of a track, made on first use.
-priv fn copy(f: circulate.server.catalog.FileRow, plan: circulate.server.decide.Plan, data: str) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { circulate.server.auth.Refused } {
-    let st = std.sys.Fs.stat(f.path) catch { std.sys.IoError { .. } => fail circulate.server.auth.no(404, "The file for this track is missing.") }
+priv fn copy(
+    f: circulate.server.catalog.FileRow, plan: circulate.server.decide.Plan, data: str,
+) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { circulate.server.auth.Refused } {
+    let st = std.sys.Fs.stat(f.path) catch {
+        std.sys.IoError { .. } => fail circulate.server.auth.no(404, "The file for this track is missing.")
+    }
     let out = "$data/cache/music/${circulate.server.art.version_of(f.path, st.modified.ns / 1_000_000)}.${if plan.audio == "opus" { "webm" } else { "m4a" }}"
     if std.sys.Fs.exists(out) ?? false { return out }
     // Two listeners may ask at once: each writes its own file, and the last rename wins.
     let partial = "$out.${circulate.server.schema.now()}.part"
     let cmd = std.sys.command("ffmpeg")
-    for a in ["-v", "error", "-nostdin", "-y", "-i", "file:${f.path}", "-map", "0:${plan.audio_index}", "-map_metadata", "-1", "-ac", "2"] { cmd.args.push(a.clone()) }
-    let how: Vec<str> = if plan.audio == "opus" { ["-c:a", "libopus", "-b:a", "160k", "-f", "webm"] } else { ["-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", "-f", "mp4"] }
+    for a in ["-v", "error", "-nostdin", "-y", "-i", "file:${f.path}", "-map", "0:${plan.audio_index}", "-map_metadata", "-1", "-ac", "2"] {
+        cmd.args.push(a.clone())
+    }
+    let how: Vec<str> = if plan.audio == "opus" {
+        ["-c:a", "libopus", "-b:a", "160k", "-f", "webm"]
+    } else {
+        ["-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", "-f", "mp4"]
+    }
     for a in how { cmd.args.push(a.clone()) }
     cmd.args.push("file:$partial")
     std.sys.timeout(mut cmd, 600_000_000_000)
@@ -36,7 +52,9 @@ priv fn copy(f: circulate.server.catalog.FileRow, plan: circulate.server.decide.
         std.sys.Fs.remove(partial) ?? ()
         fail circulate.server.auth.no(500, "ffmpeg couldn't convert this track.")
     }
-    std.sys.Fs.rename(partial, out) catch { std.sys.IoError { .. } => fail circulate.server.auth.no(500, "The data folder isn't writable.") }
+    std.sys.Fs.rename(partial, out) catch {
+        std.sys.IoError { .. } => fail circulate.server.auth.no(500, "The data folder isn't writable.")
+    }
     out
 }
 

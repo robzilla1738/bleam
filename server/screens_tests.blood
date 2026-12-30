@@ -1,6 +1,11 @@
 namespace circulate.server.screens
 
-priv fn film(id: i64) -> circulate.api.Card { circulate.api.Card { id, kind: "movie", title: "Film $id", library: 1, show: 0, show_title: "", season: 0, episode: 0, last_episode: 0, overview: "", year: 2020, poster: "", wide: "", tint: 0, glow: 0, duration: 100_000, position: 0, watched: false, unwatched: 0 } }
+priv fn film(id: i64) -> circulate.api.Card {
+    circulate.api.Card {
+        id, kind: "movie", title: "Film $id", library: 1, show: 0, show_title: "", season: 0, episode: 0, last_episode: 0, overview: "",
+        year: 2020, poster: "", wide: "", tint: 0, glow: 0, duration: 100_000, position: 0, watched: false, unwatched: 0,
+    }
+}
 
 test "every app of someone hears what one of them shows, and nobody else's does" {
     let all: Vec<Screen> = [open("tv", 1, 1, "TV", 0), open("phone", 1, 2, "Phone", 0), open("bo", 2, 3, "Bo's phone", 0)]

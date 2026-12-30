@@ -46,9 +46,6 @@ fn ease(ms: u32, move b: objc.OnceBlock<fn() -> ()>) needs { Ui, objc.BlockRunti
 
 // Looks -------------------------------------------------------------------------------------------
 
-/// A shadow falls outside its box and a clipped box shows nothing outside, so those two take two views.
-fn split(s: stage.Style) -> bool { s.shadow != .None && (s.clip || s.fill is .Fade { .. } | .Blend { .. } | .Glow { .. }) }
-
 /// What a box looks like, as plain values that can wait for an animation.
 @derive(Copy)
 struct Suit { style: stage.Style, kind: stage.Kind, flow: stage.Flow, width: f32, height: f32 }
@@ -88,7 +85,9 @@ fn dress(outer: Obj, inner: Obj, n: Suit, animate: bool) needs { Ui } {
     if s.fill is .Hatch { color: c, step } { hatch(l, c, step.to_f64(), n.width.to_f64(), n.height.to_f64()) } else { unhatch(l) }
     Ui.set_mask(Ui.layer(outer), if s.torn { ragged(n.width, n.height) } else { Option<Obj>.None })
     let slope = s.fill is .Fade { .. } | .Blend { .. } | .Glow { .. }
-    if !(n.flow is .ScrollX | .ScrollY) { Ui.set_clips(inner, s.clip || n.kind is .Image || s.fill is .Hatch { .. } || (r > 0.0 && (slope || s.blur > 0.0))) }
+    if !(n.flow is .ScrollX | .ScrollY) {
+        Ui.set_clips(inner, s.clip || n.kind is .Image || s.fill is .Hatch { .. } || (r > 0.0 && (slope || s.blur > 0.0)))
+    }
     Ui.set_alpha(outer, s.opacity.to_f64())
     shade(outer, s, n.width.to_f64(), n.height.to_f64(), r)
 }
@@ -189,7 +188,13 @@ fn shade(v: Obj, s: stage.Style, w: f64, h: f64, r: f64) needs { Ui } {
     Ui.set_shadow_radius(l, if deep { 34.0 } else { 11.0 })
     Ui.set_shadow_offset(l, objc.CgSize.new(0.0, if deep { 22.0 } else { 11.0 }))
     // Told its outline, the system doesn't have to find it again for every frame.
-    if w > inset * 2.0 && h > inset * 2.0 { Ui.set_shadow_path(l, .Some(Ui.cg_path(Ui.round_path(Ui.path_cls(), objc.CgRect.new(inset, inset, w - inset * 2.0, h - inset * 2.0), r)))) } else { Ui.set_shadow_path(l, .None) }
+    if w > inset * 2.0 && h > inset * 2.0 {
+        Ui.set_shadow_path(l, .Some(
+            Ui.cg_path(Ui.round_path(Ui.path_cls(), objc.CgRect.new(inset, inset, w - inset * 2.0, h - inset * 2.0), r)),
+        ))
+    } else {
+        Ui.set_shadow_path(l, .None)
+    }
 }
 
 // Motion ------------------------------------------------------------------------------------------
@@ -230,12 +235,16 @@ fn depart(v: Obj, how: stage.Enter, h: f64) needs { Ui, objc.Runtime, objc.Block
         return
     }
     let slides = how is .Slide
-    ease(if slides { 240 } else { 200 }, Ui.once({ => if slides { Ui.set_path(Ui.layer(v), number(h), ns("transform.translation.y")) } else { Ui.set_alpha(v, 0.0) } }))
+    ease(if slides { 240 } else { 200 }, Ui.once(
+        { => if slides { Ui.set_path(Ui.layer(v), number(h), ns("transform.translation.y")) } else { Ui.set_alpha(v, 0.0) } },
+    ))
     Ui.later(v, sel(c"removeFromSuperview"), .None, if slides { 0.25 } else { 0.21 })
 }
 
 /// Scales a view about its middle.
-fn grow(v: Obj, k: f64, ms: u32) needs { Ui, objc.BlockRuntime } { ease(ms, Ui.once({ => Ui.set_path(Ui.layer(v), number(k), ns("transform.scale")) })) }
+fn grow(v: Obj, k: f64, ms: u32) needs { Ui, objc.BlockRuntime } {
+    ease(ms, Ui.once({ => Ui.set_path(Ui.layer(v), number(k), ns("transform.scale")) }))
+}
 
 // Icons -------------------------------------------------------------------------------------------
 
@@ -249,7 +258,9 @@ fn trace(v: Obj, name: str, size: f64, c: stage.Color) needs { Ui } {
         match s {
             .Move(x, y) => Ui.move_to(p, objc.CgPoint.new(x * k, y * k)),
             .Line(x, y) => Ui.line_to(p, objc.CgPoint.new(x * k, y * k)),
-            .Curve { ax, ay, bx, by, x, y } => Ui.curve_to(p, objc.CgPoint.new(x * k, y * k), objc.CgPoint.new(ax * k, ay * k), objc.CgPoint.new(bx * k, by * k)),
+            .Curve { ax, ay, bx, by, x, y } => Ui.curve_to(
+                p, objc.CgPoint.new(x * k, y * k), objc.CgPoint.new(ax * k, ay * k), objc.CgPoint.new(bx * k, by * k),
+            ),
             .Close => Ui.close(p),
         }
     }
@@ -302,7 +313,7 @@ fn State.build(mut s: State, n: stage.Node<circulate.app.Msg>, host: Obj) -> (Ob
             let c = class_named(c"CirculateBox") ?? Ui.control_cls()
             let v = make(c)
             let inner = v
-            if split(n.style) {
+            if n.style.layered() {
                 inner = make(c)
                 Ui.set_bounds(v, objc.CgRect.new(0.0, 0.0, 100.0, 100.0))
                 Ui.set_frame(inner, objc.CgRect.new(0.0, 0.0, 100.0, 100.0))
@@ -318,7 +329,9 @@ fn State.build(mut s: State, n: stage.Node<circulate.app.Msg>, host: Obj) -> (Ob
                 Ui.insert(inner, glass, 0)
             }
             if n.slide is .Some(_) {
-                let g = Ui.autorelease(Ui.init_gesture(Ui.alloc(class_named(c"UILongPressGestureRecognizer") ?? Ui.tap_cls()), host, sel(c"slid:")))
+                let g = Ui.autorelease(Ui.init_gesture(
+                    Ui.alloc(class_named(c"UILongPressGestureRecognizer") ?? Ui.tap_cls()), host, sel(c"slid:"),
+                ))
                 Ui.set_path(g, number(0.0), ns("minimumPressDuration"))
                 Ui.add_gesture(v, g)
             } else if tv {
@@ -345,12 +358,14 @@ fn State.build(mut s: State, n: stage.Node<circulate.app.Msg>, host: Obj) -> (Ob
         },
         .Icon => {
             // The system's own button for playing on another screen; there is none on a TV.
-            if n.text == "airplay" { if class_named(c"AVRoutePickerView") is .Some(c) {
-                let v = make(c)
-                Ui.set_path(v, color(n.text_type.color), ns("tintColor"))
-                Ui.set_path(v, color(circulate.app.look(s.app).tint), ns("activeTintColor"))
-                return (v, v)
-            } }
+            if n.text == "airplay" {
+                if class_named(c"AVRoutePickerView") is .Some(c) {
+                    let v = make(c)
+                    Ui.set_path(v, color(n.text_type.color), ns("tintColor"))
+                    Ui.set_path(v, color(circulate.app.look(s.app).tint), ns("activeTintColor"))
+                    return (v, v)
+                }
+            }
             let v = make(Ui.view_cls())
             Ui.set_touchable(v, false)
             (v, v)
@@ -373,7 +388,10 @@ fn State.build(mut s: State, n: stage.Node<circulate.app.Msg>, host: Obj) -> (Ob
 /// Says what a view is: whose it is, whether it can be pressed, and what assistive technology calls it.
 fn mark(v: Obj, n: stage.Node<circulate.app.Msg>) needs { Ui } {
     let live = n.tap is .Some(_) || n.slide is .Some(_) || n.kind is .Field || n.flow is .ScrollX | .ScrollY
-    let bits: i64 = (if live { LIVE } else { 0i64 }) | (if n.style.ghost && !live { GHOST } else { 0i64 }) | (if n.style.hover is .Lift { LIFTS } else { 0i64 })
+    let ghost = n.style.ghost && !live
+    let bits: i64 = (if live { LIVE } else { 0i64 })
+        | (if ghost { GHOST } else { 0i64 })
+        | (if n.style.hover is .Lift { LIFTS } else { 0i64 })
     Ui.set_tag(v, n.id.to_i64() | bits)
     if n.slide is .Some(_) {
         Ui.set_spoken(v, true)
@@ -385,6 +403,9 @@ fn mark(v: Obj, n: stage.Node<circulate.app.Msg>) needs { Ui } {
     } else if n.kind is .Image && n.hint != "" {
         Ui.set_spoken(v, true)
         Ui.set_label(v, ns(n.hint))
+    } else if n.kind is .Box {
+        // It may have been a button until now, and would keep what is in it from being read.
+        Ui.set_spoken(v, false)
     }
 }
 
@@ -420,7 +441,9 @@ fn State.field(mut s: State, v: Obj, n: stage.Node<circulate.app.Msg>) needs { U
         return
     }
     Ui.set_text_alignment(v, match t.align { .Center => 1, .End => 2, _ => 0 })
-    Ui.set_placeholder(v, Ui.autorelease(Ui.init_styled(Ui.alloc(Ui.styled_cls()), ns(n.hint), dict([("NSFont", f), ("NSColor", color(t.color.fade(0.42)))]))))
+    Ui.set_placeholder(v, Ui.autorelease(
+        Ui.init_styled(Ui.alloc(Ui.styled_cls()), ns(n.hint), dict([("NSFont", f), ("NSColor", color(t.color.fade(0.42)))])),
+    ))
     for left in [true, false] {
         let room = make(Ui.view_cls())
         Ui.set_frame(room, objc.CgRect.new(0.0, 0.0, (if left { n.style.pad.left } else { n.style.pad.right }).to_f64(), 10.0))
@@ -499,7 +522,11 @@ fn State.draw(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.Bl
                 if n.style.ease > 0 { ease(n.style.ease, Ui.once({ => put(v, place, scrolls) })) } else { put(v, place, scrolls) }
                 // Corners, torn edges, shadows and slanted light all depend on the size.
                 let sized = n.style.fill is .Glow { .. } | .Fade { .. } | .Blend { .. } | .Hatch { .. }
-                if n.kind is .Box { if sized || n.style.torn || n.style.shadow != .None || n.style.radius > 0.0 { dress(v, s.room(id) ?? v, suit(n), false) } }
+                if n.kind is .Box {
+                    if sized || n.style.torn || n.style.shadow != .None || n.style.radius > 0.0 {
+                        dress(v, s.room(id) ?? v, suit(n), false)
+                    }
+                }
             },
             .Paint { id, at } => {
                 let n = s.screen.nodes[at.to_u64()]
@@ -536,13 +563,19 @@ fn State.draw(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.Bl
             },
         }
     }
-    for id in restore { if s.screen.find(id) is .Some(i) {
-        let at = s.screen.offset(s.screen.nodes[i].key)
-        if at.0 != 0.0 || at.1 != 0.0 { if s.views.lookup(id) is .Some(v) { Ui.scroll_to(v, objc.CgPoint.new(at.0.to_f64(), at.1.to_f64()), false) } }
-    } }
+    for id in restore {
+        if s.screen.find(id) is .Some(i) {
+            let at = s.screen.offset(s.screen.nodes[i].key)
+            if at.0 != 0.0 || at.1 != 0.0 {
+                if s.views.lookup(id) is .Some(v) { Ui.scroll_to(v, objc.CgPoint.new(at.0.to_f64(), at.1.to_f64()), false) }
+            }
+        }
+    }
     if gone || s.ways.len() != s.screen.nodes.len() { s.settle() }
     if s.center != "" {
-        if s.screen.center(s.center) is .Some(to) { if s.views.lookup(to.0) is .Some(v) { Ui.scroll_to(v, objc.CgPoint.new(0.0, to.1.to_f64()), true) } }
+        if s.screen.center(s.center) is .Some(to) {
+            if s.views.lookup(to.0) is .Some(v) { Ui.scroll_to(v, objc.CgPoint.new(0.0, to.1.to_f64()), true) }
+        }
         s.center = ""
     }
     s.look_after(focus)

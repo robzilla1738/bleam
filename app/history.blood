@@ -17,10 +17,13 @@ pub fn history(mut v: stage.Ui<Msg>, a: App, l: Look) {
                     v.col(stage.Style { gap: (if l.form is .Tv { 20.0f32 } else { 8.0f32 }) * l.k }) { mut v =>
                         for i in 0..h.entries.len() { viewing(mut v, a, l, h.entries[i], i == 0) }
                     }
-                    if h.more { v.row(stage.Style { justify: .Center, pad: stage.all(12.0 * l.k) }) { mut v => spinner(mut v, 24.0 * l.k, l.faint) } }
+                    if h.more {
+                        v.row(stage.Style { justify: .Center, pad: stage.all(12.0 * l.k) }) { mut v => spinner(mut v, 24.0 * l.k, l.faint) }
+                    }
                     v.row(stage.Style {}) { mut v =>
                         button(mut v, l, .Quiet, "", "Clear all of it", .Open(.Confirm {
-                            title: "Clear your history?", text: "Titles stay marked as watched, and you keep your place in each.", yes: "Clear it", then: .DropViewing(0),
+                            title: "Clear your history?", text: "Titles stay marked as watched, and you keep your place in each.",
+                            yes: "Clear it", then: .DropViewing(0),
                         }))
                     }
                 },
@@ -40,7 +43,10 @@ priv fn viewing(mut v: stage.Ui<Msg>, a: App, l: Look, x: circulate.api.Viewing,
             grow: 1.0, gap: 16.0 * l.k, pad: stage.all(8.0 * l.k), align: .Center, hover: .Fill(l.ink.fade(0.07)), ease: 140,
         }) { mut v =>
             // Where they are in it now says nothing about that evening.
-            frame(mut v, a, o, circulate.api.Card { position: 0, watched: false, unwatched: 0, ..c.clone() }, (if small { 112.0f32 } else { 156.0f32 }) * l.k, false)
+            frame(
+                mut v, a, o, circulate.api.Card { position: 0, watched: false, unwatched: 0, ..c.clone() },
+                (if small { 112.0f32 } else { 156.0f32 }) * l.k, false,
+            )
             v.col(stage.Style { grow: 1.0, gap: 3.0 }) { mut v =>
                 let names = named(c)
                 v.text(names.0, one_line(l.strong()))

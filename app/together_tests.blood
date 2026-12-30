@@ -1,12 +1,15 @@
 /// Watching together, from one player's side.
 namespace circulate.app
 
-fn watcher(name: str, state: str, you: bool) -> circulate.api.Watcher { circulate.api.Watcher { name: name.clone(), hue: 3, state: state.clone(), you } }
+fn watcher(name: str, state: str, you: bool) -> circulate.api.Watcher {
+    circulate.api.Watcher { name: name.clone(), hue: 3, state: state.clone(), you }
+}
 
 /// A room showing film 4, where Bo already is.
 fn some_room(rev: i64, position: i64, running: bool) -> circulate.api.Room {
     circulate.api.Room {
-        id: "ROOM", item: card(4, "One"), going: running, running, position, speed: 100, rev, people: [watcher("Bo", "ready", false), watcher("Ada", "ready", true)],
+        id: "ROOM", item: card(4, "One"), going: running, running, position, speed: 100, rev,
+        people: [watcher("Bo", "ready", false), watcher("Ada", "ready", true)],
     }
 }
 
@@ -14,7 +17,9 @@ fn some_room(rev: i64, position: i64, running: bool) -> circulate.api.Room {
 fn joined(position: i64, running: bool) -> App {
     let a = signed_in()
     let fx = a.step(.Join("ROOM"))
-    let came = answer(mut a, fx, "/api/together/ROOM/join", 200, std.json.encode(circulate.api.Joined { key: "k", room: some_room(1, position, running) }))
+    let came = answer(mut a, fx, "/api/together/ROOM/join", 200, std.json.encode(
+        circulate.api.Joined { key: "k", room: some_room(1, position, running) },
+    ))
     let opened = answer(mut a, came, "/api/play", 200, play_info(.Some(card(5, "Two"))))
     // In a room that stands still it loads without starting.
     let waits = false
@@ -32,7 +37,9 @@ fn later(mut a: App, ms: i64, position: i64) -> Vec<Effect> {
 }
 
 fn told(fx: Vec<Effect>, what: str) -> bool {
-    for f in fx { if f is .Send { url, body, .. } { if url.ends_with("/api/together/ROOM") && body.contains("\"what\":\"$what\"") { return true } } }
+    for f in fx {
+        if f is .Send { url, body, .. } { if url.ends_with("/api/together/ROOM") && body.contains("\"what\":\"$what\"") { return true } }
+    }
     false
 }
 
@@ -86,7 +93,9 @@ test "a jump takes everyone, and a player on its own can't drag the others back"
 
 test "it waits for someone who has to catch up, and says for whom" {
     let a = joined(100_000, true)
-    let waits = circulate.api.Room { going: true, people: [watcher("Bo", "waiting", false), watcher("Ada", "ready", true)], ..some_room(2, 100_400, false) }
+    let waits = circulate.api.Room {
+        going: true, people: [watcher("Bo", "waiting", false), watcher("Ada", "ready", true)], ..some_room(2, 100_400, false),
+    }
     let held = hears(mut a, waits)
     assert held.contains(Effect.Hold) && a.awaited() == "Waiting for Bo" && a.playing[0].phase == .Waiting
     let go = hears(mut a, some_room(3, 100_400, true))
@@ -97,7 +106,9 @@ test "the next episode comes for everyone" {
     let a = joined(590_000, true)
     let next = a.step(.Next)
     assert told(next, "next") && !sends(next, "/api/play")
-    let moved = answer(mut a, next, "/api/together/ROOM", 200, std.json.encode(circulate.api.Room { item: card(5, "Two"), ..some_room(2, 0, false) }))
+    let moved = answer(mut a, next, "/api/together/ROOM", 200, std.json.encode(
+        circulate.api.Room { item: card(5, "Two"), ..some_room(2, 0, false) },
+    ))
     assert sends(moved, "/api/play")
 }
 
@@ -107,7 +118,9 @@ test "a player that was away comes back in, and one whose room closed plays on a
     for x in a.requests { if x.want is .Followed(_) { id = x.id } }
     let away = a.step(.Reply { id, status: 409, body: "{\"error\":\"You left this room.\"}" })
     assert sends(away, "/api/together/ROOM/join")
-    let _ = answer(mut a, away, "/api/together/ROOM/join", 200, std.json.encode(circulate.api.Joined { key: "k2", room: some_room(7, 101_000, true) }))
+    let _ = answer(mut a, away, "/api/together/ROOM/join", 200, std.json.encode(
+        circulate.api.Joined { key: "k2", room: some_room(7, 101_000, true) },
+    ))
     assert a.together[0].key == "k2"
     for x in a.requests { if x.want is .Followed(_) { id = x.id } }
     let _ = a.step(.Reply { id, status: 404, body: "{\"error\":\"This room is closed.\"}" })

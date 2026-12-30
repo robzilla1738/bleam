@@ -67,17 +67,24 @@ priv fn data_dir(args: Vec<str>) -> str needs { std.sys.Env, std.sys.Fs } {
 
 /// Stands between an agent and a server.
 priv fn bridge(args: Vec<str>) -> u8
-    needs { http.HostLookup, std.sys.Clock, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots, std.tasks.Tasks, tls.Tls }
+    needs {
+        http.HostLookup, std.sys.Clock, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.TlsRoots,
+        std.tasks.Tasks, tls.Tls,
+    }
 {
     let server = option(args, "--server", std.sys.Env.var("CIRCULATE_SERVER") ?? "")
     let key = option(args, "--key", std.sys.Env.var("CIRCULATE_KEY") ?? "")
     if server == "" || key == "" {
-        std.sys.Stdio.eprintln("Say which server, and give the key you made there: circulate mcp --server http://192.168.1.20:8420 --key circulate_...")
+        std.sys.Stdio.eprintln(
+            "Say which server, and give the key you made there: circulate mcp --server http://192.168.1.20:8420 --key circulate_...",
+        )
         return 2
     }
     let b = circulate.server.bridge.Bridge { address: circulate.server.bridge.door_of(server), key }
     // Someone typed where to go, and at home that is a private address without a certificate.
-    provide { http.Client.Reactor(http.ClientReactorConfig { allow_http: true, allow_private_ips: true, ..http.ClientReactorConfig.default() }) } {
+    provide {
+        http.Client.Reactor(http.ClientReactorConfig { allow_http: true, allow_private_ips: true, ..http.ClientReactorConfig.default() }),
+    } {
         circulate.server.bridge.run(mut b) catch { std.sys.IoError { .. } => return 1 }
     }
     0
@@ -118,7 +125,10 @@ priv fn supervise(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Process, 
 }
 
 priv fn work(args: Vec<str>) -> u8
-    needs { http.Client, std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, std.tasks.Tasks }
+    needs {
+        http.Client, std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random,
+        std.sys.Stdio, std.tasks.Tasks,
+    }
 {
     let data = data_dir(args)
     let own = std.sys.Process.self_path() ?? "circulate"
@@ -128,7 +138,9 @@ priv fn work(args: Vec<str>) -> u8
         std.sys.Stdio.eprintln("--port needs a number from 1 to 65535.")
         return 1
     }
-    let o = circulate.server.serve.Options { data: data.clone(), web: option(args, "--web", beside), host: option(args, "--host", "0.0.0.0"), port: port.to_u16() }
+    let o = circulate.server.serve.Options {
+        data: data.clone(), web: option(args, "--web", beside), host: option(args, "--host", "0.0.0.0"), port: port.to_u16(),
+    }
     std.sys.Fs.make_dir_all(data) catch {
         _ => {
             std.sys.Stdio.eprintln("Circulate can't write to $data.")
@@ -137,7 +149,9 @@ priv fn work(args: Vec<str>) -> u8
     }
     started(o) catch {
         circulate.server.auth.Refused { message, .. } => std.sys.Stdio.eprintln(message),
-        std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("Circulate couldn't start on port $port ($kind). Another program may be using it; try --port."),
+        std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln(
+            "Circulate couldn't start on port $port ($kind). Another program may be using it; try --port.",
+        ),
         _ => std.sys.Stdio.eprintln("Circulate's database couldn't be opened. Is another Circulate running with the same data folder?"),
     }
     1
@@ -177,7 +191,9 @@ priv fn password(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.s
     0
 }
 
-priv fn reset(data: str, key: str) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error } {
+priv fn reset(data: str, key: str) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Random } fails {
+    circulate.server.auth.Refused, sql.Error
+} {
     let fresh = circulate.server.auth.code(12)?
     let hashed = circulate.server.auth.hash_password(fresh)?
     provide { sql.sqlite.Open("$data/circulate.db", readers: 1) } {

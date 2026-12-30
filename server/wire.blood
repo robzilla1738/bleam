@@ -105,7 +105,9 @@ priv fn Line.wait(mut l: Line, fd: std.os.Fd, writing: bool, limit: u64) -> bool
 pub fn talk(fd: std.os.Fd, answer: (Ask) -> Answer) needs { std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Clock } {
     std.sys.Net.set_nonblocking(fd, true) catch { std.sys.IoError { .. } => return }
     let poll = std.sys.Poll.open() catch { std.sys.IoError { .. } => return }
-    std.sys.Poll.register_fd(mut poll, fd.borrow(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable)) catch { std.sys.IoError { .. } => return }
+    std.sys.Poll.register_fd(mut poll, fd.borrow(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable)) catch {
+        std.sys.IoError { .. } => return
+    }
     let line = Line { poll, writing: false }
     let rx = std.bytes.Bytes.new()
     let scanned: u64 = 0
@@ -222,7 +224,9 @@ priv fn start(a: Answer, status: u16, length: u64, close: bool) -> std.bytes.Byt
     let tx = std.bytes.Bytes.with_capacity(512)
     tx.push_str("HTTP/1.1 $status ${http.reason(status)}\r\n")
     tx.push_bytes(http.date_header(std.sys.Clock.wall()))
-    tx.push_str("Content-Type: ${a.mime}\r\nContent-Length: $length\r\nCache-Control: ${a.cache}\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n")
+    tx.push_str(
+        "Content-Type: ${a.mime}\r\nContent-Length: $length\r\nCache-Control: ${a.cache}\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n",
+    )
     for h in a.headers { tx.push_str("${h.0}: ${h.1}\r\n") }
     if close { tx.push_str("Connection: close\r\n") }
     tx
@@ -246,7 +250,9 @@ priv fn push(mut line: Line, fd: std.os.Fd, tx: std.bytes.Bytes) -> bool needs {
 priv fn send_file(mut line: Line, fd: std.os.Fd, a: Answer, path: str, want: str, head_only: bool, close: bool) -> bool
     needs { std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Clock }
 {
-    let source = std.sys.Fs.open(path, .Read) catch { std.sys.IoError { .. } => return send(mut line, fd, refuse(404, "That file is gone."), "", head_only, close) }
+    let source = std.sys.Fs.open(path, .Read) catch {
+        std.sys.IoError { .. } => return send(mut line, fd, refuse(404, "That file is gone."), "", head_only, close)
+    }
     defer std.sys.Fs.close_quiet(move source)
     let size = std.sys.Fs.size(source) catch { std.sys.IoError { .. } => return false }
     let span = range(want, size)
@@ -281,7 +287,11 @@ priv fn send_file(mut line: Line, fd: std.os.Fd, a: Answer, path: str, want: str
 pub fn mime_of(path: str) -> str {
     match circulate.server.names.extension(path) {
         "mp4" | "m4v" => "video/mp4", "mov" => "video/quicktime", "webm" => "video/webm", "mkv" => "video/x-matroska",
-        "mp3" => "audio/mpeg", "m4a" | "m4b" | "alac" => "audio/mp4", "flac" => "audio/flac", "ogg" | "oga" | "opus" => "audio/ogg", "wav" => "audio/wav",
+        "mp3" => "audio/mpeg",
+        "m4a" | "m4b" | "alac" => "audio/mp4",
+        "flac" => "audio/flac",
+        "ogg" | "oga" | "opus" => "audio/ogg",
+        "wav" => "audio/wav",
         "aif" | "aiff" => "audio/aiff", "aac" => "audio/aac", "mka" => "audio/x-matroska",
         "html" => "text/html; charset=utf-8", "js" => "text/javascript; charset=utf-8", "css" => "text/css; charset=utf-8",
         "wasm" => "application/wasm", "svg" => "image/svg+xml", "png" => "image/png", "jpg" => "image/jpeg", "ico" => "image/x-icon",

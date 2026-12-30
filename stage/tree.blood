@@ -114,7 +114,8 @@ priv fn Ui.add<M>(mut v: Ui<M>, kind: Kind, flow: Flow, style: Style) -> u32 {
     let i = v.nodes.len().to_u32()
     let key = std.mem.replace(mut v.key, "")
     v.nodes.push(Node<M> {
-        kind, flow, key, style, text_type: Type { size: 16.0 }, text: "", hint: "", name: "", entry: .Text, tap: .None, change: .None, submit: .None, slide: .None,
+        kind, flow, key, style, text_type: Type { size: 16.0 }, text: "", hint: "", name: "", entry: .Text, tap: .None, change: .None,
+        submit: .None, slide: .None,
         near_end: .None, focus: false, on: false, parent: v.at, first: NONE, last: NONE, next: NONE,
         x: 0.0, y: 0.0, width: 0.0, height: 0.0, content_w: 0.0, content_h: 0.0, id: 0,
     })

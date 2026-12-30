@@ -3,12 +3,15 @@ namespace circulate.server.rooms
 /// A film someone already watched, and was in the middle of again.
 priv fn card() -> circulate.api.Card {
     circulate.api.Card {
-        id: 7, kind: "movie", title: "Paper Moons", library: 1, show: 0, show_title: "", season: 0, episode: 0, last_episode: 0, overview: "", year: 2020,
+        id: 7, kind: "movie", title: "Paper Moons", library: 1, show: 0, show_title: "", season: 0, episode: 0, last_episode: 0,
+        overview: "", year: 2020,
         poster: "", wide: "", tint: 0, glow: 0, duration: 100_000, position: 40_000, watched: true, unwatched: 0,
     }
 }
 
-priv fn person(id: i64, name: str) -> circulate.server.auth.Person { circulate.server.auth.Person { id, name: name.clone(), owner: false, hue: 200, can_download: false } }
+priv fn person(id: i64, name: str) -> circulate.server.auth.Person {
+    circulate.server.auth.Person { id, name: name.clone(), owner: false, hue: 200, can_download: false }
+}
 
 /// A room two players are in, both with their film on, at 10 seconds into it. The clock says 1,000.
 priv fn evening() -> Room {

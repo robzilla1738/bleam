@@ -24,7 +24,8 @@ fn record(lens: Lens, r: Row) -> circulate.api.Detail needs { sql.Db } fails { s
     if r.kind == "album" { alike.retain({ c => c.show != by }) }
     let sets = around(lens, id)?
     circulate.api.Detail {
-        card: card(lens.key, r), overview: r.overview.clone(), tagline: "", rating: more.rating.clone(), score: 0.0, studio: "", released: "", genres, cast: [], crew: [],
+        card: card(lens.key, r), overview: r.overview.clone(), tagline: "", rating: more.rating.clone(), score: 0.0, studio: "",
+        released: "", genres, cast: [], crew: [],
         files: media, seasons: [], episodes: [], albums: if by == 0 { [] } else { cards(lens.key, albums) }, tracks: inside,
         similar: alike, chapters: [], next: .None, in_list: false, collections: sets.0, within: sets.1,
     }

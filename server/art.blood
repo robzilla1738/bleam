@@ -57,13 +57,22 @@ pub fn from_stream(source: str, index: i64, out: str, kind: str) -> bool needs {
 pub fn from_frame(source: str, duration: i64, out: str) -> bool needs { std.sys.Fs, std.sys.Process } {
     let at = circulate.server.hls.seconds(duration / 5)
     // `thumbnail` picks the frame that differs most from a flat average, which avoids fades and black.
-    make(["-ss", at, "-i", "file:$source", "-map", "0:V:0", "-an", "-sn", "-vf", "thumbnail=48,scale='min(1920,iw*sar)':-2,setsar=1", "-frames:v", "1", "-q:v", "3"], out, 120)
+    make(
+        [
+            "-ss", at, "-i", "file:$source", "-map", "0:V:0", "-an", "-sn", "-vf", "thumbnail=48,scale='min(1920,iw*sar)':-2,setsar=1",
+            "-frames:v", "1", "-q:v", "3",
+        ],
+        out, 120,
+    )
 }
 
 /// The two colours of a stored picture.
 pub fn colours(path: str, seed: u64) -> circulate.server.palette.Palette needs { std.sys.Process } {
     let cmd = std.sys.command("ffmpeg")
-    for a in ["-v", "error", "-nostdin", "-i", "file:$path", "-vf", "scale=40:40:flags=area", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"] { cmd.args.push(a.clone()) }
+    for a in [
+        "-v", "error", "-nostdin", "-i", "file:$path", "-vf", "scale=40:40:flags=area", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt",
+        "rgb24", "-",
+    ] { cmd.args.push(a.clone()) }
     std.sys.timeout(mut cmd, 30_000_000_000)
     let out = std.sys.run_bytes(cmd, 65_536) catch { std.sys.IoError { .. } => return circulate.server.palette.fallback(seed) }
     if out.stdout.len() < 4_800 { return circulate.server.palette.fallback(seed) }

@@ -4,15 +4,22 @@ namespace circulate.app
 /// A box for one part of the open form.
 pub fn entry(mut v: stage.Ui<Msg>, l: Look, label: str, b: Box, value: str, hint: str, kind: stage.Entry = .Text, focus: bool = false) {
     v.keyed("box-$label")
-    field(mut v, l, label, stage.Input { value: value.clone(), hint: hint.clone(), entry: kind, change: Msg.Type(b, ""), label: label.clone(), submit: .Some(Msg.Submit), focus })
+    field(mut v, l, label, stage.Input {
+        value: value.clone(), hint: hint.clone(), entry: kind, change: Msg.Type(b, ""), label: label.clone(), submit: .Some(Msg.Submit),
+        focus,
+    })
 }
 
 /// A quiet page with one thing to do, lit from a projector in the corner.
 fn booth(mut v: stage.Ui<Msg>, l: Look, key: str, wide: f32, f: (mut stage.Ui<Msg>) -> ()) {
     v.scroll(key, stage.Style { w: .Full, h: .Full }, .None) { mut v =>
         v.stack(stage.Style { min_h: l.h }) { mut v =>
-            v.stack(stage.Style { pin: stage.cover(), fill: .Glow { x: 0.04, y: 0.02, reach: 0.95, from: l.smoke().fade(0.55), to: l.smoke().fade(0.0) } }) { _ => }
-            v.col(stage.Style { min_h: l.h, align: .Center, justify: .Center, pad: stage.edges(l.top + 40.0, l.gutter, l.bottom + 40.0, l.gutter) }) { mut v =>
+            v.stack(stage.Style {
+                pin: stage.cover(), fill: .Glow { x: 0.04, y: 0.02, reach: 0.95, from: l.smoke().fade(0.55), to: l.smoke().fade(0.0) },
+            }) { _ => }
+            v.col(stage.Style {
+                min_h: l.h, align: .Center, justify: .Center, pad: stage.edges(l.top + 40.0, l.gutter, l.bottom + 40.0, l.gutter),
+            }) { mut v =>
                 v.col(stage.Style { w: .Px((l.w - l.gutter * 2.0).min(wide * l.k)), gap: 22.0 * l.k, enter: .Rise }) { mut v => f(mut v) }
             }
         }
@@ -69,12 +76,21 @@ priv fn found(mut v: stage.Ui<Msg>, l: Look, n: Near, focus: bool) {
 
 pub fn setup(mut v: stage.Ui<Msg>, a: App, l: Look) {
     booth(mut v, l, "setup", 440.0) { mut v =>
-        intro(mut v, l, "Your films, on your terms", "Name this server and make the owner's account. You'll add libraries and invite people next.")
+        intro(
+            mut v, l, "Your films, on your terms",
+            "Name this server and make the owner's account. You'll add libraries and invite people next.",
+        )
         entry(mut v, l, "Server name", .ServerName, a.forms.server_name, "The Attic", .Text, true)
         entry(mut v, l, "Your name", .Name, a.forms.name, "")
         entry(mut v, l, "Password", .Password, a.forms.password, "At least 8 characters", .Secret)
         send_button(mut v, a, l, "Start Circulate")
-        if a.info is .Some(i) { if !i.ffmpeg { trouble(mut v, l, "FFmpeg isn't installed on the server. Files that this screen can't play as they are won't play until it is.") } }
+        if a.info is .Some(i) {
+            if !i.ffmpeg {
+                trouble(
+                    mut v, l, "FFmpeg isn't installed on the server. Files that this screen can't play as they are won't play until it is.",
+                )
+            }
+        }
     }
 }
 
@@ -96,7 +112,11 @@ pub fn join(mut v: stage.Ui<Msg>, a: App, l: Look, code: str) {
     booth(mut v, l, "join", 440.0) { mut v =>
         match a.welcome {
             .Ready(w) => {
-                let what = if w.libraries.len() > 0 { "${w.from} is sharing ${std.text.join(w.libraries, ", ")} with you." } else { "${w.from} invited you." }
+                let what = if w.libraries.len() > 0 {
+                    "${w.from} is sharing ${std.text.join(w.libraries, ", ")} with you."
+                } else {
+                    "${w.from} invited you."
+                }
                 intro(mut v, l, "Come in to ${w.server}", if w.note != "" { "$what “${w.note}”" } else { what })
                 entry(mut v, l, "Your name", .Name, a.forms.name, "", .Text, true)
                 entry(mut v, l, "Password", .Password, a.forms.password, "At least 8 characters", .Secret)
@@ -119,13 +139,17 @@ pub fn join(mut v: stage.Ui<Msg>, a: App, l: Look, code: str) {
 /// A TV's sign-in: a code to type on a phone, so nobody spells out a password with a remote.
 pub fn pair(mut v: stage.Ui<Msg>, a: App, l: Look) {
     booth(mut v, l, "pair", 620.0) { mut v =>
-        intro(mut v, l, "Sign in with your phone", "Open ${a.base()}/link on a phone or computer where you're signed in, and type this code.")
+        intro(
+            mut v, l, "Sign in with your phone", "Open ${a.base()}/link on a phone or computer where you're signed in, and type this code.",
+        )
         v.row(stage.Style { gap: 14.0 * l.k, align: .Center }) { mut v =>
             if a.pair is .Some(p) {
                 for c in p.code.chars() {
                     let letter = ""
                     std.text.push_char(mut letter, c)
-                    v.row(stage.Style { w: .Px(66.0 * l.k), h: .Px(84.0 * l.k), fill: .Flat(l.ink.fade(0.10)), align: .Center, justify: .Center }) { mut v => v.text(letter, l.display(58.0)) }
+                    v.row(stage.Style {
+                        w: .Px(66.0 * l.k), h: .Px(84.0 * l.k), fill: .Flat(l.ink.fade(0.10)), align: .Center, justify: .Center,
+                    }) { mut v => v.text(letter, l.display(58.0)) }
                 }
             } else { spinner(mut v, 40.0 * l.k, l.faint) }
         }
@@ -163,13 +187,16 @@ pub fn line(mut v: stage.Ui<Msg>, l: Look, title: str, under: str, lead: (mut st
 
 /// The page's column: full width on a phone, a readable measure elsewhere.
 pub fn column(mut v: stage.Ui<Msg>, l: Look, f: (mut stage.Ui<Msg>) -> ()) {
-    v.col(stage.Style { pad: stage.sides(l.gutter, 0.0), max_w: 860.0 * l.k + l.gutter * 2.0, w: .Full, gap: 44.0 * l.k }) { mut v => f(mut v) }
+    v.col(stage.Style { pad: stage.sides(l.gutter, 0.0), max_w: 860.0 * l.k + l.gutter * 2.0, w: .Full, gap: 44.0 * l.k }) { mut v =>
+        f(mut v)
+    }
 }
 
 /// A way to another page, with a word about what is there.
 priv fn door(mut v: stage.Ui<Msg>, l: Look, icon: str, title: str, about: str, send: Msg) {
     v.tap(stage.Tap { send: send.clone(), label: title.clone() }, stage.Style {
-        pad: stage.all(18.0 * l.k), gap: 14.0 * l.k, align: .Center, fill: .Flat(l.ink.fade(0.05)), hover: .Fill(l.ink.fade(0.11)), ease: 140,
+        pad: stage.all(18.0 * l.k), gap: 14.0 * l.k, align: .Center, fill: .Flat(l.ink.fade(0.05)), hover: .Fill(l.ink.fade(0.11)),
+        ease: 140,
     }) { mut v =>
         v.icon(icon, 22.0 * l.k, l.tint)
         v.col(stage.Style { grow: 1.0, gap: 2.0 }) { mut v =>
@@ -189,15 +216,25 @@ pub fn you(mut v: stage.Ui<Msg>, a: App, l: Look) {
                 face(mut v, u.name, u.hue, 68.0 * l.k)
                 v.col(stage.Style { grow: 1.0, gap: 3.0 }) { mut v =>
                     v.text(u.name, one_line(l.display(52.0)))
-                    v.text(match a.info { .Some(i) => if u.owner { "Owner of ${i.name}" } else { "Watching from ${i.name}" }, .None => "" }, one_line(l.body()))
+                    v.text(
+                        match a.info { .Some(i) => if u.owner { "Owner of ${i.name}" } else { "Watching from ${i.name}" }, .None => "" },
+                        one_line(l.body()),
+                    )
                 }
             }
             v.col(stage.Style { gap: 10.0 * l.k }) { mut v =>
-                if u.owner && l.form is .Phone { door(mut v, l, "server", "Manage the server", "Libraries, people and links", .Go(.Server(.Activity))) }
+                if u.owner && l.form is .Phone {
+                    door(mut v, l, "server", "Manage the server", "Libraries, people and links", .Go(.Server(.Activity)))
+                }
                 door(mut v, l, "history", "History", "What you watched, and when", .Go(.History))
             }
-            section(mut v, l, "Playback quality", "Original plays your files untouched whenever this screen can. Choose less on a slow connection.") { mut v =>
-                v.row(stage.Style { gap: l.apart(), wrap: true }) { mut v => for q in [0i64, 2160, 1080, 720, 480] { choice(mut v, l, quality_name(q), a.saved.quality == q, .Quality(q)) } }
+            section(
+                mut v, l, "Playback quality",
+                "Original plays your files untouched whenever this screen can. Choose less on a slow connection.",
+            ) { mut v =>
+                v.row(stage.Style { gap: l.apart(), wrap: true }) { mut v =>
+                    for q in [0i64, 2160, 1080, 720, 480] { choice(mut v, l, quality_name(q), a.saved.quality == q, .Quality(q)) }
+                }
             }
             section(mut v, l, "Colour", "Red everywhere, or on each page the colour of what it is about.") { mut v =>
                 v.row(stage.Style { gap: l.apart(), wrap: true }) { mut v =>
@@ -226,16 +263,30 @@ pub fn you(mut v: stage.Ui<Msg>, a: App, l: Look) {
                 v.col(stage.Style { gap: 6.0 }) { mut v =>
                     for d in a.devices {
                         v.keyed("d${d.id}")
-                        line(mut v, l, d.name, if d.current { "This one" } else { "Last used ${ago(d.seen_at, a.env.now)}" }, { mut v => v.icon("device", 22.0 * l.k, l.soft) }) { mut v =>
-                            if !d.current { button(mut v, l, .Plain, "", "Sign out", .Open(.Confirm { title: "Sign out ${d.name}?", text: "It will need the password to come back.", yes: "Sign it out", then: .DropDevice(d.id) })) }
+                        line(mut v, l, d.name, if d.current { "This one" } else { "Last used ${ago(d.seen_at, a.env.now)}" }, { mut v =>
+                            v.icon("device", 22.0 * l.k, l.soft)
+                        }) { mut v =>
+                            if !d.current {
+                                button(mut v, l, .Plain, "", "Sign out", .Open(.Confirm {
+                                    title: "Sign out ${d.name}?", text: "It will need the password to come back.", yes: "Sign it out",
+                                    then: .DropDevice(d.id),
+                                }))
+                            }
                         }
                     }
                 }
             }
             agents_section(mut v, a, l)
             v.row(stage.Style { gap: 10.0 * l.k }) { mut v =>
-                button(mut v, l, .Quiet, "", "Sign out", .Open(.Confirm { title: "Sign out?", text: "Your list and your place in every title stay on the server.", yes: "Sign out", then: .SignOut }))
-                if a.env.origin == "" { button(mut v, l, .Plain, "", "Another server", .Open(.Confirm { title: "Go to another server?", text: "This signs you out here first.", yes: "Sign out", then: .Elsewhere })) }
+                button(mut v, l, .Quiet, "", "Sign out", .Open(.Confirm {
+                    title: "Sign out?", text: "Your list and your place in every title stay on the server.", yes: "Sign out",
+                    then: .SignOut,
+                }))
+                if a.env.origin == "" {
+                    button(mut v, l, .Plain, "", "Another server", .Open(.Confirm {
+                        title: "Go to another server?", text: "This signs you out here first.", yes: "Sign out", then: .Elsewhere,
+                    }))
+                }
             }
         }
         v.gap(l.foot())

@@ -8,7 +8,10 @@ priv const ANSWER: i64 = 8_000
 priv const KEPT: i64 = 10_000
 
 /// `/api/screens/…`. The second segment is a screen's id, or missing for all of them.
-priv fn screens(ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller, lens: circulate.server.catalog.Lens, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.server.wire.Answer
+priv fn screens(
+    ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller, lens: circulate.server.catalog.Lens,
+    hub: std.sync.Mutex<circulate.server.hub.State>,
+) -> circulate.server.wire.Answer
     needs { sql.Db, std.sys.Clock, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error }
 {
     let id = seg(ask, 2)
@@ -27,7 +30,11 @@ priv fn screens(ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller
         } else { circulate.server.wire.json(order(id, body<circulate.api.ScreenAsk>(ask)?, me, lens, hub)?) },
         .Put => {
             let d = body<circulate.api.ScreenState>(ask)?
-            let card: Option<circulate.api.Card> = if d.item > 0 { .Some(circulate.server.catalog.card(lens.key, circulate.server.catalog.item(lens, d.item)?)) } else { .None }
+            let card: Option<circulate.api.Card> = if d.item > 0 {
+                .Some(circulate.server.catalog.card(lens.key, circulate.server.catalog.item(lens, d.item)?))
+            } else {
+                .None
+            }
             let there = hub.with({ mut s =>
                 let .Some(i) = circulate.server.screens.of(s.screens, id, user) else { return false }
                 s.screens[i].say(d, card, now)
@@ -84,7 +91,10 @@ priv fn attend(id: str, user: i64, rev: i64, hub: std.sync.Mutex<circulate.serve
 }
 
 /// Tells an app to do something, and answers how it is once it did, or once that takes too long.
-priv fn order(id: str, d: circulate.api.ScreenAsk, me: circulate.server.auth.Caller, lens: circulate.server.catalog.Lens, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.api.Screens
+priv fn order(
+    id: str, d: circulate.api.ScreenAsk, me: circulate.server.auth.Caller, lens: circulate.server.catalog.Lens,
+    hub: std.sync.Mutex<circulate.server.hub.State>,
+) -> circulate.api.Screens
     needs { sql.Db, std.sys.Clock } fails { circulate.server.auth.Refused, sql.Error }
 {
     let user = me.person.id
@@ -133,7 +143,9 @@ priv fn lined_up(d: circulate.api.ScreenAsk, lens: circulate.server.catalog.Lens
     }
     if d.items.len() > 0 {
         let cards: Vec<circulate.api.Card> = []
-        for i in 0..d.items.len() { if i < 500 { cards.push(circulate.server.catalog.card(lens.key, circulate.server.catalog.item(lens, d.items[i])?)) } }
+        for i in 0..d.items.len() {
+            if i < 500 { cards.push(circulate.server.catalog.card(lens.key, circulate.server.catalog.item(lens, d.items[i])?)) }
+        }
         let at = (cards.find_index({ c => c.id == d.item }) ?? 0).to_i64()
         return (cards, at)
     }

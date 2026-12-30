@@ -4,7 +4,10 @@ namespace circulate.server.routes
 @derive(sql.Row)
 priv struct ShareRow { token: str, item: i64, user: i64, created_at: i64, expires_at: i64, views: i64, max_views: i64 }
 
-priv fn shares(ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller, lens: circulate.server.catalog.Lens, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.server.wire.Answer
+priv fn shares(
+    ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller, lens: circulate.server.catalog.Lens,
+    hub: std.sync.Mutex<circulate.server.hub.State>,
+) -> circulate.server.wire.Answer
     needs { sql.Db, std.sys.Clock, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error }
 {
     let now = circulate.server.schema.now()
@@ -65,10 +68,14 @@ priv fn shared(ask: circulate.server.wire.Ask, site: Site) -> circulate.server.w
     d.collections = []
     d.within = []
     d.files = []
-    circulate.server.wire.json(circulate.api.Shared { server: server_name()?, from: circulate.server.auth.person(s.0.user)?.name.clone(), detail: d, expires_at: s.0.expires_at })
+    circulate.server.wire.json(circulate.api.Shared {
+        server: server_name()?, from: circulate.server.auth.person(s.0.user)?.name.clone(), detail: d, expires_at: s.0.expires_at,
+    })
 }
 
-priv fn play_shared(ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.server.wire.Answer
+priv fn play_shared(
+    ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>,
+) -> circulate.server.wire.Answer
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random } fails { circulate.server.auth.Refused, sql.Error }
 {
     let r = body<circulate.api.PlayRequest>(ask)?

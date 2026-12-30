@@ -9,10 +9,15 @@ priv const LINGER: i64 = 3_200
 /// The app as it starts, and what to do first.
 pub fn start(env: Env, saved: Saved) -> (App, Vec<Effect>) {
     let a = App {
-        env: env.clone(), saved: saved.clone(), info: .None, nearby: [], browsing: false, me: .None, pages: [.Start], forms: Forms {}, sheet: .None, toast: .None,
-        playing: [], together: [], wire: [], away: false, rooms: .Waiting, queue: [], turn: 0, straight: [], loops: .Off, ahead: .None, words: .Waiting, side: .Cover, opening: .None, scrolled: false, home: .Waiting, hero: 0, hero_since: env.now, libraries: [], grids: [], titles: [],
-        title_error: "", results: .Waiting, list: .Waiting, collections: [], opened: [], history: .Waiting, arranging: false, shared: .Waiting, welcome: .Waiting, pair: .None, activity: .None, people: [],
-        invites: [], shares: [], settings: .None, devices: [], agents: [], knock: .Waiting, answered: .None, folder: .None, requests: [], next_request: 1, ticked: env.now, dirty: true,
+        env: env.clone(), saved: saved.clone(), info: .None, nearby: [], browsing: false, me: .None, pages: [.Start], forms: Forms {},
+        sheet: .None, toast: .None,
+        playing: [], together: [], wire: [], away: false, rooms: .Waiting, queue: [], turn: 0, straight: [], loops: .Off, ahead: .None,
+        words: .Waiting, side: .Cover, opening: .None, scrolled: false, home: .Waiting, hero: 0, hero_since: env.now, libraries: [],
+        grids: [], titles: [],
+        title_error: "", results: .Waiting, list: .Waiting, collections: [], opened: [], history: .Waiting, arranging: false,
+        shared: .Waiting, welcome: .Waiting, pair: .None, activity: .None, people: [],
+        invites: [], shares: [], settings: .None, devices: [], agents: [], knock: .Waiting, answered: .None, folder: .None, requests: [],
+        next_request: 1, ticked: env.now, dirty: true,
     }
     let fx: Vec<Effect> = []
     if env.origin != "" { a.saved.server = env.origin.clone() }
@@ -39,7 +44,9 @@ fn App.waiting_for(a: App, want: Want) -> bool {
 }
 
 fn App.say(mut a: App, text: str, bad: bool) {
-    a.toast = .Some(Toast { text: text.clone(), bad, icon: if bad { "warning" } else { "check" }, until: a.env.now + (if bad { 6 } else { 3 }) * SECOND })
+    a.toast = .Some(Toast {
+        text: text.clone(), bad, icon: if bad { "warning" } else { "check" }, until: a.env.now + (if bad { 6 } else { 3 }) * SECOND,
+    })
 }
 
 /// Whether something is playing.
@@ -58,10 +65,21 @@ pub fn App.picture(a: App, path: str, points: f32) -> str {
 
 pub fn path_of(p: Page) -> str {
     match p {
-        .Library(id) => "/library/$id", .Title(id) => "/title/$id", .Search => "/search", .List => "/list", .You => "/you", .History => "/history",
+        .Library(id) => "/library/$id",
+        .Title(id) => "/title/$id",
+        .Search => "/search",
+        .List => "/list",
+        .You => "/you",
+        .History => "/history",
         .Collections => "/collections", .Collection(id) => "/collection/$id", .Now => "/playing",
         .Join(code) => "/join/$code", .Shared(token) => "/s/$token", .Allow(question) => "/allow/$question",
-        .Server(t) => match t { .Activity => "/server", .Libraries => "/server/libraries", .People => "/server/people", .Sharing => "/server/sharing", .Settings => "/server/settings" },
+        .Server(t) => match t {
+            .Activity => "/server",
+            .Libraries => "/server/libraries",
+            .People => "/server/people",
+            .Sharing => "/server/sharing",
+            .Settings => "/server/settings",
+        },
         _ => "/",
     }
 }
@@ -73,10 +91,17 @@ pub fn page_of(path: str) -> Page {
     let id = if parts.len() > 1 { std.num.parse_i64(parts[1]) ?? 0 } else { 0 }
     let word = if parts.len() > 1 { parts[1].clone() } else { "" }
     match parts[0] {
-        "library" => .Library(id), "title" => .Title(id), "search" => .Search, "list" => .List, "you" | "link" => .You, "history" => .History,
+        "library" => .Library(id),
+        "title" => .Title(id),
+        "search" => .Search,
+        "list" => .List,
+        "you" | "link" => .You,
+        "history" => .History,
         "collections" => .Collections, "collection" => .Collection(id), "playing" => .Now,
         "join" => .Join(word), "s" => .Shared(word), "allow" => .Allow(word),
-        "server" => .Server(match word { "libraries" => .Libraries, "people" => .People, "sharing" => .Sharing, "settings" => .Settings, _ => .Activity }),
+        "server" => .Server(
+            match word { "libraries" => .Libraries, "people" => .People, "sharing" => .Sharing, "settings" => .Settings, _ => .Activity },
+        ),
         _ => .Home,
     }
 }
@@ -249,8 +274,14 @@ fn App.fill_grid(mut a: App, mut fx: Vec<Effect>, id: i64, again: bool) {
     let genre = ""
     std.url.encode_component(mut genre, a.grids[i].genre)
     // Coming back to a long grid asks for all of it, so the place in it isn't lost.
-    let limit = if again && a.grids[i].items.len() > 60 { if a.grids[i].items.len() > 200 { 200u64 } else { a.grids[i].items.len() } } else { 60u64 }
-    let q = "${if a.grids[i].kind == "" { "" } else { "kind=${a.grids[i].kind}&" }}sort=${a.grids[i].sort}&genre=$genre&unwatched=${if a.grids[i].unwatched { "1" } else { "0" }}&offset=$have&limit=$limit"
+    let limit = if again && a.grids[i].items.len() > 60 {
+        if a.grids[i].items.len() > 200 { 200u64 } else { a.grids[i].items.len() }
+    } else {
+        60u64
+    }
+    let kind = if a.grids[i].kind == "" { "" } else { "kind=${a.grids[i].kind}&" }
+    let unwatched = if a.grids[i].unwatched { "1" } else { "0" }
+    let q = "${kind}sort=${a.grids[i].sort}&genre=$genre&unwatched=$unwatched&offset=$have&limit=$limit"
     a.ask(mut fx, .Grid(id), "GET", "/api/libraries/$id/items?$q", "")
 }
 
@@ -288,7 +319,9 @@ fn App.reopen(mut a: App, mut fx: Vec<Effect>, audio: i64) {
     a.playing[0].phase = .Loading
     a.playing[0].again = 0
     a.dirty = true
-    a.request_play(mut fx, item, audio, shared, Opening { queue: a.queue.clone(), turn: a.turn, straight: a.straight.clone(), start, onward: true })
+    a.request_play(mut fx, item, audio, shared, Opening {
+        queue: a.queue.clone(), turn: a.turn, straight: a.straight.clone(), start, onward: true,
+    })
 }
 
 /// After losing the server: whether to wait and ask again. A restart takes seconds, so this gives up after half a minute.
@@ -319,7 +352,8 @@ fn App.begin(mut a: App, mut fx: Vec<Effect>, info: circulate.api.PlayInfo, shar
     a.settle_in()
     let p = a.playing[0]
     fx.push(.Load {
-        url: "${a.saved.server}${info.url}", mime: info.mime.clone(), start, hls: info.mode != "direct" && !a.tuned(), music: a.tuned(), still,
+        url: "${a.saved.server}${info.url}", mime: info.mime.clone(), start, hls: info.mode != "direct" && !a.tuned(), music: a.tuned(),
+        still,
         volume: if p.muted { 0 } else { a.saved.volume }, speed: p.speed,
     })
     a.introduce(mut fx)
@@ -329,7 +363,9 @@ fn App.begin(mut a: App, mut fx: Vec<Effect>, info: circulate.api.PlayInfo, shar
 /// Makes `given` what is on, from `start`.
 fn App.adopt(mut a: App, given: circulate.api.PlayInfo, shared: str, start: i64) {
     let info = circulate.api.PlayInfo { next: a.after(given), ..given.clone() }
-    let next = Playing { info: info.clone(), position: start, buffered: start, shared: shared.clone(), shown_until: a.env.now + LINGER, reported: a.env.now }
+    let next = Playing {
+        info: info.clone(), position: start, buffered: start, shared: shared.clone(), shown_until: a.env.now + LINGER, reported: a.env.now,
+    }
     if a.on() {
         let p = a.playing[0]
         next.lost = p.lost
@@ -338,7 +374,9 @@ fn App.adopt(mut a: App, given: circulate.api.PlayInfo, shared: str, start: i64)
         // Whoever watches at one and a half doesn't want to hear music that way.
         if info.item.kind != "track" && !a.tuned() { next.speed = p.speed }
     }
-    for s in info.subtitles { if next.captions < 0 && (s.default || (a.saved.captions != "" && s.language == a.saved.captions)) { next.captions = s.index } }
+    for s in info.subtitles {
+        if next.captions < 0 && (s.default || (a.saved.captions != "" && s.language == a.saved.captions)) { next.captions = s.index }
+    }
     a.playing = [next]
     a.ahead = .None
     a.words = .Waiting
@@ -350,7 +388,10 @@ fn App.introduce(mut a: App, mut fx: Vec<Effect>) {
     let music = is_music(c.kind)
     let captions = a.playing[0].captions
     let names = named(c)
-    fx.push(.Label { title: names.0, detail: names.1, album: if music { c.show_title.clone() } else { "" }, art: if music { a.picture(c.poster, 600.0) } else { a.picture(c.wide, 1_280.0) } })
+    fx.push(.Label {
+        title: names.0, detail: names.1, album: if music { c.show_title.clone() } else { "" },
+        art: if music { a.picture(c.poster, 600.0) } else { a.picture(c.wide, 1_280.0) },
+    })
     if captions >= 0 { a.fetch_cues(mut fx, captions) }
     a.follow_words(mut fx)
 }
@@ -362,7 +403,9 @@ fn App.fetch_cues(mut a: App, mut fx: Vec<Effect>, index: i64) {
 fn App.report(mut a: App, mut fx: Vec<Effect>, state: str) {
     if !a.on() { return }
     let p = a.playing[0]
-    let body = std.json.encode(circulate.api.Progress { session: p.info.session.clone(), item: p.info.item.id, position: p.position, duration: p.info.duration, state: state.clone() })
+    let body = std.json.encode(circulate.api.Progress {
+        session: p.info.session.clone(), item: p.info.item.id, position: p.position, duration: p.info.duration, state: state.clone(),
+    })
     a.ask(mut fx, .Report(p.info.session.clone()), "POST", "/api/progress", body)
     if a.on() { a.playing[0].reported = a.env.now }
 }
@@ -425,7 +468,9 @@ pub fn skippable(p: Playing) -> Option<(str, i64)> {
         let t = std.text.ascii_lower_str(c.title)
         let intro = t == "intro" || t.contains("opening credits") || t == "op" || t.contains("title sequence")
         let recap = t.contains("recap") || t.contains("previously")
-        if (intro || recap) && p.position >= c.start && p.position < c.end - 2 * SECOND { return .Some((if intro { "Skip intro" } else { "Skip recap" }, c.end)) }
+        if (intro || recap) && p.position >= c.start && p.position < c.end - 2 * SECOND {
+            return .Some((if intro { "Skip intro" } else { "Skip recap" }, c.end))
+        }
     }
     .None
 }
@@ -448,9 +493,20 @@ fn App.put(mut a: App, b: Box, text: str) {
     let t = text.clone()
     a.forms.error = ""
     match b {
-        .Address => a.forms.address = t, .ServerName => a.forms.server_name = t, .Name => a.forms.name = t, .Password => a.forms.password = t,
-        .NewPassword => a.forms.new_password = t, .Code => a.forms.code = t, .Query => a.forms.query = t, .Note => a.forms.note = t, .Path => a.forms.path = t,
-        .LibraryName => a.forms.library_name = t, .Title => a.forms.title = t, .Year => a.forms.year = t, .Overview => a.forms.overview = t, .Rating => a.forms.rating = t,
+        .Address => a.forms.address = t,
+        .ServerName => a.forms.server_name = t,
+        .Name => a.forms.name = t,
+        .Password => a.forms.password = t,
+        .NewPassword => a.forms.new_password = t,
+        .Code => a.forms.code = t,
+        .Query => a.forms.query = t,
+        .Note => a.forms.note = t,
+        .Path => a.forms.path = t,
+        .LibraryName => a.forms.library_name = t,
+        .Title => a.forms.title = t,
+        .Year => a.forms.year = t,
+        .Overview => a.forms.overview = t,
+        .Rating => a.forms.rating = t,
         .PublicUrl => a.forms.public_url = t, .TmdbKey => a.forms.tmdb_key = t,
     }
 }
@@ -473,10 +529,16 @@ fn App.open(mut a: App, mut fx: Vec<Effect>, s: Sheet) {
         },
         .Collection(id) => {
             a.forms.kind = "playlist"
-            if a.collection(id) is .Some(c) { a.forms.title = c.title.clone(); a.forms.overview = c.overview.clone(); a.forms.kind = c.kind.clone() }
+            if a.collection(id) is .Some(c) {
+                a.forms.title = c.title.clone()
+                a.forms.overview = c.overview.clone()
+                a.forms.kind = c.kind.clone()
+            }
         },
         .Library(id) => {
-            for l in a.libraries { if l.id == id { a.forms.library_name = l.name.clone(); a.forms.kind = l.kind.clone(); a.forms.paths = l.paths.clone() } }
+            for l in a.libraries {
+                if l.id == id { a.forms.library_name = l.name.clone(); a.forms.kind = l.kind.clone(); a.forms.paths = l.paths.clone() }
+            }
             a.ask(mut fx, .Folders, "GET", "/api/folders", "")
         },
         .Invite => for l in a.libraries { a.forms.picked.push(l.id) },
@@ -521,19 +583,35 @@ fn App.submit(mut a: App, mut fx: Vec<Effect>) {
     a.forms.error = ""
     let sheet = a.sheet.clone()
     match sheet {
-        .NewKey => a.send_form(mut fx, .AgentMade, "POST", "/api/agents", std.json.encode(circulate.api.AgentDraft { name: f.note, reach: f.reach })),
-        .Share(id) => a.send_form(mut fx, .ShareMade, "POST", "/api/shares", std.json.encode(circulate.api.ShareDraft { item: id, days: f.days, max_views: f.plays })),
-        .Edit(id) => a.send_form(mut fx, .Edited(id), "PUT", "/api/items/$id", std.json.encode(circulate.api.ItemDraft { title: f.title, year: std.num.parse_i64(f.year.trim()) ?? 0, overview: f.overview, rating: .Some(f.rating) })),
+        .NewKey => a.send_form(mut fx, .AgentMade, "POST", "/api/agents", std.json.encode(
+            circulate.api.AgentDraft { name: f.note, reach: f.reach },
+        )),
+        .Share(id) => a.send_form(mut fx, .ShareMade, "POST", "/api/shares", std.json.encode(
+            circulate.api.ShareDraft { item: id, days: f.days, max_views: f.plays },
+        )),
+        .Edit(id) => a.send_form(mut fx, .Edited(id), "PUT", "/api/items/$id", std.json.encode(circulate.api.ItemDraft {
+            title: f.title, year: std.num.parse_i64(f.year.trim()) ?? 0, overview: f.overview, rating: .Some(f.rating),
+        })),
         .Library(id) => {
             let paths = f.paths
             if f.path.trim() != "" { paths.push(f.path.trim()) }
             let d = std.json.encode(circulate.api.LibraryDraft { name: f.library_name, kind: f.kind, paths })
-            if id > 0 { a.send_form(mut fx, .LibrarySaved, "PUT", "/api/libraries/$id", d) } else { a.send_form(mut fx, .LibrarySaved, "POST", "/api/libraries", d) }
+            if id > 0 {
+                a.send_form(mut fx, .LibrarySaved, "PUT", "/api/libraries/$id", d)
+            } else {
+                a.send_form(mut fx, .LibrarySaved, "POST", "/api/libraries", d)
+            }
         },
-        .Gather(c) => a.send_form(mut fx, .CollectionMade, "POST", "/api/collections", std.json.encode(circulate.api.CollectionDraft { kind: f.kind, title: f.title, items: [c.id] })),
+        .Gather(c) => a.send_form(mut fx, .CollectionMade, "POST", "/api/collections", std.json.encode(
+            circulate.api.CollectionDraft { kind: f.kind, title: f.title, items: [c.id] },
+        )),
         .Collection(id) => {
             let d = std.json.encode(circulate.api.CollectionDraft { kind: f.kind, title: f.title, overview: f.overview })
-            if id > 0 { a.send_form(mut fx, .CollectionSaved, "PUT", "/api/collections/$id", d) } else { a.send_form(mut fx, .CollectionMade, "POST", "/api/collections", d) }
+            if id > 0 {
+                a.send_form(mut fx, .CollectionSaved, "PUT", "/api/collections/$id", d)
+            } else {
+                a.send_form(mut fx, .CollectionMade, "POST", "/api/collections", d)
+            }
         },
         .Invite => a.send_form(mut fx, .InviteMade, "POST", "/api/invites", std.json.encode(circulate.api.InviteDraft {
             note: f.note, libraries: f.picked, days: f.days, max_age: f.max_age, unrated: f.unrated,
@@ -541,7 +619,9 @@ fn App.submit(mut a: App, mut fx: Vec<Effect>) {
         .Access(id) => a.send_form(mut fx, .PersonSaved, "PUT", "/api/people/$id", std.json.encode(circulate.api.AccessDraft {
             libraries: f.picked, can_download: f.download, max_age: f.max_age, unrated: f.unrated,
         })),
-        .Reset(id) => a.send_form(mut fx, .PasswordReset, "POST", "/api/people/$id", std.json.encode(circulate.api.PasswordChange { current: "", password: f.new_password })),
+        .Reset(id) => a.send_form(mut fx, .PasswordReset, "POST", "/api/people/$id", std.json.encode(
+            circulate.api.PasswordChange { current: "", password: f.new_password },
+        )),
         _ => {
             let page = a.page()
             match page {
@@ -557,20 +637,31 @@ fn App.submit(mut a: App, mut fx: Vec<Effect>) {
                         a.send_form(mut fx, .Info, "GET", "/api/info", "")
                     }
                 },
-                .Setup => a.send_form(mut fx, .SignedIn, "POST", "/api/setup", std.json.encode(circulate.api.Setup { server_name: f.server_name, name: f.name, password: f.password, device })),
-                .SignIn => a.send_form(mut fx, .SignedIn, "POST", "/api/sign-in", std.json.encode(circulate.api.Credentials { name: f.name, password: f.password, device })),
+                .Setup => a.send_form(mut fx, .SignedIn, "POST", "/api/setup", std.json.encode(
+                    circulate.api.Setup { server_name: f.server_name, name: f.name, password: f.password, device },
+                )),
+                .SignIn => a.send_form(mut fx, .SignedIn, "POST", "/api/sign-in", std.json.encode(
+                    circulate.api.Credentials { name: f.name, password: f.password, device },
+                )),
                 .Join(code) => if a.welcome is .Ready(_) {
-                    a.send_form(mut fx, .SignedIn, "POST", "/api/join", std.json.encode(circulate.api.Join { code, name: f.name, password: f.password, device }))
+                    a.send_form(mut fx, .SignedIn, "POST", "/api/join", std.json.encode(
+                        circulate.api.Join { code, name: f.name, password: f.password, device },
+                    ))
                 } else if f.code.trim() != "" {
                     let c = std.text.ascii_upper_str(f.code.trim()).clone()
                     a.pages = [.Join(c.clone())]
                     a.visit(mut fx, .Join(c))
                 },
                 .You => if f.code.trim() != "" { a.send_form(mut fx, .Approved, "POST", "/api/link/${f.code.trim()}/approve", "") }
-                    else { a.send_form(mut fx, .PasswordChanged, "POST", "/api/me/password", std.json.encode(circulate.api.PasswordChange { current: f.password, password: f.new_password })) },
+                    else {
+                        a.send_form(mut fx, .PasswordChanged, "POST", "/api/me/password", std.json.encode(
+                            circulate.api.PasswordChange { current: f.password, password: f.new_password },
+                        ))
+                    },
                 .Allow(_) => a.answer_door(mut fx, true),
                 .Server(_) => a.send_form(mut fx, .SettingsSaved, "PUT", "/api/settings", std.json.encode(circulate.api.SettingsDraft {
-                    server_name: f.server_name, public_url: f.public_url, tmdb_key: f.tmdb_key, transcode_height: f.height, strips: f.strips, nearby: f.nearby,
+                    server_name: f.server_name, public_url: f.public_url, tmdb_key: f.tmdb_key, transcode_height: f.height,
+                    strips: f.strips, nearby: f.nearby,
                 })),
                 _ => {},
             }

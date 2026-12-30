@@ -36,7 +36,9 @@ fn App.take(mut a: App, msg: Msg) -> Vec<Effect> {
             a.dirty = a.on() && (a.playing[0].shown_until <= a.env.now || a.playing[0].drag >= 0)
             a.wake()
         },
-        .Near(n) => if a.browsing { match a.nearby.find_index({ x => x.id == n.id }) { .Some(i) => a.nearby[i] = n.clone(), .None => a.nearby.push(n.clone()) } },
+        .Near(n) => if a.browsing {
+            match a.nearby.find_index({ x => x.id == n.id }) { .Some(i) => a.nearby[i] = n.clone(), .None => a.nearby.push(n.clone()) }
+        },
         .Far(id) => a.nearby.retain({ n => n.id != id }),
         .Video(v) => a.video(mut fx, v),
         .Quit => {
@@ -60,7 +62,12 @@ fn App.take(mut a: App, msg: Msg) -> Vec<Effect> {
         .Plays(n) => a.forms.plays = n,
         .Height(n) => a.forms.height = n,
         .MaxAge(n) => a.forms.max_age = n,
-        .Set(what, on) => match what { .Download => a.forms.download = on, .Unrated => a.forms.unrated = on, .Strips => a.forms.strips = on, .Nearby => a.forms.nearby = on },
+        .Set(what, on) => match what {
+            .Download => a.forms.download = on,
+            .Unrated => a.forms.unrated = on,
+            .Strips => a.forms.strips = on,
+            .Nearby => a.forms.nearby = on,
+        },
         .AddPath(p) => {
             if !a.forms.paths.contains(p) { a.forms.paths.push(p.clone()) }
             if a.forms.library_name == "" { a.forms.library_name = p[(p.rfind("/") ?? 0) + 1..].clone() }
@@ -121,8 +128,12 @@ fn App.take(mut a: App, msg: Msg) -> Vec<Effect> {
         .Play(id) => a.request_play(mut fx, id, -1, "", Opening {}),
         .PlayFrom(id) => a.request_play(mut fx, id, -1, "", Opening { start: 0 }),
         .PlayShared(token, id) => a.request_play(mut fx, id, -1, token, Opening {}),
-        .PlayAll(id, mixed) => if a.collection(id) is .Some(c) { a.play_through(mut fx, c, if mixed { 0 } else { first_of(c.items) }, mixed, if mixed { 0 } else { -1 }) },
-        .PlayIn(id, item) => if a.collection(id) is .Some(c) { a.play_through(mut fx, c, c.items.find_index({ x => x.id == item }) ?? 0, false, -1) },
+        .PlayAll(id, mixed) => if a.collection(id) is .Some(c) {
+            a.play_through(mut fx, c, if mixed { 0 } else { first_of(c.items) }, mixed, if mixed { 0 } else { -1 })
+        },
+        .PlayIn(id, item) => if a.collection(id) is .Some(c) {
+            a.play_through(mut fx, c, c.items.find_index({ x => x.id == item }) ?? 0, false, -1)
+        },
         .Put(id, item, on) => a.put_in(mut fx, id, item, on),
         .Shift(id, item, by) => a.shift(mut fx, id, item, by),
         .Arrange(on) => a.arranging = on,
@@ -388,7 +399,10 @@ fn App.answered(mut a: App, mut fx: Vec<Effect>, want: Want, body: str, asked: i
             a.forms.busy = false
             if s.shares.len() > 0 {
                 let x = s.shares[0]
-                a.sheet = .Made { url: "${a.base()}/s/${x.token}", about: "Anyone with this link can watch ${x.item.title}. It ends ${until(x.expires_at, a.env.now)}." }
+                a.sheet = .Made {
+                    url: "${a.base()}/s/${x.token}",
+                    about: "Anyone with this link can watch ${x.item.title}. It ends ${until(x.expires_at, a.env.now)}.",
+                }
             }
         },
         .Invites => {
@@ -401,7 +415,10 @@ fn App.answered(mut a: App, mut fx: Vec<Effect>, want: Want, body: str, asked: i
             a.forms.busy = false
             if i.invites.len() > 0 {
                 let x = i.invites[0]
-                a.sheet = .Made { url: "${a.base()}/join/${x.code}", about: "Whoever opens this link first can make an account. It works once, and ends ${until(x.expires_at, a.env.now)}." }
+                a.sheet = .Made {
+                    url: "${a.base()}/join/${x.code}",
+                    about: "Whoever opens this link first can make an account. It works once, and ends ${until(x.expires_at, a.env.now)}.",
+                }
             }
         },
         .Shared(_) => {
@@ -429,7 +446,9 @@ fn App.answered(mut a: App, mut fx: Vec<Effect>, want: Want, body: str, asked: i
             a.forms.strips = s.strips
             a.forms.nearby = s.nearby
             a.forms.tmdb_key = ""
-            if a.info is .Some(i) { a.info = .Some(circulate.api.ServerInfo { name: s.server_name.clone(), address: s.public_url.clone(), ..i.clone() }) }
+            if a.info is .Some(i) {
+                a.info = .Some(circulate.api.ServerInfo { name: s.server_name.clone(), address: s.public_url.clone(), ..i.clone() })
+            }
             a.settings = .Some(s)
             if want is .SettingsSaved { a.done("Saved") }
         },
@@ -444,7 +463,11 @@ fn App.answered(mut a: App, mut fx: Vec<Effect>, want: Want, body: str, asked: i
         },
         .History(before) => {
             let .Some(h) = read<circulate.api.History>(body) else { return false }
-            let entries: Vec<circulate.api.Viewing> = if before > 0 { match a.history { .Ready(old) => old.entries.clone(), _ => [] } } else { [] }
+            let entries: Vec<circulate.api.Viewing> = if before > 0 {
+                match a.history { .Ready(old) => old.entries.clone(), _ => [] }
+            } else {
+                []
+            }
             for e in h.entries { entries.push(e.clone()) }
             a.history = .Ready(circulate.api.History { entries, more: h.more })
         },
@@ -528,7 +551,11 @@ fn App.answered(mut a: App, mut fx: Vec<Effect>, want: Want, body: str, asked: i
         .Listed(_) => a.ask(mut fx, .List, "GET", "/api/list", ""),
         .Report(_) => {
             let n = match read<circulate.api.Noted>(body) { .Some(x) => x.strips, .None => 0 }
-            if a.on() { if a.playing[0].info.strip is .Some(s) { if n > s.ready { a.playing[0].info.strip = .Some(circulate.api.Strip { ready: n, ..s.clone() }) } } }
+            if a.on() {
+                if a.playing[0].info.strip is .Some(s) {
+                    if n > s.ready { a.playing[0].info.strip = .Some(circulate.api.Strip { ready: n, ..s.clone() }) }
+                }
+            }
         },
     }
     true
@@ -573,7 +600,9 @@ fn App.signed_in(mut a: App, mut fx: Vec<Effect>, s: circulate.api.Session) {
 fn App.failed(mut a: App, mut fx: Vec<Effect>, want: Want, status: i64, body: str) {
     let name = match a.info { .Some(i) => i.name.clone(), .None => "the server" }
     let why = if status == 0 { "Can't reach $name. Check that it's running and that you're on the right network." }
-        else { match read<circulate.api.Fault>(body) { .Some(f) => f.error.clone(), .None => "The server answered with an error ($status)." } }
+        else {
+            match read<circulate.api.Fault>(body) { .Some(f) => f.error.clone(), .None => "The server answered with an error ($status)." }
+        }
     if status == 401 && !(want is .SignedIn | .Report(_) | .Nothing) {
         a.forget(mut fx)
         return
@@ -581,7 +610,11 @@ fn App.failed(mut a: App, mut fx: Vec<Effect>, want: Want, status: i64, body: st
     match want {
         .Info => {
             a.forms.busy = false
-            a.forms.error = if status == 0 { "Nothing answered at ${a.saved.server}. Check the address, and that the server is running." } else { "There's no Circulate server at ${a.saved.server}." }
+            a.forms.error = if status == 0 {
+                "Nothing answered at ${a.saved.server}. Check the address, and that the server is running."
+            } else {
+                "There's no Circulate server at ${a.saved.server}."
+            }
             if a.env.origin == "" { a.pages = [.Connect]; if a.forms.address == "" { a.forms.address = a.saved.server.clone() } }
         },
         .Home => if !(a.home is .Ready(_)) { a.home = .Failed(why) },
@@ -666,14 +699,19 @@ fn App.tick(mut a: App, mut fx: Vec<Effect>, now: i64) {
     let page = a.page()
     match page {
         .Home => {
-            let n = match a.home { .Ready(h) => if h.shelves.len() > 0 && h.shelves[0].id == "hero" { h.shelves[0].items.len() } else { 0u64 }, _ => 0u64 }
+            let n = match a.home {
+                .Ready(h) => if h.shelves.len() > 0 && h.shelves[0].id == "hero" { h.shelves[0].items.len() } else { 0u64 },
+                _ => 0u64,
+            }
             if n > 1 && now - a.hero_since > 11_000 && a.sheet == .None && a.env.device != .Tv {
                 a.hero = (a.hero + 1) % n
                 a.hero_since = now
                 a.dirty = true
             }
         },
-        .Pair => if a.pair is .Some(l) { if beat && !a.waiting_for(.PairCheck) { a.ask(mut fx, .PairCheck, "GET", "/api/link/${l.code}?secret=${l.secret}", "") } },
+        .Pair => if a.pair is .Some(l) {
+            if beat && !a.waiting_for(.PairCheck) { a.ask(mut fx, .PairCheck, "GET", "/api/link/${l.code}?secret=${l.secret}", "") }
+        },
         .Server(t) => if t == .Activity && beat && !a.waiting_for(.Activity) { a.ask(mut fx, .Activity, "GET", "/api/activity", "") },
         _ => {},
     }
@@ -812,7 +850,11 @@ fn App.key(mut a: App, mut fx: Vec<Effect>, k: str) {
             "f" => if a.on() { fx.push(.FullScreen(!a.playing[0].full)) },
             "c" => {
                 let on = if a.on() { a.playing[0].captions >= 0 } else { false }
-                let first = if a.on() { if a.playing[0].info.subtitles.len() > 0 { a.playing[0].info.subtitles[0].index } else { -1 } } else { -1 }
+                let first = if a.on() {
+                    if a.playing[0].info.subtitles.len() > 0 { a.playing[0].info.subtitles[0].index } else { -1 }
+                } else {
+                    -1
+                }
                 a.set_captions(mut fx, if on { -1 } else { first })
             },
             "n" => a.play_next(mut fx),
@@ -982,7 +1024,9 @@ fn App.video(mut a: App, mut fx: Vec<Effect>, v: Video) {
                 if among { if a.wandered(position) { act = "seek" } }
                 a.playing[0].position = position
                 a.playing[0].buffered = buffered
-                a.dirty = (second != position / 1_000 && (showing(a.playing[0], now) || a.tuned())) || words != caption(a.playing[0]) || offers != (skippable(a.playing[0]) is .Some(_), next_due(a.playing[0]))
+                a.dirty = (second != position / 1_000 && (showing(a.playing[0], now) || a.tuned()))
+                    || words != caption(a.playing[0])
+                    || offers != (skippable(a.playing[0]) is .Some(_), next_due(a.playing[0]))
             },
             .Ready => if a.playing[0].phase == .Loading { a.playing[0].phase = .Paused },
             .Playing => {
@@ -1003,7 +1047,10 @@ fn App.video(mut a: App, mut fx: Vec<Effect>, v: Video) {
             },
             .Ended => { a.playing[0].phase = .Ended; a.playing[0].position = a.playing[0].info.duration; ended = true },
             .Failed(why) => if a.tuned() { failed = why.clone() } else { a.playing[0].phase = .Broken; a.playing[0].error = why.clone() },
-            .Lost(why) => if !(a.playing[0].phase is .Broken) && !a.hopes() { a.playing[0].phase = .Broken; a.playing[0].error = why.clone() },
+            .Lost(why) => if !(a.playing[0].phase is .Broken) && !a.hopes() {
+                a.playing[0].phase = .Broken
+                a.playing[0].error = why.clone()
+            },
             .Full(on) => a.playing[0].full = on,
             .Closed => closed = true,
             .Rolled => rolled = true,

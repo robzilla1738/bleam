@@ -68,8 +68,15 @@ priv fn Screen.keep<M>(mut s: Screen<M>, mut t: Vec<Node<M>>, i: u32, o: u32, mu
     let p = o.to_u64()
     let id = s.nodes[p].id
     t[n].id = id
-    if t[n].x != s.nodes[p].x || t[n].y != s.nodes[p].y || t[n].width != s.nodes[p].width || t[n].height != s.nodes[p].height { out.push(.Frame { id, at: i }) }
-    if t[n].style != s.nodes[p].style || t[n].text_type != s.nodes[p].text_type || t[n].on != s.nodes[p].on || (t[n].tap is .Some(_)) != (s.nodes[p].tap is .Some(_)) { out.push(.Paint { id, at: i }) }
+    if t[n].x != s.nodes[p].x || t[n].y != s.nodes[p].y || t[n].width != s.nodes[p].width || t[n].height != s.nodes[p].height {
+        out.push(.Frame { id, at: i })
+    }
+    if t[n].style != s.nodes[p].style
+            || t[n].text_type != s.nodes[p].text_type
+            || t[n].on != s.nodes[p].on
+            || (t[n].tap is .Some(_)) != (s.nodes[p].tap is .Some(_)) {
+        out.push(.Paint { id, at: i })
+    }
     if t[n].text != s.nodes[p].text || t[n].hint != s.nodes[p].hint { out.push(.Content { id, at: i }) }
     let scrolls = t[n].flow is .ScrollX | .ScrollY
     if scrolls && (t[n].content_w != s.nodes[p].content_w || t[n].content_h != s.nodes[p].content_h) { out.push(.Extent { id, at: i }) }
@@ -115,8 +122,11 @@ priv fn Screen.keep<M>(mut s: Screen<M>, mut t: Vec<Node<M>>, i: u32, o: u32, mu
 
 priv fn same<M>(a: Node<M>, b: Node<M>) -> bool {
     // A picture with another address is another picture, so one can fade into the next.
-    a.kind == b.kind && a.key == b.key && a.flow == b.flow && (a.kind != .Image || a.text == b.text)
+    a.kind == b.kind && a.key == b.key && a.flow == b.flow && (a.kind != .Image || a.text == b.text) && built(a) == built(b)
 }
+
+/// What a host only does when it makes a view: joining two for one node, putting glass behind it, following a finger on it.
+priv fn built<M>(n: Node<M>) -> (bool, bool, bool) { (n.style.layered(), n.style.blur > 0.0, n.slide is .Some(_)) }
 
 pub fn Screen.find<M>(s: Screen<M>, id: u32) -> Option<u64> { s.nodes.find_index({ n => n.id == id }) }
 
@@ -195,7 +205,9 @@ pub fn Screen.center<M>(s: Screen<M>, key: str) -> Option<(u32, f32)> {
     let p = s.nodes[i].parent
     while p != NONE {
         let n = p.to_u64()
-        if s.nodes[n].flow is .ScrollY { return .Some((s.nodes[n].id, (y - s.nodes[n].height / 2.0).min(s.nodes[n].content_h - s.nodes[n].height).max(0.0))) }
+        if s.nodes[n].flow is .ScrollY {
+            return .Some((s.nodes[n].id, (y - s.nodes[n].height / 2.0).min(s.nodes[n].content_h - s.nodes[n].height).max(0.0)))
+        }
         y += s.nodes[n].y
         p = s.nodes[n].parent
     }
@@ -247,7 +259,10 @@ pub fn Screen.toward<M>(s: Screen<M>, from: u32, way: Way, panel: str = "") -> O
             .Right | .Left => (p.1 + h / 2.0 - a.1 - a.3 / 2.0).abs() - (h + a.3) / 2.0,
             _ => gap(a.0, a.2, p.0, w),
         }
-        let score = ahead.max(0.0) + aside.max(0.0) * 3.0 + (match way { .Up | .Down => (p.0 - a.0).abs() * 0.02, _ => (p.1 - a.1).abs() * 0.05 })
+        let score = ahead.max(0.0) + aside.max(0.0) * 3.0 + (match way {
+            .Up | .Down => (p.0 - a.0).abs() * 0.02,
+            _ => (p.1 - a.1).abs() * 0.05,
+        })
         // Sideways never jumps to another row.
         if (way is .Right | .Left) && aside > 0.0 { continue }
         if score < best { best = score; out = .Some(s.nodes[i].id) }
@@ -308,12 +323,14 @@ priv fn Screen.under<M>(s: Screen<M>, i: u64, key: str) -> bool {
 priv fn Screen.like<M>(s: Screen<M>, m: Mark) -> u32 {
     let best = 0u32
     let miss = u64.MAX
-    for i in 0..s.nodes.len() { if s.nodes[i].tap is .Some(_) && s.nodes[i].hint == m.name && (m.inside == "" || s.under(i, m.inside)) {
-        let off = if i > m.at { i - m.at } else { m.at - i }
-        if off < miss {
-            miss = off
-            best = s.nodes[i].id
+    for i in 0..s.nodes.len() {
+        if s.nodes[i].tap is .Some(_) && s.nodes[i].hint == m.name && (m.inside == "" || s.under(i, m.inside)) {
+            let off = if i > m.at { i - m.at } else { m.at - i }
+            if off < miss {
+                miss = off
+                best = s.nodes[i].id
+            }
         }
-    } }
+    }
     best
 }

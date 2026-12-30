@@ -65,7 +65,11 @@ priv fn fit<M>(mut t: Vec<Node<M>>, i: u32, offer_w: f32, offer_h: f32, set_w: f
     }
     t[n].content_w = body.0 + across
     t[n].content_h = body.1 + down
-    t[n].width = if w >= 0.0 { w } else { bound(if t[n].flow is .ScrollX && offer_w < ENDLESS { offer_w } else { body.0 + across }, s.min_w, s.max_w) }
+    t[n].width = if w >= 0.0 {
+        w
+    } else {
+        bound(if t[n].flow is .ScrollX && offer_w < ENDLESS { offer_w } else { body.0 + across }, s.min_w, s.max_w)
+    }
     t[n].height = if h >= 0.0 { h } else {
         let tall = if t[n].flow is .ScrollY && body.1 + down > offer_h { offer_h } else { body.1 + down }
         bound(tall, s.min_h, s.max_h)
@@ -74,7 +78,9 @@ priv fn fit<M>(mut t: Vec<Node<M>>, i: u32, offer_w: f32, offer_h: f32, set_w: f
 }
 
 /// Children one after another. Answers how much space they take together.
-priv fn line<M>(mut t: Vec<Node<M>>, i: u32, room_w: f32, room_h: f32, has_w: bool, has_h: bool, row: bool) -> (f32, f32) needs { Measure } {
+priv fn line<M>(
+    mut t: Vec<Node<M>>, i: u32, room_w: f32, room_h: f32, has_w: bool, has_h: bool, row: bool,
+) -> (f32, f32) needs { Measure } {
     let s = t[i.to_u64()].style
     let main = if row { room_w } else { room_h }
     let cross = if row { room_h } else { room_w }
@@ -93,7 +99,11 @@ priv fn line<M>(mut t: Vec<Node<M>>, i: u32, room_w: f32, room_h: f32, has_w: bo
             count += 1.0
             if t[c].style.grow > 0.0 && main < ENDLESS { shares += t[c].style.grow } else {
                 let left = (main - used).max(0.0)
-                if row { fit(mut t, k, left, cross, -1.0, own(t[c].style.h, stretch, cross, t[c].style.max_h)) } else { fit(mut t, k, cross, left, own(t[c].style.w, stretch, cross, t[c].style.max_w), -1.0) }
+                if row {
+                    fit(mut t, k, left, cross, -1.0, own(t[c].style.h, stretch, cross, t[c].style.max_h))
+                } else {
+                    fit(mut t, k, cross, left, own(t[c].style.w, stretch, cross, t[c].style.max_w), -1.0)
+                }
                 used += if row { t[c].width } else { t[c].height }
                 widest = widest.max(if row { t[c].height } else { t[c].width })
             }
@@ -110,7 +120,11 @@ priv fn line<M>(mut t: Vec<Node<M>>, i: u32, room_w: f32, room_h: f32, has_w: bo
             let c = k.to_u64()
             if t[c].style.pin is .None && t[c].style.grow > 0.0 {
                 let share = spare * t[c].style.grow / shares
-                if row { fit(mut t, k, share, cross, share, own(t[c].style.h, stretch, cross, t[c].style.max_h)) } else { fit(mut t, k, cross, share, own(t[c].style.w, stretch, cross, t[c].style.max_w), share) }
+                if row {
+                    fit(mut t, k, share, cross, share, own(t[c].style.h, stretch, cross, t[c].style.max_h))
+                } else {
+                    fit(mut t, k, cross, share, own(t[c].style.w, stretch, cross, t[c].style.max_w), share)
+                }
                 widest = widest.max(if row { t[c].height } else { t[c].width })
             }
             k = t[c].next
@@ -130,8 +144,12 @@ priv fn line<M>(mut t: Vec<Node<M>>, i: u32, room_w: f32, room_h: f32, has_w: bo
         if t[c].style.pin is .None {
             // Without a size of its own, a parent only knows how wide it is now. Children that stretch follow.
             if s.align is .Stretch && !has_cross {
-                if row && t[c].style.h is .Auto && t[c].style.max_h == 0.0 && t[c].height != depth { fit(mut t, k, t[c].width, depth, t[c].width, depth) }
-                if !row && t[c].style.w is .Auto && t[c].style.max_w == 0.0 && t[c].width != depth { fit(mut t, k, depth, t[c].height, depth, -1.0) }
+                if row && t[c].style.h is .Auto && t[c].style.max_h == 0.0 && t[c].height != depth {
+                    fit(mut t, k, t[c].width, depth, t[c].width, depth)
+                }
+                if !row && t[c].style.w is .Auto && t[c].style.max_w == 0.0 && t[c].width != depth {
+                    fit(mut t, k, depth, t[c].height, depth, -1.0)
+                }
             }
             let size = if row { t[c].height } else { t[c].width }
             let off: f32 = match s.align { .Center => (depth - size) / 2.0, .End => depth - size, _ => 0.0 }
@@ -198,7 +216,9 @@ priv fn pile<M>(mut t: Vec<Node<M>>, i: u32, room_w: f32, room_h: f32, has_w: bo
         let c = k.to_u64()
         if t[c].style.pin is .None {
             let stretch = s.align is .Stretch
-            fit(mut t, k, room_w, room_h, own(t[c].style.w, stretch && has_w, room_w, t[c].style.max_w), own(t[c].style.h, stretch && has_h, room_h, t[c].style.max_h))
+            fit(mut t, k, room_w, room_h, own(t[c].style.w, stretch && has_w, room_w, t[c].style.max_w), own(
+                t[c].style.h, stretch && has_h, room_h, t[c].style.max_h,
+            ))
             w = w.max(t[c].width)
             h = h.max(t[c].height)
         }
@@ -211,7 +231,11 @@ priv fn pile<M>(mut t: Vec<Node<M>>, i: u32, room_w: f32, room_h: f32, has_w: bo
         let c = k.to_u64()
         if t[c].style.pin is .None {
             t[c].x = s.pad.left + s.border + (match s.align { .Center => (full_w - t[c].width) / 2.0, .End => full_w - t[c].width, _ => 0.0 })
-            t[c].y = s.pad.top + s.border + (match s.justify { .Center => (full_h - t[c].height) / 2.0, .End => full_h - t[c].height, _ => 0.0 })
+            t[c].y = s.pad.top + s.border + (match s.justify {
+                .Center => (full_h - t[c].height) / 2.0,
+                .End => full_h - t[c].height,
+                _ => 0.0,
+            })
         }
         k = t[c].next
     }

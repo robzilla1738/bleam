@@ -147,6 +147,9 @@ pub struct Style {
     pub ghost: bool = false
 }
 
+/// Whether it takes two views where views clip: a shadow falls outside its box, and a clipped box shows nothing outside.
+pub fn Style.layered(s: Style) -> bool { s.shadow != .None && (s.clip || s.fill is .Fade { .. } | .Blend { .. } | .Glow { .. }) }
+
 /// The two families everything is set in.
 @derive(Eq, Show, Copy)
 pub enum Face {

@@ -62,7 +62,8 @@ test "the owner's limit holds conversions and nothing else" {
 
 priv fn song(container: str, codec: str) -> circulate.server.media.Probe {
     circulate.server.media.Probe {
-        container: container.clone(), duration: 200_000, streams: [circulate.server.media.Stream { index: 0, kind: "audio", codec: codec.clone() }],
+        container: container.clone(), duration: 200_000,
+        streams: [circulate.server.media.Stream { index: 0, kind: "audio", codec: codec.clone() }],
     }
 }
 

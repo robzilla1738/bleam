@@ -110,7 +110,9 @@ test "a playlist becomes pieces, and the right one is fetched" {
 }
 
 test "a small hole is stepped over once nothing is coming to fill it" {
-    let r = Reel { base: "", names: ["0", "1"], starts: [0i64, 4_000, 8_000], position: 3_950, held: [(0i64, 3_900i64), (4_100i64, 8_000i64)] }
+    let r = Reel {
+        base: "", names: ["0", "1"], starts: [0i64, 4_000, 8_000], position: 3_950, held: [(0i64, 3_900i64), (4_100i64, 8_000i64)],
+    }
     assert r.hole() == .Some(4_120)
     r.busy = 0
     assert r.hole() is .None

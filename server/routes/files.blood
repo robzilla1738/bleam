@@ -2,7 +2,9 @@
 namespace circulate.server.routes
 
 /// `/art/{item}/{kind}/{version}/{signature}?w=320`
-priv fn artwork(ask: circulate.server.wire.Ask, site: Site) -> circulate.server.wire.Answer needs { std.sys.Fs, std.sys.Process } fails { circulate.server.auth.Refused } {
+priv fn artwork(ask: circulate.server.wire.Ask, site: Site) -> circulate.server.wire.Answer needs { std.sys.Fs, std.sys.Process } fails {
+    circulate.server.auth.Refused
+} {
     let id = ask.id(1)
     let kind = seg(ask, 2)
     let version = seg(ask, 3)
@@ -14,12 +16,16 @@ priv fn artwork(ask: circulate.server.wire.Ask, site: Site) -> circulate.server.
 }
 
 /// `/download/{file}/{expires}/{signature}`
-priv fn download(ask: circulate.server.wire.Ask, site: Site) -> circulate.server.wire.Answer needs { sql.Db, std.sys.Clock } fails { circulate.server.auth.Refused, sql.Error } {
+priv fn download(ask: circulate.server.wire.Ask, site: Site) -> circulate.server.wire.Answer needs { sql.Db, std.sys.Clock } fails {
+    circulate.server.auth.Refused, sql.Error
+} {
     let id = ask.id(1)
     let until = ask.id(2)
     let want = circulate.server.catalog.signature(site.key, "/download/$id/$until")
     if !std.crypto.ct_eq(want, seg(ask, 3)) { fail missing() }
-    if until < circulate.server.schema.now() { fail circulate.server.auth.no(410, "This download link has expired. Start the download again.") }
+    if until < circulate.server.schema.now() {
+        fail circulate.server.auth.no(410, "This download link has expired. Start the download again.")
+    }
     let path = sql"SELECT path FROM files WHERE id = $id".scalar_opt<str>()? ?? ""
     if path == "" { fail missing() }
     let name = ""
@@ -32,7 +38,9 @@ priv fn download(ask: circulate.server.wire.Ask, site: Site) -> circulate.server
 priv const POLICY: str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 
 /// The web client. Any address that isn't one of its files opens the app itself.
-priv fn page(ask: circulate.server.wire.Ask, site: Site) -> circulate.server.wire.Answer needs { std.sys.Fs } fails { circulate.server.auth.Refused } {
+priv fn page(ask: circulate.server.wire.Ask, site: Site) -> circulate.server.wire.Answer needs { std.sys.Fs } fails {
+    circulate.server.auth.Refused
+} {
     if !(ask.method is .Get) && !(ask.method is .Head) { fail circulate.server.auth.no(405, "This address can only be read.") }
     let path = "${site.web}/index.html"
     let name = "index.html"
@@ -41,7 +49,13 @@ priv fn page(ask: circulate.server.wire.Ask, site: Site) -> circulate.server.wir
         name = std.text.join(ask.path, "/")
         path = "${site.web}/$name"
     }
-    let st = std.sys.Fs.stat(path) catch { _ => fail if name == "index.html" { circulate.server.auth.no(404, "The web client isn't installed next to the server. Pass its folder with --web.") } else { missing() } }
+    let st = std.sys.Fs.stat(path) catch { _ =>
+        fail if name == "index.html" {
+            circulate.server.auth.no(404, "The web client isn't installed next to the server. Pass its folder with --web.")
+        } else {
+            missing()
+        }
+    }
     if !(st.kind is .File) { fail missing() }
     let tag = "\"${std.enc.hex_str(std.bytes.of_str("${st.len}-${st.modified.ns}"))}\""
     let a = circulate.server.wire.file(path, circulate.server.wire.mime_of(name), "no-cache")

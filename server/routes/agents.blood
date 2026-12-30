@@ -20,14 +20,18 @@ priv fn agents(ask: circulate.server.wire.Ask, me: circulate.server.auth.Caller)
     }
     let out: Vec<circulate.api.Agent> = []
     for r in sql"SELECT id, device, agent, created_at, seen_at FROM sessions WHERE user = ${me.person.id} AND agent <> '' ORDER BY id DESC".query_as<AgentRow>()? {
-        out.push(circulate.api.Agent { id: r.id, name: r.device.clone(), reach: r.agent.clone(), made_at: r.created_at, seen_at: r.seen_at })
+        out.push(circulate.api.Agent {
+            id: r.id, name: r.device.clone(), reach: r.agent.clone(), made_at: r.created_at, seen_at: r.seen_at,
+        })
     }
     circulate.server.wire.json(circulate.api.Agents { agents: out })
 }
 
 /// How far an agent of `who` may go, if that isn't further than they can go themselves.
 priv fn allowed(who: circulate.server.auth.Person, reach: str) -> circulate.server.agents.Reach fails { circulate.server.auth.Refused } {
-    let .Some(r) = circulate.server.agents.Reach.of(reach) else { fail circulate.server.auth.no(400, "Choose what the agent may do: look, use or manage.") }
+    let .Some(r) = circulate.server.agents.Reach.of(reach) else {
+        fail circulate.server.auth.no(400, "Choose what the agent may do: look, use or manage.")
+    }
     if r is .Manage && !who.owner { fail circulate.server.auth.no(403, "Only the server's owner can let an agent run it.") }
     r
 }
@@ -69,7 +73,9 @@ priv fn open_to_pages(move a: circulate.server.wire.Answer) -> circulate.server.
 }
 
 /// `/mcp`.
-priv fn agents_door(ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.server.wire.Answer
+priv fn agents_door(
+    ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>,
+) -> circulate.server.wire.Answer
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random }
     fails { sql.Error }
 {
@@ -77,7 +83,11 @@ priv fn agents_door(ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mu
     let a = attended(ask, site, hub) catch {
         circulate.server.auth.Refused { status, message } => {
             let no = circulate.server.wire.refuse(status, message)
-            if status == 401 { no.headers.push(("WWW-Authenticate", "Bearer resource_metadata=\"${origin(ask)}/.well-known/oauth-protected-resource/mcp\"")) }
+            if status == 401 {
+                no.headers.push((
+                    "WWW-Authenticate", "Bearer resource_metadata=\"${origin(ask)}/.well-known/oauth-protected-resource/mcp\"",
+                ))
+            }
             if status == 405 { no.headers.push(("Allow", "POST, DELETE")) }
             no
         },
@@ -86,17 +96,25 @@ priv fn agents_door(ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mu
     open_to_pages(move a)
 }
 
-priv fn attended(ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>) -> circulate.server.wire.Answer
+priv fn attended(
+    ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex<circulate.server.hub.State>,
+) -> circulate.server.wire.Answer
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random }
     fails { circulate.server.auth.Refused, sql.Error }
 {
     let me = circulate.server.auth.caller(ask.token) catch {
-        circulate.server.auth.Refused { status, .. } => fail circulate.server.auth.no(status, "This needs an agent's key. Make one on your You page, under Agents."),
+        circulate.server.auth.Refused { status, .. } => fail circulate.server.auth.no(
+            status, "This needs an agent's key. Make one on your You page, under Agents.",
+        ),
         e => fail e,
     }
-    let .Some(reach) = circulate.server.agents.Reach.of(me.agent) else { fail circulate.server.auth.no(403, "This needs an agent's key, not a device's. Make one on your You page, under Agents.") }
+    let .Some(reach) = circulate.server.agents.Reach.of(me.agent) else {
+        fail circulate.server.auth.no(403, "This needs an agent's key, not a device's. Make one on your You page, under Agents.")
+    }
     // Nothing here is said unasked, so there is nothing to listen to.
-    if ask.method is .Get || ask.method is .Head { fail circulate.server.auth.no(405, "Agents send their requests here. There is nothing to read.") }
+    if ask.method is .Get || ask.method is .Head {
+        fail circulate.server.auth.no(405, "Agents send their requests here. There is nothing to read.")
+    }
     let came = letter(ask)
     let now = std.sys.Clock.now()
     let fresh = circulate.server.auth.token()?
@@ -115,7 +133,10 @@ priv fn attended(ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex
         let lens = circulate.server.catalog.lens(me.person, site.key)?
         me.person.owner = whole
         let public = circulate.server.schema.setting("public_url")?
-        let t = Turn { me, lens: circulate.server.catalog.Lens { owner: whole, ..lens }, reach, site: site.clone(), base: if public == "" { origin(ask) } else { public } }
+        let t = Turn {
+            me, lens: circulate.server.catalog.Lens { owner: whole, ..lens }, reach, site: site.clone(),
+            base: if public == "" { origin(ask) } else { public },
+        }
         let result = answered(call.name, call.arguments_raw, t, hub)?
         hub.with({ mut s => let _ = s.desks[desk].reply_tool(stream, move result) })
     }
@@ -127,8 +148,18 @@ priv fn attended(ask: circulate.server.wire.Ask, site: Site, hub: std.sync.Mutex
 priv fn reply(move r: mcp.http.Response) -> circulate.server.wire.Answer {
     let headers: Vec<(str, str)> = []
     let mime = "application/json"
-    for h in r.headers { if std.text.eq_ignore_ascii_case(h.name, "Content-Type") { mime = h.value.clone() } else { headers.push((h.name.clone(), h.value.clone())) } }
-    let content: circulate.server.wire.Content = match r.body { .Json { bytes } => .Bytes(bytes.clone()), .Sse { initial, .. } => .Bytes(initial.clone()), .Empty => .Empty }
+    for h in r.headers {
+        if std.text.eq_ignore_ascii_case(h.name, "Content-Type") {
+            mime = h.value.clone()
+        } else {
+            headers.push((h.name.clone(), h.value.clone()))
+        }
+    }
+    let content: circulate.server.wire.Content = match r.body {
+        .Json { bytes } => .Bytes(bytes.clone()),
+        .Sse { initial, .. } => .Bytes(initial.clone()),
+        .Empty => .Empty,
+    }
     circulate.server.wire.Answer { status: r.status, mime, content, headers }
 }
 
@@ -136,7 +167,9 @@ priv fn reply(move r: mcp.http.Response) -> circulate.server.wire.Answer {
 priv fn letter(ask: circulate.server.wire.Ask) -> mcp.http.Request {
     let headers: Vec<mcp.http.Header> = []
     for h in ask.headers { headers.push(mcp.http.Header { name: h.0.clone(), value: h.1.clone() }) }
-    mcp.http.Request { method: if ask.method is .Post { .Post } else if ask.method is .Delete { .Delete } else { .Other }, headers, body: ask.body.clone() }
+    mcp.http.Request {
+        method: if ask.method is .Post { .Post } else if ask.method is .Delete { .Delete } else { .Other }, headers, body: ask.body.clone(),
+    }
 }
 
 /// A desk for each reach. An agent only hears of the tools its key can use.
@@ -145,7 +178,9 @@ priv fn desks() -> Vec<mcp.http.Server> fails { circulate.server.auth.Refused } 
     for i in 0..circulate.server.agents.REACHES.len() {
         // The tools are written down in this program, so a mistake in one shows in its tests.
         out.push(desk(circulate.server.agents.REACHES[i]) catch {
-            mcp.Error { message, .. } | mcp.http.Error { message, .. } => fail circulate.server.auth.no(500, "The agents' tools are written down wrong: $message"),
+            mcp.Error { message, .. } | mcp.http.Error { message, .. } => fail circulate.server.auth.no(
+                500, "The agents' tools are written down wrong: $message",
+            ),
         })
     }
     out
@@ -156,15 +191,26 @@ priv fn desk(reach: circulate.server.agents.Reach) -> mcp.http.Server fails { mc
     for t in circulate.server.agents.tools() {
         if t.reach.rank() > reach.rank() { continue }
         let hints = mcp.Tool.Annotations {
-            title: .Some(t.title.clone()), read_only_hint: .Some(t.does is .Reads), destructive_hint: .Some(t.does is .Removes), open_world_hint: .Some(false),
+            title: .Some(t.title.clone()), read_only_hint: .Some(t.does is .Reads), destructive_hint: .Some(t.does is .Removes),
+            open_world_hint: .Some(false),
         }
-        tools.push(mcp.Tool.new(t.name.clone(), t.about.clone(), mcp.Schema.parse(t.schema())?).with_title(t.title.clone()).with_annotations(hints))
+        tools.push(
+            mcp.Tool.new(
+                t.name.clone(), t.about.clone(), mcp.Schema.parse(t.schema())?,
+            ).with_title(t.title.clone()).with_annotations(hints),
+        )
     }
     let session = mcp.Session.Config {
-        server: mcp.Implementation { name: "circulate", version: circulate.api.VERSION, title: .Some("Circulate") }, instructions: .Some(circulate.server.agents.GUIDE.trim()), max_message_bytes: 1_048_576,
+        server: mcp.Implementation { name: "circulate", version: circulate.api.VERSION, title: .Some("Circulate") },
+        instructions: .Some(circulate.server.agents.GUIDE.trim()), max_message_bytes: 1_048_576,
     }
     // A key in every request decides who is let in, so it doesn't matter which page or program sends it.
-    mcp.http.Server.new(mcp.http.Server.Config { session, origin: .AllowAny, require_standard_headers: .IfPresent, max_message_bytes: 1_048_576, max_sessions: 256 }, mcp.Catalog.new(tools: tools)?)?
+    mcp.http.Server.new(
+        mcp.http.Server.Config {
+            session, origin: .AllowAny, require_standard_headers: .IfPresent, max_message_bytes: 1_048_576, max_sessions: 256,
+        },
+        mcp.Catalog.new(tools: tools)?,
+    )?
 }
 
 /// Runs one tool. What goes wrong is an answer too, because an agent can often put it right.
@@ -207,7 +253,9 @@ priv fn Turn.get<T: std.Json>(t: Turn, hub: std.sync.Mutex<circulate.server.hub.
     fails { circulate.server.auth.Refused, sql.Error }
 {
     let said = t.ask(hub, what, body)?
-    std.json.decode<T>(said) catch { std.json.Bad { .. } => fail circulate.server.auth.no(500, "The server answered in a way it doesn't understand itself.") }
+    std.json.decode<T>(said) catch {
+        std.json.Bad { .. } => fail circulate.server.auth.no(500, "The server answered in a way it doesn't understand itself.")
+    }
 }
 
 priv const DONE: str = "{\"ok\":true}"
@@ -219,7 +267,10 @@ priv fn part(text: str) -> str {
 }
 
 @derive(std.Json)
-priv struct Status { you: str, owner: bool, reach: str, server: str, version: str, address: str, ffmpeg: bool, libraries: Vec<circulate.api.Library>, activity: Option<circulate.api.Activity> }
+priv struct Status {
+    you: str, owner: bool, reach: str, server: str, version: str, address: str, ffmpeg: bool, libraries: Vec<circulate.api.Library>,
+    activity: Option<circulate.api.Activity>,
+}
 
 /// Tools that only look.
 priv fn looked(name: str, g: circulate.server.agents.Given, t: Turn, hub: std.sync.Mutex<circulate.server.hub.State>) -> str
@@ -229,15 +280,22 @@ priv fn looked(name: str, g: circulate.server.agents.Given, t: Turn, hub: std.sy
     match name {
         "server_status" => {
             let i = info(t.site)?
-            let activity: Option<circulate.api.Activity> = if t.me.person.owner { .Some(t.get<circulate.api.Activity>(hub, "GET /api/activity")?) } else { .None }
+            let activity: Option<circulate.api.Activity> = if t.me.person.owner {
+                .Some(t.get<circulate.api.Activity>(hub, "GET /api/activity")?)
+            } else {
+                .None
+            }
             std.json.encode(Status {
-                you: t.me.person.name.clone(), owner: t.me.person.owner, reach: t.reach.word(), server: i.name.clone(), version: i.version.clone(), address: t.base.clone(), ffmpeg: i.ffmpeg,
+                you: t.me.person.name.clone(), owner: t.me.person.owner, reach: t.reach.word(), server: i.name.clone(),
+                version: i.version.clone(), address: t.base.clone(), ffmpeg: i.ffmpeg,
                 libraries: t.get<circulate.api.Libraries>(hub, "GET /api/libraries")?.libraries.clone(), activity,
             })
         },
         "browse_library" => {
             let fresh = if g.flag("unwatched", false) { "1" } else { "" }
-            t.ask(hub, "GET /api/libraries/${g.id("library")}/items?sort=${g.text("sort")}&kind=${g.text("kind")}&genre=${part(g.text("genre"))}&unwatched=$fresh&offset=${g.number("skip", 0)}&limit=${g.number("limit", 60)}")?
+            let which = "sort=${g.text("sort")}&kind=${g.text("kind")}&genre=${part(g.text("genre"))}&unwatched=$fresh"
+            let page = "offset=${g.number("skip", 0)}&limit=${g.number("limit", 60)}"
+            t.ask(hub, "GET /api/libraries/${g.id("library")}/items?$which&$page")?
         },
         "search" => t.ask(hub, "GET /api/search?q=${part(g.text("words"))}")?,
         "get_title" => t.ask(hub, "GET /api/items/${g.id("title")}")?,
@@ -262,18 +320,26 @@ priv fn used(name: str, g: circulate.server.agents.Given, t: Turn, hub: std.sync
     let id = g.id("collection")
     match name {
         "set_watched" => {
-            let _ = t.ask(hub, "POST /api/items/${g.id("title")}/watched", std.json.encode(circulate.api.Flag { on: g.flag("watched", true) }))?
+            let _ = t.ask(hub, "POST /api/items/${g.id("title")}/watched", std.json.encode(
+                circulate.api.Flag { on: g.flag("watched", true) },
+            ))?
             DONE
         },
-        "set_in_my_list" => t.ask(hub, "POST /api/items/${g.id("title")}/list", std.json.encode(circulate.api.Flag { on: g.flag("saved", true) }))?,
+        "set_in_my_list" => t.ask(hub, "POST /api/items/${g.id("title")}/list", std.json.encode(
+            circulate.api.Flag { on: g.flag("saved", true) },
+        ))?,
         "create_playlist" => gathered("playlist", g, t, hub)?,
         "rename_collection" => {
             let c = t.get<circulate.api.Collection>(hub, "GET /api/collections/$id")?
-            t.ask(hub, "PUT /api/collections/$id", std.json.encode(circulate.api.CollectionDraft { title: g.text("name", c.title), overview: g.text("about", c.overview) }))?
+            t.ask(hub, "PUT /api/collections/$id", std.json.encode(
+                circulate.api.CollectionDraft { title: g.text("name", c.title), overview: g.text("about", c.overview) },
+            ))?
         },
         "add_to_collection" => moved(id, g, t, hub, true)?,
         "take_from_collection" => moved(id, g, t, hub, false)?,
-        "arrange_collection" => t.ask(hub, "POST /api/collections/$id/order", std.json.encode(circulate.api.Order { items: g.ids("titles") }))?,
+        "arrange_collection" => t.ask(hub, "POST /api/collections/$id/order", std.json.encode(
+            circulate.api.Order { items: g.ids("titles") },
+        ))?,
         "delete_collection" => t.ask(hub, "DELETE /api/collections/$id")?,
         "forget_history" => if g.has("entry") { t.ask(hub, "DELETE /api/history/${g.id("entry")}")? }
             else if g.flag("everything", false) { t.ask(hub, "DELETE /api/history")? }
@@ -281,17 +347,23 @@ priv fn used(name: str, g: circulate.server.agents.Given, t: Turn, hub: std.sync
         "play_on" => {
             if g.has("title") == g.has("collection") { fail circulate.server.auth.no(400, "Choose a title or a collection to play.") }
             t.tell(hub, g.text("player"), circulate.api.ScreenAsk {
-                what: "play", item: g.id("title"), collection: g.id("collection"), position: g.moment("from", -1), mixed: g.flag("shuffle", false),
+                what: "play", item: g.id("title"), collection: g.id("collection"), position: g.moment("from", -1),
+                mixed: g.flag("shuffle", false),
             })?
         },
         "control_player" => controlled(g, t, hub)?,
         "watch_together" => {
             let from = g.moment("from", 0)
-            let room = t.get<circulate.api.Joined>(hub, "POST /api/together", std.json.encode(circulate.api.RoomDraft { item: g.id("title"), position: from }))?
+            let room = t.get<circulate.api.Joined>(hub, "POST /api/together", std.json.encode(
+                circulate.api.RoomDraft { item: g.id("title"), position: from },
+            ))?
             for p in g.texts("players") { let _ = t.tell(hub, p, circulate.api.ScreenAsk { what: "join", to: room.room.id.clone() })? }
             // The agent opened the room but doesn't sit in it.
             let _ = t.ask(hub, "DELETE /api/together/${room.room.id}?key=${room.key}")?
-            std.json.encode(Gathering { link: "${t.base}/together/${room.room.id}", room: room.room.id.clone(), title: room.room.item.title.clone(), about: "It opens paused, and starts for everyone when someone presses play. A room that stays empty closes after a while." })
+            std.json.encode(Gathering {
+                link: "${t.base}/together/${room.room.id}", room: room.room.id.clone(), title: room.room.item.title.clone(),
+                about: "It opens paused, and starts for everyone when someone presses play. A room that stays empty closes after a while.",
+            })
         },
         "sign_out_device" => t.ask(hub, "DELETE /api/devices/${g.id("device")}")?,
         _ => fail missing(),
@@ -313,8 +385,13 @@ priv fn Turn.tell(t: Turn, hub: std.sync.Mutex<circulate.server.hub.State>, id: 
     let all = t.get<circulate.api.Screens>(hub, "POST /api/screens/${part(id)}", std.json.encode(d))?
     let .Some(s) = all.screens.find({ x => x.id == id }) else { fail closed() }
     let note = if d.what != "play" || s.state == "playing" { "" }
-        else if s.state == "paused" { "It is ready there, but a browser only starts by itself once someone has used the page. Ask them to press play." }
-        else if s.state == "failed" { "It can't be played there." } else { "It hasn't answered yet, and may just have been closed. Look again with list_players." }
+        else if s.state == "paused" {
+            "It is ready there, but a browser only starts by itself once someone has used the page. Ask them to press play."
+        } else if s.state == "failed" {
+            "It can't be played there."
+        } else {
+            "It hasn't answered yet, and may just have been closed. Look again with list_players."
+        }
     std.json.encode(Outcome { player: s, note })
 }
 
@@ -325,7 +402,13 @@ priv fn controlled(g: circulate.server.agents.Given, t: Turn, hub: std.sync.Mute
 {
     let action = g.text("action")
     let wants = match action {
-        "seek" => "to", "skip" => "seconds", "volume" => "volume", "speed" => "speed", "show_title" => "title", "move_to" => "other", _ => "",
+        "seek" => "to",
+        "skip" => "seconds",
+        "volume" => "volume",
+        "speed" => "speed",
+        "show_title" => "title",
+        "move_to" => "other",
+        _ => "",
     }
     if wants != "" && !g.has(wants) { fail circulate.server.auth.no(400, "To $action, say \"$wants\" too.") }
     let d = match action {
@@ -346,7 +429,9 @@ priv fn gathered(kind: str, g: circulate.server.agents.Given, t: Turn, hub: std.
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random }
     fails { circulate.server.auth.Refused, sql.Error }
 {
-    t.ask(hub, "POST /api/collections", std.json.encode(circulate.api.CollectionDraft { kind: kind.clone(), title: g.text("name"), overview: g.text("about"), items: g.ids("titles") }))?
+    t.ask(hub, "POST /api/collections", std.json.encode(
+        circulate.api.CollectionDraft { kind: kind.clone(), title: g.text("name"), overview: g.text("about"), items: g.ids("titles") },
+    ))?
 }
 
 /// Puts titles in a playlist or a collection, or takes them out.
@@ -354,26 +439,33 @@ priv fn moved(id: i64, g: circulate.server.agents.Given, t: Turn, hub: std.sync.
     needs { sql.Db, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random }
     fails { circulate.server.auth.Refused, sql.Error }
 {
-    for item in g.ids("titles") { let _ = t.ask(hub, "POST /api/collections/$id/items", std.json.encode(circulate.api.Member { item, on }))? }
+    for item in g.ids("titles") {
+        let _ = t.ask(hub, "POST /api/collections/$id/items", std.json.encode(circulate.api.Member { item, on }))?
+    }
     t.ask(hub, "GET /api/collections/$id")?
 }
 
 /// A link to send to someone, with what it is for.
 @derive(std.Json)
-priv struct Ticket { link: str, code: str, about: str, libraries: Vec<i64>, created_at: i64, expires_at: i64, used_by: str = "", plays: i64 = 0, max_plays: i64 = 0 }
+priv struct Ticket {
+    link: str, code: str, about: str, libraries: Vec<i64>, created_at: i64, expires_at: i64, used_by: str = "", plays: i64 = 0,
+    max_plays: i64 = 0,
+}
 
 @derive(std.Json)
 priv struct Tickets { links: Vec<Ticket> }
 
 priv fn Turn.invited(t: Turn, i: circulate.api.Invite) -> Ticket {
     Ticket {
-        link: "${t.base}/join/${i.code}", code: i.code.clone(), about: i.note.clone(), libraries: i.libraries.clone(), created_at: i.created_at, expires_at: i.expires_at, used_by: i.used_by.clone(),
+        link: "${t.base}/join/${i.code}", code: i.code.clone(), about: i.note.clone(), libraries: i.libraries.clone(),
+        created_at: i.created_at, expires_at: i.expires_at, used_by: i.used_by.clone(),
     }
 }
 
 priv fn Turn.lent(t: Turn, s: circulate.api.Share) -> Ticket {
     Ticket {
-        link: "${t.base}/s/${s.token}", code: s.token.clone(), about: s.item.title.clone(), libraries: [], created_at: s.created_at, expires_at: s.expires_at,
+        link: "${t.base}/s/${s.token}", code: s.token.clone(), about: s.item.title.clone(), libraries: [], created_at: s.created_at,
+        expires_at: s.expires_at,
         plays: s.views, max_plays: s.max_views,
     }
 }
@@ -387,13 +479,17 @@ priv fn managed(name: str, g: circulate.server.agents.Given, t: Turn, hub: std.s
     match name {
         "create_collection" => gathered("collection", g, t, hub)?,
         "list_folders" => t.ask(hub, "GET /api/folders?path=${part(g.text("path"))}")?,
-        "add_library" => t.ask(hub, "POST /api/libraries", std.json.encode(circulate.api.LibraryDraft { name: g.text("name"), kind: g.text("kind"), paths: g.texts("folders") }))?,
+        "add_library" => t.ask(hub, "POST /api/libraries", std.json.encode(
+            circulate.api.LibraryDraft { name: g.text("name"), kind: g.text("kind"), paths: g.texts("folders") },
+        ))?,
         "change_library" => {
             let id = g.id("library")
             for l in t.get<circulate.api.Libraries>(hub, "GET /api/libraries")?.libraries {
                 if l.id != id { continue }
                 let paths = if g.has("folders") { g.texts("folders") } else { l.paths.clone() }
-                return t.ask(hub, "PUT /api/libraries/$id", std.json.encode(circulate.api.LibraryDraft { name: g.text("name", l.name), kind: l.kind.clone(), paths }))?
+                return t.ask(hub, "PUT /api/libraries/$id", std.json.encode(
+                    circulate.api.LibraryDraft { name: g.text("name", l.name), kind: l.kind.clone(), paths },
+                ))?
             }
             fail circulate.server.auth.no(404, "There is no library $id.")
         },
@@ -408,7 +504,9 @@ priv fn managed(name: str, g: circulate.server.agents.Given, t: Turn, hub: std.s
             let id = g.id("title")
             let d = t.get<circulate.api.Detail>(hub, "GET /api/items/$id")?
             let rating: Option<str> = if g.has("rating") { .Some(g.text("rating")) } else { .None }
-            t.ask(hub, "PUT /api/items/$id", std.json.encode(circulate.api.ItemDraft { title: g.text("name", d.card.title), year: g.number("year", d.card.year), overview: g.text("about", d.overview), rating }))?
+            t.ask(hub, "PUT /api/items/$id", std.json.encode(circulate.api.ItemDraft {
+                title: g.text("name", d.card.title), year: g.number("year", d.card.year), overview: g.text("about", d.overview), rating,
+            }))?
         },
         "refresh_title" => t.ask(hub, "POST /api/items/${g.id("title")}/refresh")?,
         "list_people" => t.ask(hub, "GET /api/people")?,
@@ -417,14 +515,17 @@ priv fn managed(name: str, g: circulate.server.agents.Given, t: Turn, hub: std.s
                 if u.id != person { continue }
                 let libraries = if g.has("libraries") { g.ids("libraries") } else { u.libraries.clone() }
                 return t.ask(hub, "PUT /api/people/$person", std.json.encode(circulate.api.AccessDraft {
-                    libraries, can_download: g.flag("can_download", u.can_download), max_age: g.number("max_age", u.max_age), unrated: g.flag("unrated", u.unrated),
+                    libraries, can_download: g.flag("can_download", u.can_download), max_age: g.number("max_age", u.max_age),
+                    unrated: g.flag("unrated", u.unrated),
                 }))?
             }
             fail circulate.server.auth.no(404, "Nobody here has the number $person.")
         },
         "reset_password" => {
             if person == t.me.person.id { fail circulate.server.auth.no(400, "Your person changes their own password on their You page.") }
-            t.ask(hub, "POST /api/people/$person", std.json.encode(circulate.api.PasswordChange { current: "", password: g.text("password") }))?
+            t.ask(hub, "POST /api/people/$person", std.json.encode(
+                circulate.api.PasswordChange { current: "", password: g.text("password") },
+            ))?
         },
         "remove_person" => t.ask(hub, "DELETE /api/people/$person")?,
         "list_invitations" => {
@@ -434,7 +535,8 @@ priv fn managed(name: str, g: circulate.server.agents.Given, t: Turn, hub: std.s
         },
         "invite" => {
             let all = t.get<circulate.api.Invites>(hub, "POST /api/invites", std.json.encode(circulate.api.InviteDraft {
-                note: g.text("note"), libraries: g.ids("libraries"), days: g.number("days", 7), max_age: g.number("max_age", -1), unrated: g.flag("unrated", false),
+                note: g.text("note"), libraries: g.ids("libraries"), days: g.number("days", 7), max_age: g.number("max_age", -1),
+                unrated: g.flag("unrated", false),
             }))?
             std.json.encode(t.invited(all.invites[0]))
         },
@@ -448,7 +550,9 @@ priv fn managed(name: str, g: circulate.server.agents.Given, t: Turn, hub: std.s
             std.json.encode(Tickets { links })
         },
         "share_title" => {
-            let all = t.get<circulate.api.Shares>(hub, "POST /api/shares", std.json.encode(circulate.api.ShareDraft { item: g.id("title"), days: g.number("days", 7), max_views: g.number("plays", 0) }))?
+            let all = t.get<circulate.api.Shares>(hub, "POST /api/shares", std.json.encode(
+                circulate.api.ShareDraft { item: g.id("title"), days: g.number("days", 7), max_views: g.number("plays", 0) },
+            ))?
             std.json.encode(t.lent(all.shares[0]))
         },
         "withdraw_share" => {
@@ -462,7 +566,8 @@ priv fn managed(name: str, g: circulate.server.agents.Given, t: Turn, hub: std.s
             let s = t.get<circulate.api.Settings>(hub, "GET /api/settings")?
             t.ask(hub, "PUT /api/settings", std.json.encode(circulate.api.SettingsDraft {
                 server_name: g.text("name", s.server_name), public_url: g.text("address", s.public_url), tmdb_key: g.text("tmdb_key"),
-                transcode_height: g.number("most_height", s.transcode_height), strips: g.flag("previews", s.strips), nearby: g.flag("nearby", s.nearby),
+                transcode_height: g.number("most_height", s.transcode_height), strips: g.flag("previews", s.strips),
+                nearby: g.flag("nearby", s.nearby),
             }))?
         },
         _ => fail missing(),

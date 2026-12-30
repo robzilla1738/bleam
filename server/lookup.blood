@@ -82,10 +82,14 @@ pub struct Page {
 }
 
 @derive(std.Json)
-pub struct Chapter { pub episode_number: i64 = 0, pub name: Option<str> = .None, pub overview: Option<str> = .None, pub air_date: Option<str> = .None }
+pub struct Chapter {
+    pub episode_number: i64 = 0, pub name: Option<str> = .None, pub overview: Option<str> = .None, pub air_date: Option<str> = .None,
+}
 
 @derive(std.Json)
-pub struct Season { pub name: Option<str> = .None, pub overview: Option<str> = .None, pub poster_path: Option<str> = .None, pub episodes: Vec<Chapter> = [] }
+pub struct Season {
+    pub name: Option<str> = .None, pub overview: Option<str> = .None, pub poster_path: Option<str> = .None, pub episodes: Vec<Chapter> = [],
+}
 
 // Choosing ----------------------------------------------------------------------------------------
 
@@ -118,7 +122,8 @@ pub fn choose(found: Found, title: str, year: i64) -> i64 {
 pub fn details(p: Page) -> circulate.server.nfo.Nfo {
     let date = if p.release_date is .Some(_) { p.release_date.clone() } else { p.first_air_date.clone() }
     let n = circulate.server.nfo.Nfo {
-        title: if p.title is .Some(t) { t.clone() } else { p.name.clone() ?? "" }, overview: p.overview.clone() ?? "", tagline: p.tagline.clone() ?? "",
+        title: if p.title is .Some(t) { t.clone() } else { p.name.clone() ?? "" }, overview: p.overview.clone() ?? "",
+        tagline: p.tagline.clone() ?? "",
         year: year_of(date), released: date ?? "", score: p.vote_average ?? 0.0, tmdb: p.id,
         series: match p.belongs_to_collection { .Some(c) => c.name.clone(), .None => "" },
     }
@@ -170,10 +175,20 @@ priv fn ask<T: std.Json>(path: str, key: str) -> Option<T> needs { http.Client }
         "$API$path${join}api_key=$k"
     }
     let req = http.ClientRequest.get(url).with_timeout(http.ClientTimeout { total_ms: 20_000 }).with_max_response_bytes(MOST_JSON)
-    if token { req = req.with_bearer(key) catch { _ => fail Stopped.Said { message: "The TMDB key isn't one: it has characters a key can't have." } } }
-    let r = http.Client.execute(req) catch { http.ClientError.Request { .. } | http.ClientError.Response { .. } => fail Stopped.Said { message: "The Movie Database couldn't be reached. Circulate tries again at the next check." } }
+    if token {
+        req = req.with_bearer(key) catch { _ =>
+            fail Stopped.Said { message: "The TMDB key isn't one: it has characters a key can't have." }
+        }
+    }
+    let r = http.Client.execute(req) catch {
+        http.ClientError.Request { .. } | http.ClientError.Response { .. } => fail Stopped.Said {
+            message: "The Movie Database couldn't be reached. Circulate tries again at the next check.",
+        }
+    }
     if r.status == 401 { fail Stopped.Said { message: "The Movie Database didn't accept the key." } }
-    if r.status == 429 || r.status >= 500 { fail Stopped.Said { message: "The Movie Database is busy. Circulate tries again at the next check." } }
+    if r.status == 429 || r.status >= 500 {
+        fail Stopped.Said { message: "The Movie Database is busy. Circulate tries again at the next check." }
+    }
     if r.status != 200 { return .None }
     try r.json<T>()
 }
@@ -186,7 +201,9 @@ priv fn picture(item: i64, kind: str, path: Option<str>, data: str) -> str needs
     let out = circulate.server.art.stored(data, item, kind, version)
     if std.sys.Fs.exists(out) ?? false { return version }
     let size = if kind == "poster" { "w780" } else { "w1280" }
-    let req = http.ClientRequest.get("$IMAGES/$size$name").with_timeout(http.ClientTimeout { total_ms: 30_000 }).with_max_response_bytes(MOST_IMAGE)
+    let req = http.ClientRequest.get("$IMAGES/$size$name").with_timeout(
+        http.ClientTimeout { total_ms: 30_000 },
+    ).with_max_response_bytes(MOST_IMAGE)
     let r = http.Client.execute(req) catch { http.ClientError.Request { .. } | http.ClientError.Response { .. } => return "" }
     if r.status != 200 { return "" }
     let raw = "$out.download"
@@ -254,13 +271,21 @@ priv fn fill(g: Gap, p: Page, data: str) needs { http.Client, sql.Db, std.sys.Cl
     }
     if none("credits", g.id)? { circulate.server.scan.credit(g.id, n)? }
 
-    if g.kind == "movie" && n.series != "" && !circulate.server.catalog.belongs(g.id)? { circulate.server.catalog.belong(g.id, n.series, "")? }
+    if g.kind == "movie" && n.series != "" && !circulate.server.catalog.belongs(g.id)? {
+        circulate.server.catalog.belong(g.id, n.series, "")?
+    }
 
     let poster = if g.poster == "" { picture(g.id, "poster", p.poster_path, data) } else { "" }
     let wide = if g.own_wide { "" } else { picture(g.id, "wide", p.backdrop_path, data) }
     if poster != "" { let _ = sql"UPDATE items SET poster = $poster WHERE id = ${g.id}".exec()? }
     if wide != "" { let _ = sql"UPDATE items SET wide = $wide WHERE id = ${g.id}".exec()? }
-    let (kind, version) = if poster != "" { ("poster", poster.clone()) } else if g.poster == "" && wide != "" { ("wide", wide.clone()) } else { ("", "") }
+    let (kind, version) = if poster != "" {
+        ("poster", poster.clone())
+    } else if g.poster == "" && wide != "" {
+        ("wide", wide.clone())
+    } else {
+        ("", "")
+    }
     if version != "" {
         let c = circulate.server.art.colours(circulate.server.art.stored(data, g.id, kind, version), g.id.to_u64())
         let tint = c.tint.to_i64()
@@ -270,12 +295,18 @@ priv fn fill(g: Gap, p: Page, data: str) needs { http.Client, sql.Db, std.sys.Cl
 }
 
 priv fn none(what: str, item: i64) -> bool needs { sql.Db } fails { sql.Error } {
-    let q = if what == "genres" { sql"SELECT 1 FROM genres WHERE item = $item LIMIT 1" } else { sql"SELECT 1 FROM credits WHERE item = $item LIMIT 1" }
+    let q = if what == "genres" {
+        sql"SELECT 1 FROM genres WHERE item = $item LIMIT 1"
+    } else {
+        sql"SELECT 1 FROM credits WHERE item = $item LIMIT 1"
+    }
     q.scalar_opt<i64>()? is .None
 }
 
 /// Names a show's episodes where the files didn't.
-priv fn seasons(show: i64, tmdb: i64, data: str, key: str) needs { http.Client, sql.Db, std.sys.Fs, std.sys.Process } fails { Stopped, sql.Error } {
+priv fn seasons(show: i64, tmdb: i64, data: str, key: str) needs { http.Client, sql.Db, std.sys.Fs, std.sys.Process } fails {
+    Stopped, sql.Error
+} {
     for r in sql"SELECT id, season, poster FROM items WHERE show = $show AND kind = 'season' ORDER BY season".query_as<Room>()? {
         let .Some(s) = ask<Season>("/tv/$tmdb/season/${r.season}", key)? else { continue }
         let about = s.overview.clone() ?? ""

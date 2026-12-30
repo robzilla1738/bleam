@@ -25,7 +25,10 @@ priv const SILENCE: i64 = 6_000
 
 /// An app that just opened, with nothing on.
 pub fn open(id: str, user: i64, session: i64, device: str, now: i64) -> Screen {
-    Screen { id: id.clone(), user, session, device: device.clone(), shows: circulate.api.Screen { id: id.clone(), device: device.clone() }, said: now, heard: now }
+    Screen {
+        id: id.clone(), user, session, device: device.clone(), shows: circulate.api.Screen { id: id.clone(), device: device.clone() },
+        said: now, heard: now,
+    }
 }
 
 /// The screen called `id`, if it is `user`'s.
@@ -60,7 +63,8 @@ priv fn Screen.place(s: Screen, now: i64) -> i64 {
 /// Takes in what an app says it shows. `card` is what it has on.
 pub fn Screen.say(mut s: Screen, d: circulate.api.ScreenState, move card: Option<circulate.api.Card>, now: i64) {
     s.shows = circulate.api.Screen {
-        id: s.id.clone(), device: s.device.clone(), item: card, state: d.state.clone(), position: d.position, speed: d.speed, volume: d.volume, more: d.more,
+        id: s.id.clone(), device: s.device.clone(), item: card, state: d.state.clone(), position: d.position, speed: d.speed,
+        volume: d.volume, more: d.more,
     }
     s.said = now
     s.known = d.rev

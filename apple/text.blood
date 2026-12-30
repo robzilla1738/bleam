@@ -8,7 +8,9 @@ struct Shelf {
     sizes: std.Map<str, (f32, f32)>
 }
 
-fn font_key(t: stage.Type) -> str { "${t.size}/${t.weight}/${t.stretch}${if t.face is .Mono { "m" } else if t.tabular { "t" } else { "" }}" }
+fn font_key(t: stage.Type) -> str {
+    "${t.size}/${t.weight}/${t.stretch}${if t.face is .Mono { "m" } else if t.tabular { "t" } else { "" }}"
+}
 
 fn Shelf.font(mut s: Shelf, t: stage.Type) -> Obj needs { Ui } {
     let key = font_key(t)
@@ -32,7 +34,11 @@ fn font(t: stage.Type) -> Obj needs { Ui } {
     Ui.put(scales, whole(t.stretch.to_i64()), whole(WDTH))
     let d = dict([("NSFontFamilyAttribute", ns("Archivo")), ("NSCTFontVariationAttribute", scales)])
     // Digits of one width.
-    if t.tabular { Ui.put(d, array([dict([("CTFeatureTypeIdentifier", whole(6)), ("CTFeatureSelectorIdentifier", whole(0))])]), ns("NSCTFontFeatureSettingsAttribute")) }
+    if t.tabular {
+        Ui.put(d, array([dict([("CTFeatureTypeIdentifier", whole(6)), ("CTFeatureSelectorIdentifier", whole(0))])]), ns(
+            "NSCTFontFeatureSettingsAttribute",
+        ))
+    }
     Ui.font(Ui.font_cls(), Ui.font_descriptor(Ui.font_descriptor_cls(), d), t.size.to_f64())
 }
 

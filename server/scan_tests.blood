@@ -17,7 +17,10 @@ test "new and changed files are looked at, and missing ones forgotten" {
 }
 
 test "what couldn't be read isn't forgotten" {
-    let known: Vec<Known> = [row(1, "/films/sagas/one.mkv", 10), row(2, "/films/sagas/deep/two.mkv", 10), row(3, "/films/odd.mkv", 10), row(4, "/films/sagas-old.mkv", 10)]
+    let known: Vec<Known> = [
+        row(1, "/films/sagas/one.mkv", 10), row(2, "/films/sagas/deep/two.mkv", 10), row(3, "/films/odd.mkv", 10),
+        row(4, "/films/sagas-old.mkv", 10),
+    ]
     let news = compare(Disk { unread: ["/films/sagas", "/films/odd.mkv"] }, known)
     assert news.gone == [4]
 }
@@ -27,7 +30,9 @@ test "a folder that's away is noted, and samples and hidden files are passed ove
         let root = "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/circulate-scan-${std.time.wall_ns()}"
         std.sys.Fs.make_dir_all("$root/Heat (1995)/extras")?
         defer { std.sys.Fs.remove_tree(root) ?? () }
-        for name in ["Heat (1995)/Heat.mkv", "Heat (1995)/Heat-sample.mkv", "Heat (1995)/extras/cut.mkv", "Heat (1995)/notes.txt", ".hidden.mkv"] {
+        for name in [
+            "Heat (1995)/Heat.mkv", "Heat (1995)/Heat-sample.mkv", "Heat (1995)/extras/cut.mkv", "Heat (1995)/notes.txt", ".hidden.mkv",
+        ] {
             std.sys.Fs.write("$root/$name", std.bytes.of_str("x"))?
         }
         let disk = Disk {}

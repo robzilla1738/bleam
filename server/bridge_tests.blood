@@ -6,12 +6,17 @@ test "a message goes out with what the server wants to see around it" {
     let .Some(e) = envelope(line) else { assert false; return }
     assert e.id == "7" && e.name == "search"
     let r = b.letter(line, e)?
-    assert r.headers.get("Authorization") == .Some("Bearer circulate_1") && r.headers.get("Mcp-Session-Id") == .Some("S") && r.headers.get("MCP-Protocol-Version") == .Some("2025-11-25")
+    assert r.headers.get("Authorization") == .Some("Bearer circulate_1")
+        && r.headers.get("Mcp-Session-Id") == .Some("S")
+        && r.headers.get("MCP-Protocol-Version") == .Some("2025-11-25")
     // Newer agents have no conversation, and say everything each time.
     let fresh = "{\"id\":\"a\",\"method\":\"tools/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\"}}}"
     let .Some(f) = envelope(fresh) else { assert false; return }
     let q = b.letter(fresh, f)?
-    assert f.id == "\"a\"" && q.headers.get("Mcp-Method") == .Some("tools/list") && q.headers.get("Mcp-Session-Id") is .None && q.headers.get("MCP-Protocol-Version") == .Some("2026-07-28")
+    assert f.id == "\"a\""
+        && q.headers.get("Mcp-Method") == .Some("tools/list")
+        && q.headers.get("Mcp-Session-Id") is .None
+        && q.headers.get("MCP-Protocol-Version") == .Some("2026-07-28")
 }
 
 test "every message comes back as one line" {

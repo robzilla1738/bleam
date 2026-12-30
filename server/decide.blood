@@ -75,7 +75,10 @@ pub fn listen(p: circulate.server.media.Probe, caps: circulate.api.Caps) -> Plan
     let a = p.audio(-1) ?? circulate.server.media.Stream { index: 0, kind: "audio", codec: "" }
     // Sound without compression has a dozen names, and whoever plays one plays the others.
     let codec = if a.codec.starts_with("pcm_") { "pcm" } else { a.codec.clone() }
-    let plan = Plan { mode: DIRECT, reason: "Plays the original file", copy_video: true, copy_audio: true, video: "", audio: a.codec.clone(), height: 0, audio_index: a.index }
+    let plan = Plan {
+        mode: DIRECT, reason: "Plays the original file", copy_video: true, copy_audio: true, video: "", audio: a.codec.clone(), height: 0,
+        audio_index: a.index,
+    }
     if caps.music.contains("${p.container}/$codec") { return plan }
     let to = if caps.music.contains("mp4/aac") || !caps.music.contains("webm/opus") { "aac" } else { "opus" }
     Plan { mode: TRANSCODE, reason: "Converted from ${circulate.server.media.codec_name(a.codec)}", copy_audio: false, audio: to, ..plan }
@@ -84,7 +87,10 @@ pub fn listen(p: circulate.server.media.Probe, caps: circulate.api.Caps) -> Plan
 /// The plan with its picture no taller than `most`, where the server has to convert it anyway.
 pub fn Plan.held_to(p: Plan, most: i64) -> Plan {
     if most <= 0 || p.mode != TRANSCODE || p.height <= most { return p.clone() }
-    Plan { height: most, reason: if p.reason.starts_with("Converted to") { "Converted to ${most}p" } else { "${p.reason} (${most}p)" }, ..p.clone() }
+    Plan {
+        height: most, reason: if p.reason.starts_with("Converted to") { "Converted to ${most}p" } else { "${p.reason} (${most}p)" },
+        ..p.clone(),
+    }
 }
 
 /// The same original file sent in segments, for a player that takes subtitles only that way.
