@@ -12,6 +12,8 @@ Package {
     ffi: Ffi {
         // Every function, class and selector the app calls, from `sys.blood`.
         symbols: [
+            "UIAccessibilityIsReduceMotionEnabled", "object", "AVNavigationMarkersGroup", "AVTimedMetadataGroup",
+            "initWithItems:timeRange:", "initWithTitle:timedNavigationMarkers:", "setNavigationMarkerGroups:",
             "vein_*", " } else { ", "AVAudioSession", "AVMutableMetadataItem", "AVPictureInPictureController", "AVPlayer",
             "AVPlayerItem", "AVPlayerLayer", "AVPlayerViewController", "AVQueuePlayer", "AVRoutePickerView", "CABasicAnimation",
             "CAGradientLayer", "CAMediaTimingFunction", "CAShapeLayer", "CGColor", "CGPath", "CGRectValue", "CMTimeRangeValue",

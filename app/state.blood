@@ -402,6 +402,7 @@ pub enum Msg {
     Reach(str)
 
     // Moving around.
+    Clerk
     Go(Page)
     /// Opens a page from the navigation bar, dropping what was behind it.
     Tab(Page)
@@ -423,6 +424,7 @@ pub enum Msg {
 
     // Titles.
     Play(i64)
+    Chapter(i64, i64, str)
     PlayFrom(i64)
     PlayShared(str, i64)
     /// Plays a collection through, in its order or a random one.

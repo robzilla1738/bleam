@@ -1,0 +1,45 @@
+namespace vein.api
+
+/// Public servers (including Tailscale Serve) default to HTTPS even on a custom port.
+/// A bare LAN or tailnet IP uses Vein's listening port.
+pub fn server_origin(typed: str) -> str {
+    let t = std.text.ascii_lower_str(typed.trim()).clone()
+    while t.ends_with("/") { t = t[0..t.len() - 1].clone() }
+    if t == "" || t.contains("@") || t.contains("\\") || t.contains(" ") { return "" }
+    let explicit = t.contains("://")
+    let u = std.url.parse(if explicit { t.clone() } else { "https://$t" }) catch { std.Malformed => return "" }
+    if u.host == "" || u.userinfo != "" || (u.path != "" && u.path != "/") || u.query is .Some(_) || u.fragment is .Some(_) || u.port == .Some(0) { return "" }
+    let local = local_host(u.host)
+    if explicit {
+        if u.scheme == "https" || (local && u.scheme == "http") { return t }
+        return ""
+    }
+    if !local { return "https://$t" }
+    if u.port is .Some(_) { "http://$t" } else { "http://$t:8420" }
+}
+
+priv fn local_host(name: str) -> bool {
+    if name.contains(":") {
+        let host = if name.starts_with("[") && name.ends_with("]") { name[1..name.len() - 1].clone() } else { name.clone() }
+        let ip = std.sys.Ipv6Addr.parse(host) catch { std.Malformed => return false }
+        let b = ip.octets()
+        return ip.text() == "::1" || b[0] == 252 || b[0] == 253 || (b[0] == 254 && b[1] >= 128 && b[1] <= 191)
+    }
+    if !name.contains(".") || name.ends_with(".local") { return true }
+    let ip = std.sys.Ipv4Addr.parse(name) catch { std.Malformed => return false }
+    let b = ip.octets()
+    b[0] == 127 || b[0] == 10 || (b[0] == 192 && b[1] == 168) || (b[0] == 172 && b[1] >= 16 && b[1] <= 31)
+        || (b[0] == 100 && b[1] >= 64 && b[1] <= 127) || (b[0] == 169 && b[1] == 254)
+}
+
+test "server addresses preserve HTTPS for public and Tailscale Serve hosts" {
+    assert server_origin("Films.Example.com:8443/") == "https://films.example.com:8443"
+    assert server_origin("library.tail123.ts.net") == "https://library.tail123.ts.net"
+    assert server_origin("100.64.1.2") == "http://100.64.1.2:8420"
+    assert server_origin("nas:9000") == "http://nas:9000"
+    assert server_origin("[::1]") == "http://[::1]:8420"
+    assert server_origin("http://films.example.com") == ""
+    assert server_origin("https://user@films.example.com") == ""
+    assert server_origin("https://films.example.com/api") == ""
+    assert server_origin("https://films.example.com?x=1") == ""
+}

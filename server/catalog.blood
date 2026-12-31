@@ -134,13 +134,17 @@ pub fn home(lens: Lens) -> vein.api.Home needs { sql.Db, std.sys.Clock } fails {
     if lens.libraries.len() == 0 { return vein.api.Home { shelves } }
     add(mut shelves, "hero", "", "hero", featured(lens)?)
     add(mut shelves, "continue", "Continue watching", "wide", continuing(lens)?)
+    let reading = sql"SELECT ${columns(lens.user)} FROM ${tables(lens.user)}
+        WHERE ${visible(lens)} AND i.kind = 'book' AND p.position > 0 AND p.watched = 0
+        ORDER BY p.updated_at DESC LIMIT 20".query_as<Row>()?
+    add(mut shelves, "reading", "Continue listening", "square", cards(lens.key, reading))
     let saved = sql"SELECT ${columns(lens.user)} FROM ${tables(lens.user)} JOIN watchlist w ON w.item = i.id AND w.user = ${lens.user}
         WHERE ${visible(lens)} ORDER BY w.added_at DESC LIMIT 24".query_as<Row>()?
     add(mut shelves, "list", "Your list", "poster", cards(lens.key, saved))
     add(mut shelves, "again", "Listen again", "square", lately(lens)?)
     for lib in sql"SELECT id, name, kind FROM libraries WHERE id IN ${sql.list(lens.libraries)} ORDER BY id".query_as<Shelfable>()? {
         let kind = top_kind(lib.kind)
-        let style = match kind { "video" => "wide", "album" => "square", _ => "poster" }
+        let style = match kind { "video" => "wide", "album" | "book" => "square", _ => "poster" }
         let rows = sql"SELECT ${columns(lens.user)} FROM ${tables(lens.user)} WHERE i.library = ${lib.id} AND i.kind = $kind AND ${visible(lens)}
             ORDER BY i.added_at DESC, i.id DESC LIMIT 20".query_as<Row>()?
         add(mut shelves, "library-${lib.id}", "New in ${lib.name}", style, cards(lens.key, rows))
@@ -161,7 +165,7 @@ priv fn add(mut shelves: Vec<vein.api.Shelf>, id: str, title: str, style: str, m
 
 /// The kind of item a library's grid shows.
 pub fn top_kind(library_kind: str) -> str {
-    match library_kind { "movies" => "movie", "shows" => "show", "music" => "album", _ => "video" }
+    match library_kind { "movies" => "movie", "shows" => "show", "music" => "album", "books" => "book", _ => "video" }
 }
 
 /// Whether a kind of item is for listening.
@@ -181,7 +185,7 @@ priv struct Recent { item: i64, show: i64, watched: bool, updated_at: i64 }
 /// What to resume: films left partway, and one episode for each show in progress.
 priv fn continuing(lens: Lens) -> Vec<vein.api.Card> needs { sql.Db } fails { sql.Error } {
     let recent = sql"SELECT p.item, i.show, p.watched, p.updated_at FROM plays p JOIN items i ON i.id = p.item
-        WHERE p.user = ${lens.user} AND ${visible(lens)} AND (p.watched = 1 OR p.position > 0)
+        WHERE p.user = ${lens.user} AND ${visible(lens)} AND i.kind <> 'book' AND (p.watched = 1 OR p.position > 0)
         ORDER BY p.updated_at DESC LIMIT 300".query_as<Recent>()?
     let out: Vec<vein.api.Card> = []
     let shows: Vec<i64> = []
@@ -278,6 +282,7 @@ pub fn library(lens: Lens, id: i64, kind: str, f: Filter) -> vein.api.Page needs
         "year" => sql.frag("i.year DESC, i.sort_title"),
         "score" => sql.frag("i.score DESC, i.sort_title"),
         "length" => sql.frag("i.duration DESC, i.sort_title"),
+        "author" => sql.frag("i.artist COLLATE NOCASE, i.sort_title"),
         // An album's `s` is its artist.
         "artist" => sql.frag("s.sort_title, i.year, i.sort_title"),
         "random" => sql.frag("random()"),
@@ -425,14 +430,14 @@ pub fn search(lens: Lens, query: str) -> vein.api.Results needs { sql.Db } fails
     let all = sql"SELECT id, kind, title, year, artist FROM items i WHERE ${visible(lens)} AND i.kind <> 'season'".query_as<Findable>()?
     for group in [
         ("movie", "Films", "poster"), ("show", "Shows", "poster"), ("artist", "Artists", "round"), ("album", "Albums", "square"),
-        ("track", "Songs", "track"), ("episode", "Episodes", "wide"), ("video", "Videos", "wide"),
+        ("book", "Audiobooks", "square"), ("track", "Songs", "track"), ("episode", "Episodes", "wide"), ("video", "Videos", "wide"),
     ] {
         let hits: Vec<Hit> = []
         for r in all {
             if r.kind != group.0 { continue }
             let s = score(wanted, r.title, r.year)
             // “low water maren” finds a track by its title and its artist together, and “maren” the albums too.
-            if s == 0 && r.artist != "" && (wanted.len() > 1 || r.kind == "album") {
+            if s == 0 && r.artist != "" && (wanted.len() > 1 || r.kind == "album" || r.kind == "book") {
                 s = score(wanted, "${r.title} ${r.artist}", r.year) / 2
             }
             if s > 0 { hits.push(Hit { id: r.id, score: s }) }

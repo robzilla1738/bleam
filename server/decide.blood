@@ -34,6 +34,8 @@ pub fn plan(p: vein.server.media.Probe, caps: vein.api.Caps, quality: i64, audio
     let limit = if caps.max_height > 0 && caps.max_height < source { caps.max_height } else { source }
     let height = if quality > 0 && quality < limit { quality } else { limit }
     let scaled = height < source
+    // A high-bitrate rip can overwhelm an uplink even at the selected resolution.
+    let over_budget = quality > 0 && p.bitrate > bitrate(quality) * 1_000
     let deep = v.codec == "h264" && v.depth > 8
     let video_ok = caps.video.contains(v.codec) && !deep
     let audio_codec: str = match a { .Some(s) => s.codec.clone(), .None => "" }
@@ -43,14 +45,14 @@ pub fn plan(p: vein.server.media.Probe, caps: vein.api.Caps, quality: i64, audio
     let container_ok = caps.containers.contains(p.container)
     let out_audio = if audio_codec == "" { "" } else if caps.audio.contains("aac") || !caps.audio.contains("opus") { "aac" } else { "opus" }
 
-    if !scaled && video_ok && audio_ok && container_ok && audio_index == first {
+    if !scaled && !over_budget && video_ok && audio_ok && container_ok && audio_index == first {
         return Plan {
             mode: DIRECT, reason: "Plays the original file", copy_video: true, copy_audio: true,
             video: v.codec.clone(), audio: audio_codec, height, audio_index,
         }
     }
     let sound = vein.server.media.codec_name(audio_codec)
-    if !scaled && video_ok && has_index {
+    if !scaled && !over_budget && video_ok && has_index {
         let reason = if !audio_ok { "Original picture, sound converted from $sound" }
             else if audio_index != first && container_ok { "Original quality, with another audio track" }
             else { "Original quality, repackaged from ${container_name(p.container)}" }
@@ -61,6 +63,7 @@ pub fn plan(p: vein.server.media.Probe, caps: vein.api.Caps, quality: i64, audio
     }
     let target = if caps.video.contains("h264") || !caps.video.contains("vp9") { "h264" } else { "vp9" }
     let reason = if scaled { "Converted to ${height}p" }
+        else if over_budget { "Converted for a slower connection" }
         else if !video_ok { "This device can't play ${vein.server.media.codec_name(v.codec)}, so it's converted" }
         else { "Converted because the file has no index" }
     // Converted sound restarts cleanly with the picture, so it is never copied here.

@@ -209,7 +209,7 @@ priv fn managing() -> Vec<Tool> {
             [may("path", .Text, "A full path. Without it: the home folder.")]),
         tool("add_library", "Add a library", "Adds folders as a library and starts reading them.", .Manage, .Changes, [
             need("name", .Text, "What it is called."),
-            one_of("kind", "What it holds. This can't change later.", true, ["movies", "shows", "music", "videos"]),
+            one_of("kind", "What it holds. This can't change later.", true, ["movies", "shows", "music", "books", "videos"]),
             need("folders", .Texts, "Full paths on the server's disk."),
         ]),
         tool("change_library", "Change a library", "Renames a library, or changes which folders it reads.", .Manage, .Changes,

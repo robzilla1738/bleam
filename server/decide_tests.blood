@@ -77,3 +77,11 @@ test "music plays as it is when the device knows the file, and is converted when
     // A browser without AAC gets Opus.
     assert listen(song("mp3", "mp3"), vein.api.Caps { music: ["webm/opus"], ..browser() }).audio == "opus"
 }
+
+test "a remote quality limit also applies to high bitrate files at the same resolution" {
+    let rip = vein.server.media.Probe { bitrate: 36_000_000, ..file("mp4", "h264", "aac", 1080) }
+    assert plan(rip, browser(), 0, -1, true).mode == DIRECT
+    assert plan(rip, browser(), 1080, -1, true).mode == TRANSCODE
+    let small = vein.server.media.Probe { bitrate: 2_000_000, ..rip }
+    assert plan(small, browser(), 1080, -1, true).mode == DIRECT
+}

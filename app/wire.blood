@@ -184,7 +184,7 @@ priv fn App.obey(mut a: App, mut fx: Vec<Effect>, o: vein.api.ScreenOrder) {
         "play" => if o.items.len() > 0 {
             a.sheet = .None
             // A film's page has no room for music, and the other way round.
-            if a.on() && a.tuned() != is_music(o.items[0].kind) { a.leave(mut fx) }
+            if a.on() && a.listening() != (is_music(o.items[0].kind) || o.items[0].kind == "book") { a.leave(mut fx) }
             a.play_queue(mut fx, o.items, if o.at < o.items.len().to_i64() { o.at.to_u64() } else { 0 }, d.mixed, d.position)
             a.say(if d.items.len() > 0 { "Continued from ${o.from}" } else { "${o.from} started this" }, false)
         },

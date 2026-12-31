@@ -205,7 +205,7 @@ pub fn scrubber(mut v: stage.Ui<Msg>, a: App, l: Look, p: Playing, wide: f32) {
         return
     }
     let held = p.drag >= 0
-    let name = if p.info.item.kind == "track" { "Place in the song" } else { "Place in the film" }
+    let name = match p.info.item.kind { "track" => "Place in the song", "book" => "Place in the book", _ => "Place in the film" }
     v.slider(name, Msg.Slide(0.0, .Held), style) { mut v =>
         rail_of(mut v, l, p, wide, if held { 9.0 } else { 6.0 })
         knob(mut v, l, wide, share(p, if held { p.drag } else { p.position }), held)

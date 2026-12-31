@@ -1,0 +1,82 @@
+/// Optional web sign-in. Clerk proves identity, Vein owns library permissions.
+namespace vein.server.routes
+
+@derive(std.Json)
+pub struct Clerk {
+    pub issuer: str = ""
+    pub key: str = ""
+    pub origin: str = ""
+}
+
+pub struct Identity {
+    pub browser: Clerk = Clerk {}
+    pub config: str = ""
+    pub verifier: str = ""
+}
+
+pub fn identity() -> Identity needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { vein.server.auth.Refused } {
+    let path = std.sys.Env.var("VEIN_CLERK_CONFIG") ?? ""
+    if path == "" { return Identity {} }
+    let config = std.sys.Fs.read_text(path) ?? ""
+    let browser = std.json.decode<Clerk>(config) catch { _ => fail vein.server.auth.no(500, "Can't read Clerk configuration at $path.") }
+    let own = std.sys.Process.self_path() ?? ""
+    let verifier = "${vein.server.names.folder(own)}/vein-clerk"
+    if !(std.sys.Fs.exists(verifier) ?? false) || !browser.issuer.starts_with("https://") || browser.origin == "" || browser.key == "" {
+        fail vein.server.auth.no(500, "Install vein-clerk beside Vein and run its configure command.")
+    }
+    Identity { browser, config, verifier }
+}
+
+@derive(std.Json)
+priv struct Proof { token: str, password: str = "" }
+
+priv fn verified(id: Identity, token: str) -> str needs { std.sys.Process } fails { vein.server.auth.Refused } {
+    let bad = vein.server.auth.no(401, "Clerk couldn't confirm your identity. Sign in again.")
+    let unavailable = vein.server.auth.no(503, "Clerk verification is unavailable. Use your Vein password.")
+    if token == "" || token.len() > 16_384 { fail bad }
+    let cmd = std.sys.command(id.verifier)
+    cmd.args.push(id.config.clone())
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped()) catch { _ => fail unavailable }
+    child.write_all(std.bytes.of_str(token)) catch { _ => { child.abort(); fail unavailable } }
+    child.close_stdin()
+    let out = child.close() catch { _ => fail unavailable }
+    if out.status is .Code(c) {
+        if c == 0 && out.stdout.starts_with("user_") { return out.stdout.clone() }
+        if c == 2 { fail bad }
+    }
+    fail unavailable
+}
+
+priv fn clerk_sign_in(ask: vein.server.wire.Ask, site: Site) -> vein.server.wire.Answer
+    needs { sql.Db, std.sys.Clock, std.sys.Process, std.sys.Random } fails { vein.server.auth.Refused, sql.Error }
+{
+    if site.identity.config == "" { fail missing() }
+    let subject = verified(site.identity, body<Proof>(ask)?.token)?
+    let issuer = site.identity.browser.issuer.clone()
+    let id = sql"SELECT user FROM clerk_accounts WHERE issuer = $issuer AND subject = $subject".scalar_opt<i64>()?
+    let .Some(who) = id else {
+        fail vein.server.auth.no(403, "Sign in with your Vein password first, then connect Clerk from your profile.")
+    }
+    vein.server.wire.json(session(who, "Browser (Clerk)", site)?)
+}
+
+priv fn clerk_account(ask: vein.server.wire.Ask, me: vein.server.auth.Caller, site: Site, hub: std.sync.Mutex<vein.server.hub.State>) -> vein.server.wire.Answer
+    needs { sql.Db, std.sys.Clock, std.sys.Process, std.sys.Random } fails { vein.server.auth.Refused, sql.Error }
+{
+    if site.identity.config == "" { fail missing() }
+    let proof = body<Proof>(ask)?
+    let id = me.person.id
+    let _ = authenticate(me.person.name, proof.password, hub)?
+    if ask.method is .Delete {
+        let _ = sql"DELETE FROM clerk_accounts WHERE user = $id".exec()?
+        let _ = sql"DELETE FROM sessions WHERE user = $id AND id <> ${me.session} AND agent = ''".exec()?
+        signed_out(id, hub)?
+        return vein.server.wire.done()
+    }
+    let subject = verified(site.identity, proof.token)?
+    let issuer = site.identity.browser.issuer.clone()
+    let _ = sql"INSERT OR IGNORE INTO clerk_accounts(user, issuer, subject) VALUES ($id, $issuer, $subject)".exec()?
+    let linked = sql"SELECT user FROM clerk_accounts WHERE issuer = $issuer AND subject = $subject".scalar_opt<i64>()?
+    if linked != .Some(id) { fail vein.server.auth.no(409, "One of these accounts is already connected. Disconnect it first.") }
+    vein.server.wire.done()
+}

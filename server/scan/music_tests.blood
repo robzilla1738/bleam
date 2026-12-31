@@ -67,3 +67,33 @@ test "a folder of different artists is a compilation, and new tags move a track"
         assert lines()?.contains(line("track", "Two", "Harbour")) && lines()?.contains(line("album", "Harbour", "The Night Ferries"))
     }
 }
+
+test "a book keeps chapters and a private place when the author changes" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        let _ = sql.migrate(vein.server.schema.migrations())?
+        let _ = sql"INSERT INTO libraries(id, name, kind, paths, created_at) VALUES(1, 'Books', 'books', '[]', 0)".exec()?
+        let _ = sql"INSERT INTO users(id, name, name_key, password, created_at) VALUES(1, 'Ada', 'ada', '', 0)".exec()?
+        let lib = LibraryRow { id: 1, name: "Books", kind: "books", paths: "[]" }
+        let f = Found { path: "/books/story.m4b", root: "/books", size: 1, modified: 5 }
+        let p = vein.server.media.Probe {
+            container: "mp4", duration: 600_000, streams: [vein.server.media.Stream { index: 0, kind: "audio", codec: "aac" }],
+            tags: vein.server.media.Tags { title: "Story", artist: "Ellis" },
+            chapters: [vein.server.media.Chapter { title: "Home", start: 540_000, end: 600_000 }],
+        }
+        place(lib, f, p)?
+        let id = sql"SELECT id FROM items WHERE kind = 'book'".scalar<i64>()?
+        let _ = sql"INSERT INTO plays(user, item, position, updated_at) VALUES(1, $id, 590000, 1)".exec()?
+        p.tags.artist = "Ellis Hart"
+        place(lib, f, p)?
+        prune(1)?
+        let lens = vein.server.catalog.Lens { user: 1, libraries: [1], key: "k" }
+        let hits = vein.server.catalog.search(lens, "hart")?.shelves
+        assert hits.len() == 1 && hits[0].items[0].id == id
+        let d = vein.server.catalog.detail(lens, id)?
+        assert d.card.position == 590_000 && d.chapters[0].title == "Home"
+        let shelves = vein.server.catalog.home(lens)?.shelves
+        assert shelves.len() == 2 && shelves[0].id == "reading" && shelves[1].id == "library-1"
+        let other = vein.server.catalog.Lens { user: 2, ..lens.clone() }
+        assert vein.server.catalog.home(other)?.shelves.len() == 1
+    }
+}

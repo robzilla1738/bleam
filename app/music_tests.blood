@@ -183,3 +183,26 @@ test "a song's own address leads to its album" {
     let on = answer(mut a, fx, "/api/items/22", 200, std.json.encode(track))
     assert a.page() == .Title(20) && a.pages.len() == 2 && sends(on, "/api/items/20")
 }
+
+test "a book resumes in the audio player, skips with headphones and opens a chapter" {
+    let a = signed_in()
+    let info = vein.api.PlayInfo {
+        session: "story", item: vein.api.Card { kind: "book", ..card(81, "A Journey") },
+        mode: "direct", reason: "", url: "/play/story/file", mime: "audio/mp4", duration: 600_000, start: 530_000,
+        quality: 0, qualities: [0], audio: 1, audio_tracks: [], subtitles: [], next: .None,
+        chapters: [vein.api.Chapter { title: "Home", start: 500_000, end: 600_000 }],
+    }
+    let open = a.step(.Play(81))
+    let fx = answer(mut a, open, "/api/play", 200, std.json.encode(info))
+    assert fx[0] is .Load { music: true, hls: false, start: 530_000, .. }
+    assert a.page() == .Now && a.reading() && !a.tuned() && !sends(fx, "/api/items/81/lyrics")
+    let _ = a.step(.Video(.Playing))
+    let _ = a.step(.Chapter(81, 500_000, ""))
+    assert a.playing[0].position == 500_000
+    let _ = a.step(.Key("Next"))
+    assert a.playing[0].position == 510_000
+    let _ = a.step(.Back)
+    assert a.strip(.Phone) > 0.0
+    let done = a.step(.Video(.Ended))
+    assert sends(done, "/api/progress") && !a.on()
+}

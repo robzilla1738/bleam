@@ -13,7 +13,7 @@ priv fn info(site: Site) -> vein.api.ServerInfo needs { sql.Db } fails { sql.Err
     let users = sql"SELECT count(*) AS n FROM users".query_one<Count>()?
     vein.api.ServerInfo {
         name: server_name()?, version: vein.api.VERSION, needs_setup: users.n == 0, ffmpeg: site.tools.ffmpeg,
-        address: vein.server.schema.setting("public_url")?,
+        clerk_origin: site.identity.browser.origin.clone(), address: vein.server.schema.setting("public_url")?,
     }
 }
 
@@ -25,6 +25,7 @@ priv fn user(id: i64) -> vein.api.User needs { sql.Db } fails { vein.server.auth
     let .Some(k) = row else { fail vein.server.auth.no(404, "That person isn't on this server.") }
     let who = vein.server.auth.person(id)?
     vein.api.User {
+        clerk_linked: sql"SELECT user FROM clerk_accounts WHERE user = $id".scalar_opt<i64>()? is .Some(_),
         id, name: who.name.clone(), owner: who.owner, hue: who.hue.to_u32(), created_at: k.created_at, last_seen: k.last_seen,
         libraries: vein.server.auth.libraries(who)?, can_download: who.can_download, max_age: who.max_age, unrated: who.unrated,
     }
@@ -65,12 +66,19 @@ priv fn sign_in(ask: vein.server.wire.Ask, site: Site, hub: std.sync.Mutex<vein.
     needs { sql.Db, std.sys.Clock, std.sys.Random } fails { vein.server.auth.Refused, sql.Error }
 {
     let c = body<vein.api.Credentials>(ask)?
-    let key = vein.server.auth.name_key(c.name)
+    let who = authenticate(c.name, c.password, hub)?
+    vein.server.wire.json(session(who.id, c.device, site)?)
+}
+
+priv fn authenticate(name: str, password: str, hub: std.sync.Mutex<vein.server.hub.State>) -> vein.server.auth.Person
+    needs { sql.Db, std.sys.Clock, std.sys.Random } fails { vein.server.auth.Refused, sql.Error }
+{
+    let key = vein.server.auth.name_key(name)
     let now = vein.server.schema.now()
     if hub.with({ mut s => s.blocked(key, now) }) {
         fail vein.server.auth.no(429, "Too many wrong passwords. Wait fifteen minutes, then try again.")
     }
-    let who = vein.server.auth.sign_in(c.name, c.password) catch {
+    let who = vein.server.auth.sign_in(name, password) catch {
         vein.server.auth.Refused { status, message } => {
             hub.with({ mut s => s.failed(key, now) })
             fail vein.server.auth.no(status, message)
@@ -78,7 +86,7 @@ priv fn sign_in(ask: vein.server.wire.Ask, site: Site, hub: std.sync.Mutex<vein.
         e => fail e,
     }
     hub.with({ mut s => s.succeeded(key) })
-    vein.server.wire.json(session(who.id, c.device, site)?)
+    who
 }
 
 priv fn set_password(id: i64, password: str) needs { sql.Db, std.sys.Random } fails { vein.server.auth.Refused, sql.Error } {

@@ -2,7 +2,7 @@
 
 ## Folders and file names
 
-Give each library its own folder. A library holds films, shows, home videos or music.
+Give each library its own folder. A library holds films, shows, home videos, music or audiobooks.
 
 ```
 Films/
@@ -50,6 +50,12 @@ Music/
 - **Words** come from a `.lrc` or `.txt` file with the song's name, or from its tags. With the times of an `.lrc` file they scroll along.
 
 A song in a format a device can't play is converted once, and the copy is kept for two weeks after it was made.
+
+### Audiobooks
+
+Choose **Audiobooks** when creating a library. Keep its folders separate from music. Vein treats each audio file as one book, so use a single M4B with embedded chapters for a chapter list. Split MP3 files appear as separate titles.
+
+Vein reads the title, author (artist or album artist), year, genres and cover from tags. A matching image beside the file, such as `Night Ferry.jpg` for `Night Ferry.m4b`, takes precedence. A folder can also have a `cover.jpg`. Search by title or author. Each account has its own place in **Continue listening**.
 
 ## The command
 
@@ -109,20 +115,7 @@ Vein reads the age from the mark in a title's details, such as PG-13, TV-14, 12A
 
 ## Reaching it from outside
 
-Vein speaks plain HTTP, and it trusts that whatever is in front of it handles HTTPS. Two good ways:
-
-- **A private network** such as Tailscale. Nothing is open to the internet, and each device you add can reach the server by name.
-- **A proxy with HTTPS** such as Caddy. This is its whole configuration:
-
-  ```
-  films.example.com {
-      reverse_proxy localhost:8420
-  }
-  ```
-
-  Run Vein with `--host 127.0.0.1` so only the proxy can reach it.
-
-Then set *Address for links* in the server's settings, so invitations, shared titles and agents get the right address.
+See [Watch away from home](REMOTE.md) for Tailscale, public HTTPS, device pairing and connection tests. [Clerk](CLERK.md) is optional.
 
 ## Converting video
 

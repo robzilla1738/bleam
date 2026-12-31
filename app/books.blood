@@ -1,0 +1,83 @@
+/// The same book and chapter list stay in view as reading begins.
+namespace vein.app
+
+fn audiobook(mut v: stage.Ui<Msg>, a: App, l: Look, c: vein.api.Card, chapters: Vec<vein.api.Chapter>, token: str) {
+    let phone = l.form is .Phone
+    let now = a.page() is .Now
+    let active = a.reading() && a.playing[0].info.item.id == c.id
+    let position = if active { a.playing[0].position } else { c.position }
+    let room = l.w - l.gutter * 2.0
+    let size = if phone { (l.h * 0.27).min(room) } else { (room * 0.36).min(380.0 * l.k) }
+    let gap = if phone { 18.0f32 } else { 34.0f32 * l.k }
+    let width = if phone { room } else { room - size - gap }
+    v.col(stage.Style {
+        pad: stage.edges(if phone && now { l.top + 8.0 } else { l.head() + 14.0 }, l.gutter, l.foot(), l.gutter),
+        gap: 18.0 * l.k,
+    }) { mut v =>
+        if now && (phone || a.me is .None) {
+            v.row(stage.Style { align: .Center }) { mut v =>
+                tool(mut v, l, "chevron-down", "Back to the book", .Back, 44.0)
+                v.text("Now playing", l.heading())
+            }
+        }
+        v.row(stage.Style { wrap: phone, gap, align: .Center }) { mut v =>
+            v.row(stage.Style { w: .Px(if phone { room } else { size }), justify: .Center }) { mut v =>
+                cover(mut v, a, l, c, size)
+            }
+            v.col(stage.Style { w: .Px(width), gap: 12.0 * l.k }) { mut v =>
+                v.text(c.title, stage.Type { lines: 3, ..l.title(c.title, if phone { 42.0 } else { 62.0 }, width) })
+                if c.artist != "" { v.text(c.artist, tinted(l.strong(), l.soft)) }
+                if now {
+                    let p = a.playing[0]
+                    if p.phase is .Broken { v.text(p.error, tinted(l.body(), ALARM)) }
+                    timeline(mut v, a, l, width)
+                    v.row(stage.Style { justify: .Center, align: .Center, gap: 8.0 * l.k }) { mut v =>
+                        transport(mut v, a, l, 58.0)
+                        if a.reaches() && token == "" { square(mut v, l, "screen", "Continue on another device", .Open(.Send)) }
+                        square(mut v, l, "close", "Stop playback", .Leave)
+                    }
+                    v.row(stage.Style { gap: 12.0 * l.k, justify: .Center }) { mut v =>
+                        for n in speeds() { choice(mut v, l, speed_name(n), p.speed == n, .Speed(n)) }
+                    }
+                } else {
+                    let progress = if position > 0 { "${length(c.duration - position)} left" } else { length(c.duration) }
+                    v.text(if c.watched { "Finished" } else { progress }, l.body())
+                    v.row(stage.Style { wrap: true, gap: 10.0 * l.k, align: .Center }) { mut v =>
+                        let send: Msg = if active { .Go(.Now) } else if token == "" { .Play(c.id) } else { .PlayShared(token.clone(), c.id) }
+                        let label = if active { "Now playing" } else if position > 0 { "Resume" } else { "Listen" }
+                        button(mut v, l, .Bright, if a.opening is .Some(_) { "spinner" } else { "play" }, label, send, true)
+                        if position > 0 { square(mut v, l, "restart", "Listen from the beginning", .Chapter(c.id, 0, token.clone())) }
+                        if token == "" {
+                            if a.reaches() { square(mut v, l, "screen", "Play on another device", .Open(.PlayOn(c.clone()))) }
+                            if !phone {
+                                square(mut v, l, "seen", seen_word(c), .Watched(c.id, !c.watched), c.watched)
+                                if a.owner() && l.form != .Tv { square(mut v, l, "share", "Share with a link", .Open(.Share(c.id))) }
+                            }
+                            if l.form != .Tv && (phone || a.owner() || (match a.me { .Some(u) => u.can_download, .None => false })) {
+                                square(mut v, l, "more", "More", .Open(.More(c.id)))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if chapters.len() == 0 { return }
+        v.text("Chapters", l.heading())
+        v.col(stage.Style { gap: 2.0 * l.k }) { mut v =>
+            for chapter in chapters {
+                let on = position >= chapter.start && position < chapter.end
+                v.keyed("chapter-${chapter.start}")
+                v.tap(stage.Tap {
+                    send: .Chapter(c.id, chapter.start, token.clone()), label: chapter.title.clone(), on,
+                }, stage.Style {
+                    pad: stage.sides(12.0 * l.k, 14.0 * l.k), gap: 12.0 * l.k, align: .Center,
+                    hover: .Fill(l.ink.fade(0.08)), fill: if on { .Flat(l.ink.fade(0.10)) } else { .None },
+                }) { mut v =>
+                    if on { v.icon("play", 14.0 * l.k, l.tint) }
+                    v.text(chapter.title, one_line(l.strong()), stage.Style { grow: 1.0 })
+                    v.text(clock(chapter.start), one_line(l.small()))
+                }
+            }
+        }
+    }
+}

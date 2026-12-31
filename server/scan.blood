@@ -32,8 +32,8 @@ pub fn library(id: i64, setup: Setup, hub: std.sync.Mutex<vein.server.hub.State>
     let .Some(lib) = row else { return }
     let roots: Vec<str> = std.json.decode<Vec<str>>(lib.paths) ?? []
     let disk = Disk {}
-    let music = lib.kind == "music"
-    for root in roots { walk(root, root, 0, music, mut disk) }
+    let audio = lib.kind == "music" || lib.kind == "books"
+    for root in roots { walk(root, root, 0, audio, mut disk) }
 
     let known = sql"SELECT id, item, path, size, modified FROM files WHERE library = $id".query_as<Known>()?
     let news = compare(disk, known)
@@ -44,7 +44,7 @@ pub fn library(id: i64, setup: Setup, hub: std.sync.Mutex<vein.server.hub.State>
     report(hub, vein.api.Scan { library: id, name: lib.name.clone(), done: 0, total, current: "" })
     let at: u64 = 0
     // An album is often in one batch this way, so its details are put together once.
-    let batch: u64 = if music { 24 } else { 6 }
+    let batch: u64 = if audio { 24 } else { 6 }
     while at < fresh.len() {
         let n = if fresh.len() - at < batch { fresh.len() - at } else { batch }
         // Probing waits on the disk, so a few files are probed at once; the database is written in order.
@@ -52,7 +52,7 @@ pub fn library(id: i64, setup: Setup, hub: std.sync.Mutex<vein.server.hub.State>
         for i in 0..n {
             let f = fresh[at + i]
             if probes[i] is .Some(p) {
-                if if music { p.is_music() } else { p.video() is .Some(_) } { place(lib, f, p)? }
+                if if audio { p.is_music() } else { p.video() is .Some(_) } { place(lib, f, p)? }
             }
             report(hub, vein.api.Scan {
                 library: id, name: lib.name.clone(), done: (at + i + 1).to_i64(), total, current: vein.server.names.base(f.path),
@@ -102,8 +102,8 @@ priv fn compare(disk: Disk, known: Vec<Known>) -> News {
     news
 }
 
-/// Collects the videos or the music under `dir`, and notes what couldn't be read.
-priv fn walk(root: str, dir: str, depth: u64, music: bool, mut out: Disk) needs { std.sys.Fs } {
+/// Collects the videos or audio files under `dir`, and notes what couldn't be read.
+priv fn walk(root: str, dir: str, depth: u64, audio: bool, mut out: Disk) needs { std.sys.Fs } {
     if depth > DEPTH { return }
     let entries = std.sys.Fs.list(dir) catch {
         std.sys.IoError { .. } => {
@@ -123,8 +123,8 @@ priv fn walk(root: str, dir: str, depth: u64, music: bool, mut out: Disk) needs 
             },
         }
         if st.kind is .Dir {
-            if music || !vein.server.names.is_extra(e.name) { walk(root, path, depth + 1, music, mut out) }
-        } else if st.kind is .File && if music {
+            if audio || !vein.server.names.is_extra(e.name) { walk(root, path, depth + 1, audio, mut out) }
+        } else if st.kind is .File && if audio {
             vein.server.names.is_music(e.name)
         } else {
             vein.server.names.is_video(e.name) && !vein.server.names.is_extra(vein.server.names.stem(e.name))
@@ -161,6 +161,7 @@ priv fn place(lib: LibraryRow, f: Found, p: vein.server.media.Probe) needs { sql
             })?
         },
         "music" => track(lib.id, relative, f, p)?,
+        "books" => book(lib.id, f, p.tags)?,
         _ => {
             let t = vein.server.names.clip(relative)
             ensure(Fresh { library: lib.id, kind: "video", key: f.path.clone(), title: t.title, added: f.modified })?
@@ -198,7 +199,7 @@ fn ensure(n: Fresh) -> i64 needs { sql.Db, std.sys.Clock } fails { sql.Error } {
 
 /// Removes items whose files are gone, then what they leave empty: seasons and shows, albums and artists.
 priv fn prune(library: i64) needs { sql.Db } fails { sql.Error } {
-    let _ = sql"DELETE FROM items WHERE library = $library AND kind IN ('movie', 'episode', 'video', 'track') AND id NOT IN (SELECT item FROM files WHERE library = $library)".exec()?
+    let _ = sql"DELETE FROM items WHERE library = $library AND kind IN ('movie', 'episode', 'video', 'track', 'book') AND id NOT IN (SELECT item FROM files WHERE library = $library)".exec()?
     let _ = sql"DELETE FROM items WHERE library = $library AND kind = 'season' AND id NOT IN (SELECT parent FROM items WHERE library = $library AND kind = 'episode')".exec()?
     let _ = sql"DELETE FROM items WHERE library = $library AND kind = 'show' AND id NOT IN (SELECT show FROM items WHERE library = $library AND kind = 'episode')".exec()?
     let _ = sql"DELETE FROM items WHERE library = $library AND kind = 'album' AND id NOT IN (SELECT parent FROM items WHERE library = $library AND kind = 'track')".exec()?
@@ -221,7 +222,7 @@ priv fn dress(library: i64, setup: Setup, hub: std.sync.Mutex<vein.server.hub.St
         if hub.with({ mut s => s.stopping }) { return }
         match b.kind {
             "track" => { let _ = sql"UPDATE items SET detailed = 1 WHERE id = ${b.id}".exec()? },
-            "album" => album(b, setup)?,
+            "album" | "book" => audio_cover(b, setup)?,
             "artist" => artist(b, setup)?,
             _ => one(b, setup)?,
         }

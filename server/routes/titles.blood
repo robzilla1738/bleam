@@ -8,7 +8,7 @@ priv fn libraries(
     lens: vein.server.catalog.Lens, hub: std.sync.Mutex<vein.server.hub.State>,
 ) -> vein.server.wire.Answer needs { sql.Db } fails { sql.Error } {
     let rows = sql"SELECT l.id, l.name, l.kind, l.paths, l.scanned_at,
-        (SELECT count(*) FROM items i WHERE i.library = l.id AND i.kind IN ('movie', 'show', 'video', 'album')
+        (SELECT count(*) FROM items i WHERE i.library = l.id AND i.kind IN ('movie', 'show', 'video', 'album', 'book')
             AND ${vein.server.catalog.visible(lens)}) AS n
         FROM libraries l ORDER BY l.id".query_as<LibraryRow>()?
     let busy = hub.with({ mut s =>
@@ -49,8 +49,8 @@ priv fn save_library(
     let d = body<vein.api.LibraryDraft>(ask)?
     let name = d.name.trim()
     if name == "" { fail vein.server.auth.no(400, "Give the library a name.") }
-    if !(d.kind == "movies" || d.kind == "shows" || d.kind == "videos" || d.kind == "music") {
-        fail vein.server.auth.no(400, "A library holds films, shows, music or videos.")
+    if !(d.kind == "movies" || d.kind == "shows" || d.kind == "videos" || d.kind == "music" || d.kind == "books") {
+        fail vein.server.auth.no(400, "A library holds films, shows, music, audiobooks or videos.")
     }
     // A folder it already had may be on a disk that isn't there right now.
     let had = sql"SELECT paths FROM libraries WHERE id = $id".scalar_opt<str>()? ?? "[]"
@@ -143,7 +143,9 @@ priv fn act(
             owner(me)?
             let _ = sql"UPDATE items SET detailed = 0, locked = 0 WHERE id = $id OR parent = $id OR show = $id".exec()?
             // What music is comes from its files, so those are read again.
-            if vein.server.catalog.is_music(r.kind) {
+            if r.kind == "book" {
+                let _ = sql"UPDATE files SET modified = 0 WHERE item = $id".exec()?
+            } else if vein.server.catalog.is_music(r.kind) {
                 let _ = sql"UPDATE files SET modified = 0 WHERE item IN (
                     SELECT id FROM items WHERE kind = 'track' AND (id = $id OR parent = $id
                         OR parent IN (SELECT id FROM items WHERE parent = $id AND kind = 'album')))".exec()?

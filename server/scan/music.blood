@@ -53,9 +53,24 @@ fn track(library: i64, relative: str, f: Found, p: vein.server.media.Probe) -> i
     id
 }
 
-/// What an album takes from its tracks: how long it is, its year, its genres and its cover.
-fn album(b: Bare, setup: Setup) needs { sql.Db, std.sys.Fs, std.sys.Process } fails { sql.Error } {
-    let files = sql"SELECT f.path, f.probe FROM files f JOIN items t ON t.id = f.item WHERE t.parent = ${b.id} AND t.kind = 'track' ORDER BY t.season, t.episode, t.id".query_as<Source>()?
+/// Each recording is a book. Matching by path keeps the reader's place when tags change.
+fn book(library: i64, f: Found, tags: vein.server.media.Tags) -> i64 needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let title = if tags.title != "" { tags.title.clone() } else if tags.album != "" { tags.album.clone() } else { vein.server.names.stem(f.path) }
+    let author = if tags.artist != "" { tags.artist.clone() } else { tags.album_artist.clone() }
+    let id = ensure(Fresh { library, kind: "book", key: f.path.clone(), title: title.clone(), added: f.modified })?
+    let sort = vein.server.names.sort_key(title)
+    let mark = if tags.explicit { vein.server.ages.EXPLICIT } else { "" }
+    let _ = sql"UPDATE items SET title = $title, sort_title = $sort, artist = $author, year = ${tags.year}, rating = $mark WHERE id = $id AND locked = 0".exec()?
+    id
+}
+
+/// A book or album takes its genres and cover from its recordings.
+fn audio_cover(b: Bare, setup: Setup) needs { sql.Db, std.sys.Fs, std.sys.Process } fails { sql.Error } {
+    let files = if b.kind == "book" {
+        sql"SELECT path, probe FROM files WHERE item = ${b.id}".query_as<Source>()?
+    } else {
+        sql"SELECT f.path, f.probe FROM files f JOIN items t ON t.id = f.item WHERE t.parent = ${b.id} AND t.kind = 'track' ORDER BY t.season, t.episode, t.id".query_as<Source>()?
+    }
     if files.len() == 0 { return }
     let _ = sql"DELETE FROM genres WHERE item = ${b.id}".exec()?
     let year = b.year
@@ -68,17 +83,20 @@ fn album(b: Bare, setup: Setup) needs { sql.Db, std.sys.Fs, std.sys.Process } fa
     }
     let near = vein.server.names.folder(files[0].path)
     let cover = ""
-    // A disc's folder is inside the album's, and the cover may be in either.
-    for dir in [near.clone(), vein.server.names.folder(near)] {
-        let names: Vec<str> = if dir == near {
+    // A disc's folder may be inside the album's. A book only uses art beside its own file.
+    let folders: Vec<str> = [near.clone()]
+    if b.kind == "album" { folders.push(vein.server.names.folder(near)) }
+    for dir in folders {
+        let names: Vec<str> = if b.kind == "book" {
+            [vein.server.names.stem(files[0].path), b.title.clone(), "cover", "folder", "front"]
+        } else if dir == near {
             ["cover", "folder", "front", "album", b.title.clone()]
         } else {
             ["cover", "front", b.title.clone()]
         }
-        if cover == "" {
-            if vein.server.art.beside(dir, names_in(dir), names) is .Some(src) {
-                cover = keep(b.id, "poster", src, setup, { out => vein.server.art.from_image(src, out, "poster") })
-            }
+        if vein.server.art.beside(dir, names_in(dir), names) is .Some(src) {
+            cover = keep(b.id, "poster", src, setup, { out => vein.server.art.from_image(src, out, "poster") })
+            if cover != "" { break }
         }
     }
     if cover == "" {
@@ -86,8 +104,9 @@ fn album(b: Bare, setup: Setup) needs { sql.Db, std.sys.Fs, std.sys.Process } fa
             cover = keep(b.id, "poster", x.0, setup, { out => vein.server.art.from_stream(x.0, x.1, out, "poster") })
         }
     }
-    let _ = sql"UPDATE items SET year = $year, duration = (SELECT sum(duration) FROM items t WHERE t.parent = ${b.id} AND t.kind = 'track') WHERE id = ${b.id}".exec()?
     hang(b.id, cover, setup)?
+    if b.kind == "book" { return }
+    let _ = sql"UPDATE items SET year = $year, duration = (SELECT sum(duration) FROM items t WHERE t.parent = ${b.id} AND t.kind = 'track') WHERE id = ${b.id}".exec()?
     let _ = sql"UPDATE items SET tint = (SELECT tint FROM items a WHERE a.id = ${b.id}), glow = (SELECT glow FROM items a WHERE a.id = ${b.id}) WHERE parent = ${b.id} AND kind = 'track'".exec()?
 }
 

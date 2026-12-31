@@ -25,6 +25,13 @@ pub fn front(mut v: stage.Ui<Msg>, a: App, l: Look, c: vein.api.Card, width: f32
             v.image(a.picture(c.poster, width), stage.Style { pin: stage.cover() }, name)
             return
         }
+        if c.kind == "book" {
+            v.col(stage.Style { pin: stage.cover(), pad: stage.all(width * 0.08), justify: .Center }) { mut v =>
+                let size = width * 0.16
+                v.text(name, stage.Type { size, lines: 5, leading: 1.0, color: l.ink, ..l.display(size) })
+            }
+            return
+        }
         disc(mut v, o, width)
         if width < SMALL { return }
         let pad = width * 0.08
@@ -74,7 +81,14 @@ pub fn album_tile(mut v: stage.Ui<Msg>, a: App, l: Look, c: vein.api.Card, width
     v.tap_col(stage.Tap { send: .Go(.Title(c.id)), label: "${c.title} by ${c.artist}", focus }, stage.Style {
         w: .Px(width), gap: (if l.form is .Tv { 15.0f32 } else { 10.0f32 }) * l.k, hover: .Lift,
     }) { mut v =>
-        cover(mut v, a, l, c, width)
+        if c.kind == "book" && c.position > 0 && c.duration > 0 {
+            v.stack(stage.Style { w: .Px(width), h: .Px(width) }) { mut v =>
+                cover(mut v, a, l, c, width)
+                v.col(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), bottom: .Some(0.0) }) }) { mut v =>
+                    bar(mut v, l, c.position.to_f32() / c.duration.to_f32(), l.tint)
+                }
+            }
+        } else { cover(mut v, a, l, c, width) }
         v.col(stage.Style { gap: 1.0 }) { mut v =>
             v.text(c.title, one_line(l.name()))
             v.text(under, one_line(tinted(l.small(), l.faint)))

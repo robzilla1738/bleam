@@ -5,6 +5,7 @@
 namespace vein.server.routes
 
 pub struct Site {
+    pub identity: Identity = Identity {}
     /// Where the database, artwork and cache live.
     pub data: str
     /// The folder with the web client.
@@ -69,6 +70,11 @@ priv fn api(ask: vein.server.wire.Ask, site: Site, hub: std.sync.Mutex<vein.serv
     let what = "$verb ${seg(ask, 1)}"
     // Addresses that work before signing in.
     match what {
+        "GET clerk" => {
+            if site.identity.config == "" { fail missing() }
+            return vein.server.wire.json(site.identity.browser)
+        },
+        "POST clerk" => return clerk_sign_in(ask, site)?,
         "GET info" => return vein.server.wire.json(info(site)?),
         "POST setup" => return setup(ask, site)?,
         "POST sign-in" => return sign_in(ask, site, hub)?,
@@ -104,6 +110,7 @@ priv fn signed(
             signed_out(me.person.id, hub)?
             vein.server.wire.done()
         },
+        "PUT clerk" | "DELETE clerk" => clerk_account(ask, me, site, hub)?,
         "GET me" => vein.server.wire.json(user(me.person.id)?),
         "POST me" => change_password(ask, me, hub)?,
         "GET devices" => devices(me)?,
@@ -191,6 +198,7 @@ priv fn admin(
             let _ = sql"DELETE FROM libraries WHERE id = $id".exec()?
             vein.server.wire.done()
         },
+        "POST import-plays" => import_plays(ask, me)?,
         "GET activity" => activity(hub)?,
         "DELETE activity" => {
             let gone = seg(ask, 2)

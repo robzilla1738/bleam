@@ -15,6 +15,7 @@ namespace vein.apple
 @repr(C) pub struct Insets { pub top: f64, pub left: f64, pub bottom: f64, pub right: f64 }
 
 extern service Ui {
+    fn reduced_motion() -> bool = "UIAccessibilityIsReduceMotionEnabled";
     fn app_main(argc: i32, argv: Option<std.ffi.Ptr<u8>>, principal: Option<Obj>, delegate: Option<Obj>) -> i32 = "UIApplicationMain";
     fn name_of(s: objc.ObjcSel) -> Option<str> = "sel_getName";
     fn keep_secret(d: Obj, out: Option<Obj>) -> i32 = "SecItemAdd";
@@ -87,6 +88,7 @@ extern service Ui {
     @objc("stringForKey:") fn default_text(d: Obj, key: Obj) -> Option<Obj>;
     @objc("defaultCenter") fn center(c: objc.ObjcClass) -> Obj;
     @objc("addObserver:selector:name:object:") fn observe(n: Obj, who: Obj, s: objc.ObjcSel, name: Obj, of: Option<Obj>);
+    @objc("object") fn sender(n: Obj) -> Option<Obj>;
     @objc("userInfo") fn info(n: Obj) -> Option<Obj>;
     @objc("CGRectValue") fn as_rect(v: Obj) -> objc.CgRect;
     @objc("doubleValue") fn as_double(v: Obj) -> f64;
@@ -324,6 +326,7 @@ extern service Ui {
     @objc_class("AVPlayerItem") fn item_cls() -> objc.ObjcClass;
     @objc_class("AVPlayerLayer") fn player_layer_cls() -> objc.ObjcClass;
     @objc_class("AVPlayerViewController") fn theatre_cls() -> objc.ObjcClass;
+    @objc_class("AVTimedMetadataGroup") fn timed_cls() -> objc.ObjcClass;
     @objc_class("AVMutableMetadataItem") fn metadata_cls() -> objc.ObjcClass;
     @objc_class("AVAudioSession") fn audio_cls() -> objc.ObjcClass;
     @objc_class("UIAction") fn action_cls() -> objc.ObjcClass;
@@ -361,6 +364,9 @@ extern service Ui {
     @objc("contentOverlayView") fn overlay(c: Obj) -> Option<Obj>;
     @objc("setTransportBarCustomMenuItems:") fn set_menus(c: Obj, a: Obj);
     @objc("setContextualActions:") fn set_actions(c: Obj, a: Obj);
+    @objc("initWithItems:timeRange:") fn init_marker(m: Obj, items: Obj, move span: CmTimeRange) -> Obj;
+    @objc("initWithTitle:timedNavigationMarkers:") fn init_chapters(g: Obj, title: Option<Obj>, markers: Obj) -> Obj;
+    @objc("setNavigationMarkerGroups:") fn set_chapters(i: Obj, groups: Obj);
     @objc("setExternalMetadata:") fn set_metadata(i: Obj, a: Obj);
     @objc("metadataItem") fn metadata(c: objc.ObjcClass) -> Obj;
     @objc("setIdentifier:") fn set_identifier(m: Obj, s: Obj);

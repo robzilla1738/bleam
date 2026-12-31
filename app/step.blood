@@ -81,6 +81,12 @@ fn App.take(mut a: App, msg: Msg) -> Vec<Effect> {
             a.submit(mut fx)
         },
 
+        .Clerk => {
+            let url = if a.me is .Some(_) { "/account.html?manage" }
+                else if a.env.path == "/link" { "/account.html?link" }
+                else { "/account.html" }
+            fx.push(.Visit(url))
+        },
         .Go(p) => a.go(mut fx, p.clone()),
         .Tab(p) => {
             if a.page() == p { fx.push(.Top(path_of(p))) } else {
@@ -126,6 +132,15 @@ fn App.take(mut a: App, msg: Msg) -> Vec<Effect> {
         .Forget => a.leave_server(mut fx),
 
         .Play(id) => a.request_play(mut fx, id, -1, "", Opening {}),
+        .Chapter(id, start, token) => {
+            if a.reading() && a.playing[0].info.item.id == id {
+                a.seek(mut fx, start)
+                if a.playing[0].phase == .Paused { a.toggle(mut fx) }
+                a.go(mut fx, .Now)
+            } else {
+                a.request_play(mut fx, id, -1, token, Opening { start })
+            }
+        },
         .PlayFrom(id) => a.request_play(mut fx, id, -1, "", Opening { start: 0 }),
         .PlayShared(token, id) => a.request_play(mut fx, id, -1, token, Opening {}),
         .PlayAll(id, mixed) => if a.collection(id) is .Some(c) {
@@ -531,6 +546,7 @@ fn App.answered(mut a: App, mut fx: Vec<Effect>, want: Want, body: str, asked: i
             a.devices = d.devices
         },
         .PasswordChanged => {
+            if a.me is .Some(u) { a.me = .Some(vein.api.User { clerk_linked: false, ..u.clone() }) }
             a.forms = Forms {}
             a.say("Password changed. Your other devices were signed out.", false)
             a.visit(mut fx, .You)
@@ -827,8 +843,8 @@ fn App.media_key(mut a: App, mut fx: Vec<Effect>, k: str) -> bool {
     if !a.on() { return false }
     let going = a.playing[0].phase is .Playing | .Waiting
     match k {
-        "Next" => if a.tuned() { a.next_track(mut fx, true) } else { a.play_next(mut fx) },
-        "Previous" => a.previous(mut fx),
+        "Next" => if a.reading() { a.skip(mut fx, 10_000) } else if a.tuned() { a.next_track(mut fx, true) } else { a.play_next(mut fx) },
+        "Previous" => if a.reading() { a.skip(mut fx, -10_000) } else { a.previous(mut fx) },
         "Toggle" => a.toggle(mut fx),
         "Play" => if !going { a.toggle(mut fx) },
         "Pause" => if going { a.toggle(mut fx) },
@@ -865,7 +881,7 @@ fn App.key(mut a: App, mut fx: Vec<Effect>, k: str) {
         }
         return
     }
-    if a.tuned() && a.music_key(mut fx, k) { return }
+    if a.listening() && a.music_key(mut fx, k) { return }
     match k {
         "Escape" => if a.sheet != .None { a.sheet = .None } else if a.env.device is .Tv { let _ = a.back(mut fx) },
         "/" => if a.me is .Some(_) { a.go(mut fx, .Search) },
@@ -880,7 +896,7 @@ fn App.music_key(mut a: App, mut fx: Vec<Effect>, k: str) -> bool {
         _ => {
             if !(a.page() is .Now) || a.env.device is .Tv { return false }
             match k {
-                "k" => a.toggle(mut fx), "n" => a.next_track(mut fx, true), "p" => a.previous(mut fx), "m" => a.mute(mut fx),
+                "k" => a.toggle(mut fx), "n" => { let _ = a.media_key(mut fx, "Next") }, "p" => { let _ = a.media_key(mut fx, "Previous") }, "m" => a.mute(mut fx),
                 "ArrowLeft" | "j" => a.skip(mut fx, -10_000), "ArrowRight" | "l" => a.skip(mut fx, 10_000),
                 "ArrowUp" => a.louder(mut fx, 5), "ArrowDown" => a.louder(mut fx, -5),
                 _ => return false,
@@ -1024,7 +1040,7 @@ fn App.video(mut a: App, mut fx: Vec<Effect>, v: Video) {
                 if among { if a.wandered(position) { act = "seek" } }
                 a.playing[0].position = position
                 a.playing[0].buffered = buffered
-                a.dirty = (second != position / 1_000 && (showing(a.playing[0], now) || a.tuned()))
+                a.dirty = (second != position / 1_000 && (showing(a.playing[0], now) || a.listening()))
                     || words != caption(a.playing[0])
                     || offers != (skippable(a.playing[0]) is .Some(_), next_due(a.playing[0]))
             },

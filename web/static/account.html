@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Account · Vein</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="/account.css">
+</head>
+<body>
+<main>
+<a href="/" aria-label="Back to Vein"><img width="42" height="42" src="/icon.svg" alt="">Vein</a>
+<h1>Sign in</h1>
+<p role="status">Connecting to Clerk…</p>
+<div id="signin"></div>
+<form hidden>
+<label hidden>Current Vein password<input type="password" autocomplete="current-password" required></label>
+<button>Continue</button>
+</form>
+<button hidden id="switch">Use another account</button>
+<a id="back" href="/">Back to Vein</a>
+</main>
+<script type="module" src="/account.js"></script>
+</body>
+</html>

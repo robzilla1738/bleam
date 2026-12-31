@@ -60,6 +60,11 @@ priv fn page(ask: vein.server.wire.Ask, site: Site) -> vein.server.wire.Answer n
     let tag = "\"${std.enc.hex_str(std.bytes.of_str("${st.len}-${st.modified.ns}"))}\""
     let a = vein.server.wire.file(path, vein.server.wire.mime_of(name), "no-cache")
     if name.ends_with(".woff2") { a.cache = "public, max-age=31536000, immutable" }
+    if name == "account.html" {
+        let issuer = site.identity.browser.issuer.clone()
+        if issuer == "" { fail missing() }
+        a.headers.push(("Content-Security-Policy", "default-src 'self'; script-src 'self' $issuer https://challenges.cloudflare.com https://cdn.protect.clerk.com; connect-src 'self' $issuer https://*.protect.clerk.com:*; img-src 'self' data: https://img.clerk.com $issuer; style-src 'self' 'unsafe-inline'; frame-src https://challenges.cloudflare.com $issuer; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'"))
+    }
     if name == "index.html" { a.headers.push(("Content-Security-Policy", POLICY)) }
     a.headers.push(("ETag", tag.clone()))
     if ask.header("If-None-Match") == tag { return vein.server.wire.Answer { status: 304, content: .Empty, ..a } }

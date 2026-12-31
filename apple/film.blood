@@ -40,20 +40,25 @@ fn State.load(
     s.quiet = s.ticks + 2
     Ui.set_volume(p, volume.to_f32() / 100.0)
     Ui.set_pace(p, speed.to_f32() / 100.0)
-    let here = s.cued == address && start == 0
-    s.cued = ""
+    let here = s.queued is .Some(_) && s.cued == address && start == 0
     if here {
+        s.advance()
         s.start = -1
         Ui.advance(p)
         Ui.play(p)
         return
     }
+    // A replacement inherits the old rate, even while we wait for a room or a resume seek.
+    Ui.pause(p)
     let item = Ui.item(Ui.item_cls(), u)
+    s.clear_items()
+    s.current = .Some(Ui.retain(item))
     if music {
         Ui.clear(p)
         Ui.line_up(p, item, .None)
         return
     }
+    if s.app.env.device is .Tv && s.app.on() { chapters(item, s.app.playing[0].info.chapters) }
     Ui.set_item(p, .Some(item))
     if s.app.env.device is .Tv && s.theatre is .None {
         let c = Ui.retain(make(Ui.theatre_cls()))
@@ -77,17 +82,47 @@ fn State.cue(mut s: State, address: str) needs { Ui } {
     let all = Ui.items(p)
     for i in 1..Ui.count(all) { Ui.drop(p, Ui.item_at(all, i)) }
     s.cued = ""
+    if s.queued is .Some(old) { Ui.release(old) }
+    s.queued = .None
     if address == "" { return }
     let .Some(u) = url(address) else { return }
-    Ui.line_up(p, Ui.item(Ui.item_cls(), u), .None)
+    let item = Ui.item(Ui.item_cls(), u)
+    Ui.line_up(p, item, .None)
+    s.queued = .Some(Ui.retain(item))
     s.cued = address.clone()
 }
 
-/// What has been playing reached its end.
-fn State.ended(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
-    let more = s.cued != ""
+fn State.clear_items(mut s: State) needs { Ui } {
+    if s.current is .Some(old) { Ui.release(old) }
+    if s.queued is .Some(old) { Ui.release(old) }
+    s.current = .None
+    s.queued = .None
     s.cued = ""
-    if more { s.quiet = s.ticks + 1 } else { s.said = "" }
+}
+
+/// Transfer the next song to the current slot. A film or the last song leaves it empty.
+fn State.advance(mut s: State) needs { Ui } {
+    if s.current is .Some(old) { Ui.release(old) }
+    s.current = s.queued
+    s.queued = .None
+    s.cued = ""
+}
+
+/// Ignore late notifications about a previous player item.
+fn State.finished(mut s: State, event: Obj, failed: bool) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
+    let .Some(item) = s.current else { return }
+    let .Some(sender) = Ui.sender(event) else { return }
+    if item.raw != sender.raw || s.said == "failed" { return }
+    if failed {
+        let error: Option<Obj> = match Ui.info(event) { .Some(data) => Ui.get(data, ns("AVPlayerItemFailedToPlayToEndTimeErrorKey")), .None => .None }
+        s.failed(if error is .Some(_) { error } else { Ui.error(item) })
+        return
+    }
+    s.advance()
+    let more = s.current is .Some(_)
+    // The application starts each song in Loading. A gapless handoff doesn't change the player's rate.
+    s.said = ""
+    if more { s.quiet = s.ticks + 1 }
     s.step(.Video(if more { .Rolled } else { .Ended }))
 }
 
@@ -104,8 +139,9 @@ fn State.label(mut s: State, l: Label) needs { Ui, objc.Runtime, objc.BlockRunti
     }
     // A lock screen has room for one pair of buttons: songs for music, ten seconds for films.
     let c = Ui.commands(Ui.commands_cls())
-    for b in [Ui.next_command(c), Ui.previous_command(c)] { Ui.set_enabled(b, s.tuned) }
-    for b in [Ui.forward_command(c), Ui.backward_command(c)] { Ui.set_enabled(b, !s.tuned) }
+    let tracks = s.app.tuned()
+    for b in [Ui.next_command(c), Ui.previous_command(c)] { Ui.set_enabled(b, tracks) }
+    for b in [Ui.forward_command(c), Ui.backward_command(c)] { Ui.set_enabled(b, !tracks) }
     if l.art != "" && Ui.get(s.pictures, ns(l.art)) is .None { s.request_picture(COVER, l.art) }
     s.announce(true)
 }
@@ -120,6 +156,16 @@ fn State.toggle(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.
     s.step(.Key("Toggle"))
 }
 
+/// When headphones or a Bluetooth speaker disconnect, don't continue over the built-in speaker.
+fn State.route_changed(mut s: State, note: Obj) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
+    let .Some(info) = Ui.info(note) else { return }
+    let .Some(reason) = Ui.get(info, ns("AVAudioSessionRouteChangeReasonKey")) else { return }
+    if Ui.as_double(reason) != 2.0 { return } // oldDeviceUnavailable
+    s.cut = false
+    if s.player is .Some(p) { Ui.pause(p) }
+    s.step(.Key("Pause"))
+}
+
 /// A call or another app took the sound, or gives it back.
 fn State.interrupted(mut s: State, note: Obj) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
     let .Some(about) = Ui.info(note) else { return }
@@ -129,7 +175,7 @@ fn State.interrupted(mut s: State, note: Obj) needs { Ui, objc.Runtime, objc.Cla
         return
     }
     let again = match Ui.get(about, ns("AVAudioSessionInterruptionOptionKey")) { .Some(n) => Ui.as_double(n) == 1.0, .None => false }
-    if s.cut && again { s.step(.Key("Play")) }
+    if s.cut && again && Ui.set_active(Ui.shared(Ui.audio_cls()), true, .None) { s.step(.Key("Play")) }
     s.cut = false
 }
 
@@ -140,6 +186,24 @@ fn note(name: str, value: Obj) -> Obj needs { Ui } {
     Ui.set_value(m, value)
     Ui.set_language(m, ns("und"))
     m
+}
+
+/// Put chapter markers on the native tvOS timeline, even for streams repackaged without metadata.
+fn chapters(item: Obj, all: Vec<vein.api.Chapter>) needs { Ui, objc.Runtime } {
+    if all.len() == 0 { return }
+    let .Some(c) = class_named(c"AVNavigationMarkersGroup") else { return }
+    let markers = array([])
+    for chapter in all {
+        if chapter.start < 0 || chapter.end <= chapter.start { continue }
+        let title = if chapter.title == "" { vein.app.clock(chapter.start) } else { chapter.title.clone() }
+        let span = CmTimeRange { start: moment(chapter.start), duration: moment(chapter.end - chapter.start) }
+        let notes = array([note("comn/title", ns(title))])
+        Ui.push(markers, Ui.autorelease(Ui.init_marker(Ui.alloc(Ui.timed_cls()), notes, span)))
+    }
+    if Ui.count(markers) > 0 {
+        let group = Ui.autorelease(Ui.init_chapters(Ui.alloc(c), .None, markers))
+        Ui.set_chapters(item, array([group]))
+    }
 }
 
 /// Puts the film in the view the page keeps for it, and lets it float over other apps.
@@ -157,7 +221,7 @@ fn State.screen_it(mut s: State, v: Obj) needs { Ui, objc.Runtime } {
     }
 }
 
-fn State.seek(mut s: State, at: i64) needs { Ui } {
+fn State.seek(mut s: State, at: i64) needs { Ui, objc.Runtime } {
     let .Some(p) = s.player else { return }
     if s.start >= 0 {
         s.start = at
@@ -166,6 +230,7 @@ fn State.seek(mut s: State, at: i64) needs { Ui } {
     // Until it gets there the player still says where it was.
     s.quiet = s.ticks + 2
     Ui.seek(p, moment(at), moment(0), moment(0))
+    s.announce(s.said == "playing")
 }
 
 /// Plays faster or slower. A film that is paused keeps the speed for when it goes on.
@@ -177,11 +242,12 @@ fn State.pace(mut s: State, n: i64) needs { Ui, objc.Runtime } {
 }
 
 fn State.unload(mut s: State) needs { Ui } {
+    s.clear_items()
+    s.cut = false
     if s.player is .Some(p) {
         Ui.pause(p)
         if s.tuned { Ui.clear(p) } else { Ui.set_item(p, .None) }
     }
-    s.cued = ""
     if s.pip is .Some(o) { Ui.release(o) }
     s.pip = .None
     s.said = ""
@@ -208,30 +274,20 @@ fn State.closed(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.
 /// Looks at how the film is doing, four times a second, and tells the app.
 fn State.watch(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
     let .Some(p) = s.player else { return }
-    let .Some(item) = Ui.current_item(p) else {
-        // The queue throws out a song it can't play.
-        if s.tuned && s.said != "" {
-            s.said = ""
-            s.step(.Video(.Failed("This song can't be played here.")))
-        }
-        return
-    }
-    match Ui.item_status(item) {
-        2 => {
-            if s.said == "failed" { return }
-            s.said = "failed"
-            let why = match Ui.error(item) { .Some(e) => trouble(e), .None => (false, "This title can't be played here.") }
-            s.step(.Video(if why.0 { .Lost("The connection to the server was lost.") } else { .Failed(why.1.clone()) }))
-            return
-        },
-        1 => if s.start >= 0 {
-            if s.start > 0 { Ui.seek(p, moment(s.start), moment(0), moment(0)) }
-            s.start = -1
-            s.quiet = s.ticks + 2
-            // One that waits for others is ready, and starts when the app says so.
-            if s.still { s.send(.Video(.Ready)) } else { Ui.play(p) }
-        },
-        _ => return,
+    let .Some(item) = s.current else { return }
+    if s.said == "failed" { return }
+    // During handoff only the outgoing item's status matters until its notification arrives.
+    let status = Ui.item_status(item)
+    if status == 2 { s.failed(Ui.error(item)); return }
+    let .Some(active) = Ui.current_item(p) else { return }
+    if item.raw != active.raw { return }
+    if status != 1 { return }
+    if s.start >= 0 {
+        if s.start > 0 { Ui.seek(p, moment(s.start), moment(0), moment(0)) }
+        s.start = -1
+        s.quiet = s.ticks + 2
+        // One that waits for others is ready, and starts when the app says so.
+        if s.still { s.send(.Video(.Ready)) } else { Ui.play(p) }
     }
     if s.ticks >= s.quiet {
         let at = ms(Ui.time(p))
@@ -250,6 +306,13 @@ fn State.watch(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.B
         s.announce(now == "playing")
     }
     if s.app.dirty { s.draw() } else { s.sync_theatre() }
+}
+
+/// A stream can fail halfway through without changing the item's ready status.
+fn State.failed(mut s: State, error: Option<Obj>) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRuntime, std.Unsafe } {
+    s.said = "failed"
+    let why = match error { .Some(e) => trouble(e), .None => (false, "This title can't be played here.") }
+    s.step(.Video(if why.0 { .Lost("The connection to the server was lost.") } else { .Failed(why.1.clone()) }))
 }
 
 /// Whether a failure is the network's and may pass, and what the system says about it.
@@ -273,9 +336,8 @@ fn State.announce(s: State, going: bool) needs { Ui, objc.Runtime } {
         ("MPNowPlayingInfoPropertyPlaybackRate", number(if going { p.speed.to_f64() / 100.0 } else { 0.0 })),
     ])
     // The newer way to give a picture takes a block that owns it, which a block from here can't.
-    let made = Ui.alloc(Ui.artwork_cls())
     if Ui.get(s.pictures, ns(s.about.art)) is .Some(i) {
-        if Ui.responds(made, sel(c"initWithImage:")) { Ui.put(all, Ui.autorelease(Ui.init_artwork(made, i)), ns("artwork")) }
+        Ui.put(all, Ui.autorelease(Ui.init_artwork(Ui.alloc(Ui.artwork_cls()), i)), ns("artwork"))
     }
     Ui.set_now_playing(Ui.center(Ui.now_playing_cls()), .Some(all))
 }

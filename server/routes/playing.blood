@@ -116,7 +116,7 @@ priv fn bytes(move b: Vec<u8>, mime: str) -> vein.server.wire.Answer {
 }
 
 /// What a report needs to know of its playback. `begun` is set when this is the first report of one that waited its turn.
-priv struct Watching { user: i64, item: i64, music: bool, credits: i64, watched: i64, strip: str, begun: Option<vein.server.hub.Play> }
+priv struct Watching { user: i64, item: i64, kind: str, credits: i64, watched: i64, strip: str, begun: Option<vein.server.hub.Play> }
 
 /// A player's report of where it is. The session's name is the permission, so guests can report too.
 priv fn progress(ask: vein.server.wire.Ask, hub: std.sync.Mutex<vein.server.hub.State>) -> vein.server.wire.Answer
@@ -136,7 +136,8 @@ priv fn progress(ask: vein.server.wire.Ask, hub: std.sync.Mutex<vein.server.hub.
             s.plays[i].state = r.state.clone()
             let p = s.plays[i]
             Option<Watching>.Some(Watching {
-                user: p.user, item: p.item, music: p.probe.is_music(), credits: credits(p.probe), watched: p.watched,
+                user: p.user, item: p.item, kind: p.card.kind.clone(), watched: p.watched,
+                credits: if p.card.kind == "book" { p.probe.duration } else { credits(p.probe) },
                 strip: p.strip.clone(), begun: if waited { .Some(p.clone()) } else { .None },
             })
         },
@@ -150,7 +151,7 @@ priv fn progress(ask: vein.server.wire.Ask, hub: std.sync.Mutex<vein.server.hub.
     if w.begun is .Some(p) { vein.server.stream.write_down(p)? }
     let _ = sql"UPDATE viewings SET watched_ms = ${w.watched} WHERE session = ${r.session}".exec()?
     // A song isn't something to resume or to have finished with.
-    if w.user > 0 && !w.music { remember(w.user, w.item, r.position, w.credits, now)? }
+    if w.user > 0 && w.kind != "track" { remember(w.user, w.item, r.position, w.credits, now, w.kind)? }
     vein.server.wire.json(vein.api.Noted { strips: if w.strip == "" { 0 } else { vein.server.strip.ready(w.strip) } })
 }
 
@@ -164,12 +165,13 @@ pub fn credits(p: vein.server.media.Probe) -> i64 {
 }
 
 /// Keeps a viewer's place. Reaching the credits counts as watched and clears the place.
-pub fn remember(user: i64, item: i64, position: i64, credits: i64, now: i64) needs { sql.Db } fails { sql.Error } {
+fn remember(user: i64, item: i64, position: i64, credits: i64, now: i64, kind: str) needs { sql.Db } fails { sql.Error } {
     let watched = credits > 0 && position >= credits
     let place = if watched { 0 } else { position }
-    // A few seconds isn't a start worth resuming.
-    if !watched && position < 5_000 { return }
+    // Keep even a brief reread. Films get a grace period for previews and accidental starts.
+    let book = kind == "book"
+    if position <= 0 || (!book && !watched && position < 5_000) { return }
     let _ = sql"INSERT INTO plays(user, item, position, watched, times, updated_at) VALUES($user, $item, $place, $watched, $watched, $now)
         ON CONFLICT(user, item) DO UPDATE SET times = times + (CASE WHEN $watched AND position > 0 THEN 1 ELSE 0 END),
-        position = $place, watched = CASE WHEN $watched THEN 1 WHEN position = 0 AND watched = 1 AND $place < 60000 THEN 1 ELSE 0 END, updated_at = $now".exec()?
+        position = $place, watched = CASE WHEN $watched THEN 1 WHEN NOT $book AND position = 0 AND watched = 1 AND $place < 60000 THEN 1 ELSE 0 END, updated_at = $now".exec()?
 }

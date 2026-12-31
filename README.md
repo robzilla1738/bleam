@@ -1,6 +1,6 @@
 # Vein
 
-Your own films, shows and music, on every screen. Vein is a media server you run at home, with apps for the web, iPhone, iPad and Apple TV. All of it is written in [Blood](https://blood-lang.org) 0.0.27.
+Your own films, shows, music and audiobooks, on every screen. Vein is a media server you run at home, with apps for the web, iPhone, iPad and Apple TV. The server and shared app use [Blood](https://blood-lang.org) 0.0.27.
 
 ![Vein's home page: a film's picture fills the screen, with things to continue below](docs/images/home.jpg)
 
@@ -11,6 +11,8 @@ Your own films, shows and music, on every screen. Vein is a media server you run
 **Watch anywhere.** A device gets the original file whenever it can play it. If only the container or the sound is a problem, the picture is passed on untouched. Everything else is converted while you watch. Subtitles, several audio tracks, chapters, skipping intros and the next episode are all there, and every device knows where you stopped. Rest on the timeline, or drag along it, to see a small picture of what is there. Play faster or slower, set how large captions are, and look back through your own history.
 
 **Listen.** Music has its own pages for artists, albums and songs. It keeps playing while you look around, one song follows another without a wait, and its words scroll along when a file has them. Shuffle an album, an artist or everything you own, line songs up, and use the buttons on your keyboard, headphones, lock screen or remote.
+
+**Listen to books.** Give audiobooks their own library. Find a book by author, choose a chapter, change narration speed and resume on another device. Each audio file is one book. EPUB and PDF reading are not supported.
 
 **Put things in order.** Films that belong to a series are gathered into collections by themselves, from the details beside them or from The Movie Database. Everyone can make playlists of films, episodes or songs, arrange them, and play them through or shuffled.
 
@@ -33,18 +35,28 @@ Your own films, shows and music, on every screen. Vein is a media server you run
 
 ![Vein on a TV: a white line shows which poster has focus](docs/images/tv.jpg)
 
+## Moving from Plex
+
+[Preview and import Plex libraries](docs/PLEX.md) without moving the media. Bring over the owner's watched marks and resume positions. Keep Plex available while checking the new library. Vein uses its own apps, user accounts and sharing permissions.
+
+For [remote streaming](docs/REMOTE.md), use a private Tailscale network or an HTTPS reverse proxy. [Clerk sign-in](docs/CLERK.md) is optional.
+
 ## Start a server
 
 You need [Blood 0.0.27](https://blood-lang.org) and ffmpeg.
 
 ```sh
 scripts/build.sh      # makes build/vein and build/web
-build/vein serve      # then open http://localhost:8420
+build/vein serve --host 127.0.0.1  # then open http://localhost:8420
 ```
 
-The first person to open it names the server and becomes its owner. To look around without any films of your own, `build/vein demo DIR` makes a small library of generated ones.
+Create the owner account locally first. The loopback address keeps setup private. For LAN discovery, restart without the host option on a trusted network after setup. To look around without any films of your own, `build/vein demo DIR` makes a small library of generated ones.
 
 [Hosting Vein](docs/HOSTING.md) covers folders and file names, keeping it running, and reaching it from outside.
+
+## Test on a second server
+
+After building, run `scripts/package.sh` with Go 1.24 or later. This creates a macOS or Linux archive for the build machine's CPU. Extract into an empty directory on a matching system with ffmpeg and ffprobe installed. Run `./vein serve --host 127.0.0.1` there and follow [the remote setup guide](docs/REMOTE.md). The package excludes server data and local Clerk settings.
 
 ## Run the apps
 
@@ -57,7 +69,7 @@ The first person to open it names the server and becomes its owner. To look arou
 - **Blood is young.** The language calls itself pre-alpha, and its cryptography and TLS haven't been audited. Vein itself speaks plain HTTP. To reach it from outside your home, put it behind a proxy with HTTPS such as Caddy, or use a private network such as Tailscale.
 - **The Apple apps haven't been on a real device yet.** They build for iPhone, iPad and Apple TV, and GitHub opens every main page of the iPhone and Apple TV apps in Apple's simulator when they change. A real device may still turn something up.
 - **ffmpeg does the media work.** Vein decides what to do and speaks to players; ffmpeg reads, repackages and converts.
-- **Not every line is Blood.** A web page can't start without JavaScript, so `web/static/shim.js` (about 400 lines) passes events and changes between the browser and the app. The build scripts are shell.
+- **Not every line is Blood.** A web page can't start without JavaScript, so `web/static/shim.js` (about 400 lines) passes events and changes between the browser and the app. The build scripts use shell, the Plex importer uses Python and the optional Clerk verifier uses Go.
 - **Looking up details is off until you add a key.** With a key from The Movie Database, Vein sends your titles' names and years there. This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 ## How it's built

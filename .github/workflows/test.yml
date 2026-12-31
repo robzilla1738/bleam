@@ -23,3 +23,16 @@ jobs:
         run: scripts/check.sh
       - name: Build the server and the web client
         run: scripts/build.sh
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: clerk/go.mod
+          cache-dependency-path: clerk/go.sum
+      - name: Test Clerk session verification
+        working-directory: clerk
+        run: |
+          go test ./...
+          go build -trimpath -o ../build/vein-clerk .
+      - name: Test Plex migration and HTTPS playback
+        run: |
+          python3 -B scripts/plex_import_tests.py
+          python3 -B scripts/remote_tests.py

@@ -15,3 +15,6 @@ This repository also holds work by others, under their own licences:
 
 A built Vein also contains parts of Blood's standard library and packages, which are under the MIT License.
 What those are based on is listed in THIRD-PARTY-NOTICES.md of each Blood release.
+
+The optional vein-clerk executable includes go-jose v4, licensed under the
+Apache License 2.0. https://github.com/go-jose/go-jose

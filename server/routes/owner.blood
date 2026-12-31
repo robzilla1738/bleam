@@ -44,10 +44,9 @@ priv fn save_settings(
     ask: vein.server.wire.Ask, hub: std.sync.Mutex<vein.server.hub.State>,
 ) -> vein.server.wire.Answer needs { sql.Db } fails { vein.server.auth.Refused, sql.Error } {
     let d = body<vein.api.SettingsDraft>(ask)?
-    let url = d.public_url.trim()
-    while url.ends_with("/") { url = url[0..url.len() - 1].clone() }
-    if url != "" && !url.starts_with("http://") && !url.starts_with("https://") {
-        fail vein.server.auth.no(400, "Start the address with https:// or http://.")
+    let url = vein.api.server_origin(d.public_url)
+    if d.public_url.trim() != "" && url == "" {
+        fail vein.server.auth.no(400, "Use an HTTPS server address or a private network address without a path.")
     }
     if d.server_name.trim() != "" { vein.server.schema.set_setting("server_name", d.server_name.trim())? }
     vein.server.schema.set_setting("public_url", url)?

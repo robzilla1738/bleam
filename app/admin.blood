@@ -101,14 +101,14 @@ priv fn activity(mut v: stage.Ui<Msg>, a: App, l: Look) {
     }
 }
 
-fn kind_name(kind: str) -> str { match kind { "shows" => "Shows", "videos" => "Home videos", "music" => "Music", _ => "Films" } }
+fn kind_name(kind: str) -> str { match kind { "shows" => "Shows", "videos" => "Home videos", "music" => "Music", "books" => "Audiobooks", _ => "Films" } }
 
 priv fn libraries(mut v: stage.Ui<Msg>, a: App, l: Look) {
     v.col(stage.Style { gap: 10.0 }) { mut v =>
         for x in a.libraries {
             v.keyed("l${x.id}")
             v.row(stage.Style { pad: stage.all(18.0), gap: 16.0, align: .Center, fill: .Flat(l.ink.fade(0.06)) }) { mut v =>
-                v.icon(match x.kind { "shows" => "shows", "videos" => "camera", "music" => "music", _ => "film" }, 24.0, l.tint)
+                v.icon(match x.kind { "shows" => "shows", "videos" => "camera", "music" => "music", "books" => "library", _ => "film" }, 24.0, l.tint)
                 v.col(stage.Style { grow: 1.0, gap: 3.0 }) { mut v =>
                     v.text(x.name, one_line(l.strong()))
                     v.text(
@@ -204,7 +204,7 @@ priv fn settings(mut v: stage.Ui<Msg>, a: App, l: Look) {
         entry(mut v, l, "Server name", .ServerName, a.forms.server_name, "")
         v.col(stage.Style { gap: 8.0 }) { mut v =>
             entry(mut v, l, "Address for links", .PublicUrl, a.forms.public_url, "https://films.example.com", .Address)
-            v.text("Invitations and shared titles start with this. Leave it empty to use the address you're on now.", l.small())
+            v.text("Use your public HTTPS or Tailscale Serve address for invitations and device pairing. Leave blank to use the current address.", l.small())
         }
         v.col(stage.Style { gap: 8.0 }) { mut v =>
             v.text("Apps on your network", l.label())
@@ -499,11 +499,12 @@ priv fn access(mut v: stage.Ui<Msg>, a: App, l: Look) {
 priv fn library_panel(mut v: stage.Ui<Msg>, a: App, l: Look, id: i64) {
     panel_title(mut v, l, if id == 0 { "Add a library" } else { "Change this library" }, "")
     v.row(stage.Style { gap: l.apart(), wrap: true }) { mut v =>
-        for k in ["movies", "shows", "music", "videos"] { choice(mut v, l, kind_name(k), a.forms.kind == k, .Kind(k.clone())) }
+        for k in ["movies", "shows", "music", "books", "videos"] { choice(mut v, l, kind_name(k), a.forms.kind == k, .Kind(k.clone())) }
     }
     v.text(match a.forms.kind {
         "shows" => "A folder for each show works best: “Harbour Lights/Season 1/S01E02 Low water.mkv”.",
         "music" => "Any folders you like. Artists, albums and songs come from the files' tags, covers from the tags or from a cover.jpg in the album's folder.",
+        "books" => "Use one audio file per book. M4B files can include chapters. Keep this folder separate from music.",
         "videos" => "Any folders you like. Titles come from file names, dates from the files.",
         _ => "A name and a year is all it needs: “The Long Tide (2021).mkv”.",
     }, l.small())

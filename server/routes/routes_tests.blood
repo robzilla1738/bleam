@@ -324,3 +324,17 @@ test "a room is for people who may see its film, and says what others do" {
         assert ask_of(hub, "GET $there?key=${a.key}&rev=1", ada, "").status == 404
     }
 }
+
+test "a recording can be resumed near the end and reread from the start" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        stock()?
+        let _ = sql"INSERT INTO users(id, name, name_key, password, created_at) VALUES(1, 'Ada', 'ada', '', 0)".exec()?
+        let _ = sql"UPDATE items SET kind = 'book' WHERE id = 10".exec()?
+        remember(1, 10, 59_000, 60_000, 1, "book")?
+        assert sql"SELECT position FROM plays WHERE item = 10 AND watched = 0".scalar_opt<i64>()? == .Some(59_000)
+        remember(1, 10, 60_000, 60_000, 2, "book")?
+        assert sql"SELECT position FROM plays WHERE item = 10 AND watched = 1".scalar_opt<i64>()? == .Some(0)
+        remember(1, 10, 2_000, 60_000, 3, "book")?
+        assert sql"SELECT position FROM plays WHERE item = 10 AND watched = 0".scalar_opt<i64>()? == .Some(2_000)
+    }
+}

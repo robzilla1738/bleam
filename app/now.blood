@@ -3,6 +3,11 @@ namespace vein.app
 
 /// The page of the track that is on.
 pub fn now(mut v: stage.Ui<Msg>, a: App, l: Look) {
+    if a.reading() {
+        let p = a.playing[0]
+        leaf(mut v, a, l, "/playing", .None) { mut v => audiobook(mut v, a, l, p.info.item, p.info.chapters, p.shared) }
+        return
+    }
     if !a.tuned() {
         v.scroll("/playing", stage.Style { w: .Full, h: .Full }, .None) { mut v =>
             v.gap(l.head())
@@ -124,7 +129,7 @@ priv fn title_of(mut v: stage.Ui<Msg>, a: App, l: Look, c: vein.api.Card, size: 
 }
 
 /// Where the track is, how much is left, and the line to move along.
-priv fn timeline(mut v: stage.Ui<Msg>, a: App, l: Look, wide: f32) {
+fn timeline(mut v: stage.Ui<Msg>, a: App, l: Look, wide: f32) {
     let p = a.playing[0]
     let at = if p.drag >= 0 { p.drag } else { p.position }
     v.col(stage.Style {}) { mut v =>
@@ -138,8 +143,14 @@ priv fn timeline(mut v: stage.Ui<Msg>, a: App, l: Look, wide: f32) {
 }
 
 /// Mix, back, play, on and repeat.
-priv fn transport(mut v: stage.Ui<Msg>, a: App, l: Look, size: f32) {
+fn transport(mut v: stage.Ui<Msg>, a: App, l: Look, size: f32) {
     let p = a.playing[0]
+    if a.reading() {
+        small(mut v, l, "skip-back", "Back ten seconds", .Skip(-10_000))
+        big_play(mut v, l, p, size * l.k, a.opening is .Some(_))
+        small(mut v, l, "skip-on", "Ahead ten seconds", .Skip(10_000))
+        return
+    }
     small(mut v, l, "shuffle", if a.straight.len() > 0 { "Play in order" } else { "Shuffle" }, .Mix, a.straight.len() > 0)
     small(mut v, l, "previous", "The song before", .Previous)
     big_play(mut v, l, p, size * l.k, a.opening is .Some(_))
@@ -272,7 +283,7 @@ priv fn chorus(mut v: stage.Ui<Msg>, a: App, l: Look) {
 
 /// How tall the bar is at the foot of a page.
 pub fn App.strip(a: App, form: Form) -> f32 {
-    if !(a.tuned() || (!a.on() && a.elsewhere() is .Some(_))) || a.page() is .Now | .Player { return 0.0 }
+    if !(a.listening() || (!a.on() && a.elsewhere() is .Some(_))) || a.page() is .Now | .Player { return 0.0 }
     match form { .Phone => 66.0, .Wide => 78.0, .Tv => 0.0 }
 }
 
@@ -317,7 +328,8 @@ pub fn strip(mut v: stage.Ui<Msg>, a: App, page: Look) {
                 mut v, l, if p.phase is .Playing | .Waiting { "pause" } else { "play" },
                 if p.phase is .Playing | .Waiting { "Pause" } else { "Play" }, .Toggle,
             )
-            small(mut v, l, "next", "The next song", .Next)
+            if a.reading() { small(mut v, l, "skip-on", "Ahead ten seconds", .Skip(10_000)) }
+            else { small(mut v, l, "next", "The next song", .Next) }
             v.stack(stage.Style {
                 pin: .Some(stage.Pin { left: .Some(0.0), bottom: .Some(0.0) }), w: .Px((l.w - 16.0) * done), h: .Px(3.0),
                 fill: .Flat(l.tint), ghost: true,
@@ -342,7 +354,7 @@ pub fn strip(mut v: stage.Ui<Msg>, a: App, page: Look) {
                 volume(mut v, a, l, p)
                 v.gap(8.0)
             }
-            small(mut v, l, "close", "Stop the music", .Leave)
+            small(mut v, l, "close", "Stop playback", .Leave)
         }
         v.stack(stage.Style { pin: .Some(stage.Pin { left: .Some(0.0), right: .Some(0.0), top: .Some(-12.0) }) }) { mut v =>
             scrubber(mut v, a, l, p, l.w)
@@ -363,7 +375,7 @@ priv fn label_of(mut v: stage.Ui<Msg>, a: App, l: Look, size: f32) {
 
 /// What is on, in the bar of a TV.
 pub fn chip(mut v: stage.Ui<Msg>, a: App, l: Look) {
-    if !a.tuned() || a.page() is .Now { return }
+    if !a.listening() || a.page() is .Now { return }
     let c = a.playing[0].info.item
     v.tap(stage.Tap { send: .Go(.Now), label: "Now playing: ${c.title}" }, stage.Style {
         h: .Px(38.0 * l.k), pad: stage.edges(0.0, 14.0 * l.k, 0.0, 5.0 * l.k), gap: 10.0 * l.k, align: .Center,

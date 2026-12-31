@@ -1,0 +1,42 @@
+/// Import the owner's watched marks and resume positions without starting playback sessions.
+namespace vein.server.routes
+
+@derive(std.Json)
+priv struct PastPlay { path: str, position: i64, times: i64, at: i64 }
+
+@derive(std.Json)
+priv struct PastPlays { library: i64, plays: Vec<PastPlay> }
+
+@derive(std.Json, Copy)
+priv struct Imported { imported: i64 = 0, existing: i64 = 0, unmatched: i64 = 0 }
+
+priv fn import_plays(ask: vein.server.wire.Ask, me: vein.server.auth.Caller) -> vein.server.wire.Answer
+    needs { sql.Db, std.sys.Clock } fails { vein.server.auth.Refused, sql.Error }
+{
+    let batch = body<PastPlays>(ask)?
+    if batch.plays.len() > 500 { fail vein.server.auth.no(400, "Send at most 500 plays at once.") }
+    let now = vein.server.schema.now()
+    for p in batch.plays {
+        if p.path == "" || p.position < 0 || p.times < 0 || (p.position == 0 && p.times == 0) || p.at < 0 || p.at > now {
+            fail vein.server.auth.no(400, "Check the path, position, play count and time of each play.")
+        }
+    }
+    let result = sql.tx_write { mut tx => provide { sql.InTx(tx.id()) } { save_plays(batch, me.person.id)? } }?
+    vein.server.wire.json(result)
+}
+
+priv fn save_plays(batch: PastPlays, user: i64) -> Imported needs { sql.Db } fails { sql.Error } {
+    let result = Imported {}
+    for p in batch.plays {
+        let row = sql"SELECT i.id FROM files f JOIN items i ON i.id = f.item
+            WHERE f.path = ${p.path} AND i.library = ${batch.library} AND i.kind IN ('movie', 'episode', 'video', 'book')
+                AND (i.duration = 0 OR i.duration > ${p.position})".query_opt<vein.server.auth.Id>()?
+        let .Some(item) = row else { result.unmatched += 1; continue }
+        // A viewer may already have played this on Vein, even while an import is running.
+        let added = sql"INSERT INTO plays(user, item, position, watched, times, updated_at)
+            VALUES($user, ${item.id}, ${p.position}, ${p.position == 0}, ${p.times}, ${p.at})
+            ON CONFLICT(user, item) DO NOTHING RETURNING item AS id".returning_opt<vein.server.auth.Id>()?
+        if added is .Some(_) { result.imported += 1 } else { result.existing += 1 }
+    }
+    result
+}

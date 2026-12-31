@@ -278,7 +278,7 @@ pub fn App.name_of_page(a: App) -> str {
         .History => "History",
         .Server(t) => tab_name(t),
         .Player => if a.on() { full_name(a.playing[0].info.item) } else { "" },
-        .Now => if a.tuned() { full_name(a.playing[0].info.item) } else { "Playing" },
+        .Now => if a.listening() { full_name(a.playing[0].info.item) } else { "Playing" },
         .Shared(_) => match a.shared { .Ready(s) => s.detail.card.title.clone(), _ => "" },
         _ => "",
     }

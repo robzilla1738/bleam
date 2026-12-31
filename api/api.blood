@@ -2,8 +2,8 @@
 ///
 /// Both sides compile against these types, so a field can't drift between them.
 /// Times are Unix milliseconds. Durations and positions are milliseconds.
-/// A title's `kind` is `movie`, `show`, `season`, `episode`, `video`, `artist`, `album` or `track`; a library's is
-/// `movies`, `shows`, `videos` or `music`.
+/// A title's `kind` is `movie`, `show`, `season`, `episode`, `video`, `book`, `artist`, `album` or `track`; a library's is
+/// `movies`, `shows`, `videos`, `books` or `music`.
 namespace vein.api
 
 pub const VERSION: str = "0.1.0"
@@ -17,6 +17,7 @@ pub struct Done { pub ok: bool = true }
 /// What an unauthenticated client may know about a server.
 @derive(std.Json, Eq, Show)
 pub struct ServerInfo {
+    pub clerk_origin: str = ""
     pub name: str
     pub version: str
     pub needs_setup: bool
@@ -43,6 +44,7 @@ pub struct Setup {
 
 @derive(std.Json, Eq, Show)
 pub struct User {
+    pub clerk_linked: bool = false
     pub id: i64
     pub name: str
     pub owner: bool
@@ -93,7 +95,7 @@ pub struct Card {
     /// The show an episode or season belongs to, an album's artist or a track's album; 0 and empty otherwise.
     pub show: i64
     pub show_title: str
-    /// Who made an album or a track.
+    /// Who made an album or a track, or the author of a book.
     pub artist: str = ""
     /// A track's disc.
     pub season: i64
@@ -103,7 +105,7 @@ pub struct Card {
     pub last_episode: i64
     pub overview: str
     pub year: i64
-    /// Path of the 2:3 poster, or empty when there is none. Music has a square cover here.
+    /// Path of the 2:3 poster, or empty when there is none. Music and audiobooks have square covers here.
     pub poster: str
     /// Path of a 16:9 picture, or empty when there is none.
     pub wide: str

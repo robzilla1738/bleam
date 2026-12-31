@@ -1,0 +1,15 @@
+html,body{height:auto;overflow:auto}
+body>main{display:grid;gap:20px;margin:auto;width:min(100% - 32px,400px);min-height:100svh;align-content:center;padding:40px 0;color:#fafafa;font:16px/1.45 Archivo,sans-serif}
+body>main>a:first-child{display:flex;align-items:center;gap:10px;font-size:26px;font-weight:800;text-decoration:none}
+main>a{color:inherit}
+main>h1{font-size:clamp(36px,8vw,52px);letter-spacing:-.04em;line-height:1.05}
+main>p{color:#cecece;overflow-wrap:anywhere}
+main>form:not([hidden]){display:grid;gap:16px}
+main>form input,main>form button,#switch{width:100%;font:inherit;min-height:50px;border:0;border-radius:8px;padding:10px 16px;color:#fff;background:#262626}
+main>form input{margin-top:8px;border:1px solid #777}
+main>form button,#switch{cursor:pointer;font-weight:650}
+main>form button{background:#fafafa;color:#111}
+main>form button:hover,#switch:hover{opacity:.88}
+main>form button:disabled,#switch:disabled{opacity:.6;cursor:wait}
+#signin:empty{display:none}
+#back{text-align:center}

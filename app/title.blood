@@ -24,6 +24,10 @@ pub fn title(mut v: stage.Ui<Msg>, a: App, l: Look, id: i64) {
 
 /// A title's page. `token` names the share link it was opened through, if any.
 pub fn detail(mut v: stage.Ui<Msg>, a: App, l: Look, d: vein.api.Detail, token: str) {
+    if d.card.kind == "book" {
+        audiobook(mut v, a, l, d.card, d.chapters, token)
+        return
+    }
     if is_music(d.card.kind) {
         record(mut v, a, l, d, token)
         return
@@ -136,7 +140,10 @@ priv fn play_button(mut v: stage.Ui<Msg>, a: App, l: Look, d: vein.api.Detail, t
 }
 
 /// What marking a title does.
-fn seen_word(c: vein.api.Card) -> str { if c.watched { "Mark as not watched" } else { "Mark as watched" } }
+fn seen_word(c: vein.api.Card) -> str {
+    if c.kind == "book" { return if c.watched { "Mark unfinished" } else { "Mark finished" } }
+    if c.watched { "Mark as not watched" } else { "Mark as watched" }
+}
 
 /// What else can be done with a title.
 priv fn others(mut v: stage.Ui<Msg>, a: App, l: Look, d: vein.api.Detail) {

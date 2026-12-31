@@ -9,6 +9,11 @@ priv const SOON: i64 = 20_000
 
 pub fn is_music(kind: str) -> bool { kind == "track" || kind == "album" || kind == "artist" }
 
+/// Music and audiobooks share the background audio player. Only songs use the music queue.
+pub fn App.listening(a: App) -> bool { a.tuned() || a.reading() }
+
+pub fn App.reading(a: App) -> bool { a.on() && a.playing[0].info.item.kind == "book" }
+
 /// Whether music is on.
 pub fn App.tuned(a: App) -> bool { a.on() && a.playing[0].info.item.kind == "track" }
 

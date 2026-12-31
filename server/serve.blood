@@ -46,6 +46,7 @@ pub fn run(o: Options) needs {
     let door = std.sys.Net.listen(.V4 { ip, port: o.port }, std.sys.ListenOptions {})?
     defer std.sys.Net.close_quiet(move door)
     let site = vein.server.routes.Site {
+        identity: vein.server.routes.identity()?,
         data: o.data.clone(), web: o.web.clone(), key, tools: vein.server.convert.detect(), home: std.sys.Env.var("HOME") ?? "/",
     }
     greet(o, site)

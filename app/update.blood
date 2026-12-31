@@ -340,6 +340,7 @@ fn App.begin(mut a: App, mut fx: Vec<Effect>, info: vein.api.PlayInfo, shared: s
     a.queue = o.queue.clone()
     a.turn = o.turn
     a.straight = o.straight.clone()
+    let open_book = info.item.kind == "book" && !o.onward
     let start = if o.start >= 0 { o.start } else { info.start }
     let still = false
     a.opening = .None
@@ -352,12 +353,13 @@ fn App.begin(mut a: App, mut fx: Vec<Effect>, info: vein.api.PlayInfo, shared: s
     a.settle_in()
     let p = a.playing[0]
     fx.push(.Load {
-        url: "${a.saved.server}${info.url}", mime: info.mime.clone(), start, hls: info.mode != "direct" && !a.tuned(), music: a.tuned(),
+        url: "${a.saved.server}${info.url}", mime: info.mime.clone(), start, hls: info.mode != "direct" && !a.listening(), music: a.listening(),
         still,
         volume: if p.muted { 0 } else { a.saved.volume }, speed: p.speed,
     })
     a.introduce(mut fx)
-    if !a.tuned() && !(a.page() is .Player) { a.pages.push(.Player) }
+    if open_book { a.go(mut fx, .Now) }
+    if !a.listening() && !(a.page() is .Player) { a.pages.push(.Player) }
 }
 
 /// Makes `given` what is on, from `start`.
@@ -385,7 +387,7 @@ fn App.adopt(mut a: App, given: vein.api.PlayInfo, shared: str, start: i64) {
 /// Says what has just begun, and fetches what goes with it: captions, or the words of a song.
 fn App.introduce(mut a: App, mut fx: Vec<Effect>) {
     let c = a.playing[0].info.item.clone()
-    let music = is_music(c.kind)
+    let music = is_music(c.kind) || c.kind == "book"
     let captions = a.playing[0].captions
     let names = named(c)
     fx.push(.Label {
@@ -560,21 +562,6 @@ pub fn App.base(a: App) -> str {
     if given != "" { given } else { a.saved.server.clone() }
 }
 
-/// Reads an address the way people type one: a port or `http://` may be missing.
-pub fn address(typed: str) -> str {
-    let t = typed.trim()
-    while t.ends_with("/") { t = t[0..t.len() - 1].clone() }
-    if t == "" { return "" }
-    if t.starts_with("http://") || t.starts_with("https://") { return t }
-    // Names and numbers on a home network don't have certificates.
-    if t.contains(":") { "http://$t" } else if t.ends_with(".local") || !t.contains(".") || numeric(t) { "http://$t:8420" } else { "https://$t" }
-}
-
-priv fn numeric(s: str) -> bool {
-    for b in std.bytes.of_str(s) { if !(b == 46 || b >= 48 && b <= 57) { return false } }
-    true
-}
-
 /// Sends whichever form is open.
 fn App.submit(mut a: App, mut fx: Vec<Effect>) {
     if a.forms.busy { return }
@@ -626,8 +613,8 @@ fn App.submit(mut a: App, mut fx: Vec<Effect>) {
             let page = a.page()
             match page {
                 .Connect => {
-                    let to = address(f.address)
-                    if to == "" { a.forms.error = "Type your server's address, such as 192.168.1.20 or films.example.com." } else {
+                    let to = vein.api.server_origin(f.address)
+                    if to == "" { a.forms.error = "Use an HTTPS server address, a Tailscale name or a local IP without a path." } else {
                         // What signs someone in to one server is no other server's business.
                         if to != a.saved.server && a.saved.token != "" {
                             a.saved.token = ""

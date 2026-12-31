@@ -16,10 +16,11 @@ fn listen(
     let path = if direct { o.file.path.clone() } else { copy(o.file, plan, data)? }
     let id = vein.server.auth.token()?
     let mime = vein.server.wire.mime_of(path)
-    note(o.play(id, path, p, plan, 0), o.request.instead_of, hub)?
+    let start = if o.card.kind == "book" && o.user > 0 && o.card.position < p.duration { o.card.position } else { 0 }
+    note(o.play(id, path, p, plan, start), o.request.instead_of, hub)?
     vein.api.PlayInfo {
         session: id.clone(), item: o.card.clone(), mode: plan.mode.clone(), reason: plan.reason.clone(), url: "/play/$id/file", mime,
-        duration: p.duration, start: 0, quality: 0, qualities: [0], audio: plan.audio_index, audio_tracks: [], subtitles: [],
+        duration: p.duration, start, quality: 0, qualities: [0], audio: plan.audio_index, audio_tracks: [], subtitles: [],
         chapters: vein.server.catalog.chapters_of(p), next: .None,
     }
 }

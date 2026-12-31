@@ -19,7 +19,7 @@ fn define() needs { Ui, objc.Runtime, objc.ClassRuntime, std.Unsafe } {
         method(mut b, c"application:didFinishLaunchingWithOptions:", objc.Imp.from_c_fn(Ui.launched_cb()), "B@:@@")
         let heard = objc.Imp.from_c_fn(Ui.heard_cb())
         for name in [c"vein_tick:", c"vein_tapped:", c"vein_chosen:", c"vein_pressed:", c"vein_lifted:", c"vein_slid:", c"vein_typed:", c"vein_back:", c"vein_keys:", c"vein_aside:",
-            c"vein_arrived:", c"vein_nowhere:", c"vein_ended:", c"vein_interrupted:", c"vein_awake:", c"vein_asleep:", c"vein_refit:",
+            c"vein_arrived:", c"vein_nowhere:", c"vein_ended:", c"vein_failed:", c"vein_interrupted:", c"vein_route:", c"vein_awake:", c"vein_asleep:", c"vein_refit:",
             c"vein_met:", c"vein_parted:", c"netServiceDidResolveAddress:", c"textViewDidChange:", c"scrollViewDidScroll:", c"playerViewControllerDidEndDismissalTransition:"] {
                 method(mut b, name, heard, "v@:@")
             }
@@ -136,7 +136,7 @@ fn open(scene: Obj) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRunti
         shelf: Shelf { fonts: std.Map.new<str, Obj>(), sizes: std.Map.new<str, (f32, f32)>() }, window, root, stage: floor,
         session: Ui.retain(Ui.session(Ui.session_cls(), quick, .None, .Some(Ui.main_queue(Ui.queue_cls())))),
         gallery: Ui.retain(Ui.session(Ui.session_cls(), slow, .None, .None)), pictures, ring, lit: 0, before: 0, menu: .None, ticks: 0,
-        seeker: .None, neighbours: .None, player: .None, theatre: .None, pip: .None, start: -1, still: false, said: "", quiet: 0, menus: "",
+        seeker: .None, neighbours: .None, player: .None, current: .None, queued: .None, theatre: .None, pip: .None, start: -1, still: false, said: "", quiet: 0, menus: "",
         words: "", notice: "", letters: 100, about: Label { title: "", detail: "", album: "", art: "" }, tuned: false, cued: "", pressed: 0,
         cut: false, center: "",
     }
@@ -151,7 +151,7 @@ fn open(scene: Obj) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRunti
         s.menu = .Some(back)
         // The remote's own button for playing and pausing, while the system's player isn't there to take it.
         let toggle = Ui.init_gesture(Ui.alloc(Ui.tap_cls()), host, sel(c"vein_toggle:"))
-        Ui.set_presses(toggle, array([whole(4)]))
+        Ui.set_presses(toggle, array([whole(6)]))
         Ui.add_gesture(ground, toggle)
     } else {
         // Touching anything but a field puts the keyboard away.
@@ -162,6 +162,8 @@ fn open(scene: Obj) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.BlockRunti
 
     let news = Ui.center(Ui.news_cls())
     Ui.observe(news, host, sel(c"vein_ended:"), ns("AVPlayerItemDidPlayToEndTimeNotification"), .None)
+    Ui.observe(news, host, sel(c"vein_failed:"), ns("AVPlayerItemFailedToPlayToEndTimeNotification"), .None)
+    Ui.observe(news, host, sel(c"vein_route:"), ns("AVAudioSessionRouteChangeNotification"), .None)
     Ui.observe(news, host, sel(c"vein_awake:"), ns("UIApplicationDidBecomeActiveNotification"), .None)
     Ui.observe(news, host, sel(c"vein_asleep:"), ns("UIApplicationDidEnterBackgroundNotification"), .None)
     Ui.observe(news, host, sel(c"vein_interrupted:"), ns("AVAudioSessionInterruptionNotification"), .None)

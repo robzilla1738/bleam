@@ -27,7 +27,8 @@ pub fn home(mut v: stage.Ui<Msg>, a: App, l: Look) {
             },
             .Ready(h) => if h.shelves.len() == 0 { welcome_home(mut v, a, l) } else {
                 v.col(stage.Style {
-                    gap: (if l.form is .Phone { 30.0f32 } else { 38.0f32 }) * l.k, pad: stage.edges(0.0, 0.0, l.foot(), 0.0),
+                    gap: (if l.form is .Phone { 30.0f32 } else { 38.0f32 }) * l.k,
+                    pad: stage.edges(if h.shelves[0].id == "hero" { 0.0 } else { l.head() + 12.0 }, 0.0, l.foot(), 0.0),
                 }) { mut v =>
                     let gathered = a.of_kind("collection")
                     let shown = gathered.len() == 0
@@ -66,7 +67,7 @@ priv fn welcome_home(mut v: stage.Ui<Msg>, a: App, l: Look) {
     } else if a.owner() {
         blank(
             mut v, l, "library", "Add your first library",
-            "Point Vein at a folder of films, shows or home videos. Your files stay where they are.",
+            "Point Vein at a folder of films, shows, music, audiobooks or home videos. Your files stay where they are.",
             .Some(("Add a library", Msg.Open(.Library(0)))),
         )
     } else {
@@ -237,7 +238,7 @@ priv fn tiles(mut v: stage.Ui<Msg>, a: App, l: Look, items: Vec<vein.api.Card>, 
 }
 
 pub fn sort_name(sort: str) -> str {
-    match sort { "added" => "Newest here", "year" => "Year", "artist" => "By artist", "score" => "Best rated", "length" => "Shortest", _ => "A to Z" }
+    match sort { "added" => "Newest here", "year" => "Year", "artist" => "By artist", "author" => "By author", "score" => "Best rated", "length" => "Shortest", _ => "A to Z" }
 }
 
 /// The heading of a page without a banner.
@@ -263,6 +264,7 @@ pub fn library(mut v: stage.Ui<Msg>, a: App, l: Look, id: i64) {
             match kind {
                 "movies" => count(g.total, "film", "films"),
                 "shows" => count(g.total, "show", "shows"),
+                "books" => count(g.total, "book", "books"),
                 "videos" => count(g.total, "video", "videos"),
                 _ => match what {
                     "artist" => count(g.total, "artist", "artists"),
@@ -284,14 +286,16 @@ pub fn library(mut v: stage.Ui<Msg>, a: App, l: Look, id: i64) {
                 }
                 divide(mut v, l)
             }
-            let sorts: Vec<str> = if !music {
+            let sorts: Vec<str> = if kind == "books" {
+                ["title", "author", "added", "year", "length"]
+            } else if !music {
                 ["title", "added", "year", "score"]
             } else {
                 match what { "album" => ["title", "artist", "added", "year"], "track" => ["title", "artist", "added"], _ => ["title", "added"] }
             }
             for s in sorts { choice(mut v, l, sort_name(s), g.sort == s, .SetSort(id, s.clone())) }
             if !music || g.genres.len() > 0 { divide(mut v, l) }
-            if !music { choice(mut v, l, "Not watched", g.unwatched, .SetUnwatched(id, !g.unwatched)) }
+            if !music { choice(mut v, l, if kind == "books" { "Unfinished" } else { "Not watched" }, g.unwatched, .SetUnwatched(id, !g.unwatched)) }
             for x in g.genres { choice(mut v, l, x, g.genre == x, .SetGenre(id, if g.genre == x { "" } else { x.clone() })) }
         }
         v.gap(22.0 * l.k)
@@ -308,7 +312,7 @@ pub fn library(mut v: stage.Ui<Msg>, a: App, l: Look, id: i64) {
                     if a.owner() { Option<(str, Msg)>.Some(("Look now", Msg.Scan(id))) } else { Option<(str, Msg)>.None },
                 )
             }
-        } else if !music { tiles(mut v, a, l, g.items, kind == "videos", true) }
+        } else if !music && kind != "books" { tiles(mut v, a, l, g.items, kind == "videos", true) }
         else if what == "track" { track_list(mut v, a, l, g.items, Rows { from: .Library(id), album: true }, true) }
         else {
             grid_of(mut v, l, g.items.len(), .Square) { mut v, i, width =>
@@ -347,7 +351,7 @@ pub fn browse(mut v: stage.Ui<Msg>, a: App, l: Look) {
 
 /// How much is in a library.
 pub fn holds_of(x: vein.api.Library) -> str {
-    if x.kind == "music" { count(x.count, "album", "albums") } else { count(x.count, "title", "titles") }
+    if x.kind == "books" { count(x.count, "book", "books") } else if x.kind == "music" { count(x.count, "album", "albums") } else { count(x.count, "title", "titles") }
 }
 
 /// A wide button with a picture behind it.

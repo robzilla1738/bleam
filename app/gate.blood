@@ -57,7 +57,7 @@ pub fn connect(mut v: stage.Ui<Msg>, a: App, l: Look) {
             for i in 0..a.nearby.len() { found(mut v, l, a.nearby[i], i == 0) }
         }
         v.col(stage.Style { h: .Px(1.0), fill: .Flat(l.hair) }) { _ => }
-        entry(mut v, l, "Or type its address", .Address, a.forms.address, "192.168.1.20 or films.example.com", .Address)
+        entry(mut v, l, "Or type its address", .Address, a.forms.address, "films.example.com or a Tailscale name", .Address)
         send_button(mut v, a, l, "Connect")
     }
 }
@@ -98,6 +98,10 @@ pub fn setup(mut v: stage.Ui<Msg>, a: App, l: Look) {
     }
 }
 
+priv fn has_clerk(a: App) -> bool {
+    match a.info { .Some(i) => a.env.origin != "" && i.clerk_origin == a.env.origin, .None => false }
+}
+
 pub fn sign_in(mut v: stage.Ui<Msg>, a: App, l: Look) {
     let name = match a.info { .Some(i) => i.name.clone(), .None => "Vein" }
     booth(mut v, l, "sign-in", 400.0) { mut v =>
@@ -105,6 +109,8 @@ pub fn sign_in(mut v: stage.Ui<Msg>, a: App, l: Look) {
         entry(mut v, l, "Name", .Name, a.forms.name, "", .Text, true)
         entry(mut v, l, "Password", .Password, a.forms.password, "", .Secret)
         send_button(mut v, a, l, "Sign in")
+        if a.env.origin == "" && a.env.device != .Tv { button(mut v, l, .Quiet, "", "Sign in with a code", .Go(.Pair)) }
+        if has_clerk(a) { button(mut v, l, .Quiet, "", "Sign in with Clerk", .Clerk) }
         v.row(stage.Style { gap: 6.0, justify: .Center, wrap: false }) { mut v =>
             button(mut v, l, .Plain, "", "I have an invitation", .Go(.Join("")))
             if a.env.origin == "" { button(mut v, l, .Plain, "", "Another server", .Forget) }
@@ -140,24 +146,27 @@ pub fn join(mut v: stage.Ui<Msg>, a: App, l: Look, code: str) {
     }
 }
 
-/// A TV's sign-in: a code to type on a phone, so nobody spells out a password with a remote.
+/// A code approved in an existing web or mobile session.
 pub fn pair(mut v: stage.Ui<Msg>, a: App, l: Look) {
     booth(mut v, l, "pair", 620.0) { mut v =>
+        let phone = l.form is .Phone
+        let width = if phone { (l.w - l.gutter * 2.0 - 30.0) / 6.0 } else { 66.0 * l.k }
         intro(
-            mut v, l, "Sign in with your phone", "Open ${a.base()}/link on a phone or computer where you're signed in, and type this code.",
+            mut v, l, if a.env.device is .Tv { "Sign in with your phone" } else { "Sign in with a code" },
+            "Open ${a.base()}/link in a browser where you're signed in and enter this code.",
         )
-        v.row(stage.Style { gap: 14.0 * l.k, align: .Center }) { mut v =>
+        v.row(stage.Style { gap: if phone { 6.0 } else { 14.0 * l.k }, align: .Center }) { mut v =>
             if a.pair is .Some(p) {
                 for c in p.code.chars() {
                     let letter = ""
                     std.text.push_char(mut letter, c)
                     v.row(stage.Style {
-                        w: .Px(66.0 * l.k), h: .Px(84.0 * l.k), fill: .Flat(l.ink.fade(0.10)), align: .Center, justify: .Center,
-                    }) { mut v => v.text(letter, l.display(58.0)) }
+                        w: .Px(width), h: .Px(width * 1.3), fill: .Flat(l.ink.fade(0.10)), align: .Center, justify: .Center,
+                    }) { mut v => v.text(letter, l.display(if phone { 30.0 } else { 58.0 })) }
                 }
             } else { spinner(mut v, 40.0 * l.k, l.faint) }
         }
-        v.row(stage.Style { gap: 12.0 * l.k }) { mut v =>
+        v.row(stage.Style { gap: 12.0 * l.k, wrap: true }) { mut v =>
             button(mut v, l, .Quiet, "", "Use a password", .Go(.SignIn), true)
             button(mut v, l, .Quiet, "", "Another server", .Forget)
         }
@@ -230,11 +239,14 @@ pub fn you(mut v: stage.Ui<Msg>, a: App, l: Look) {
                 if u.owner && l.form is .Phone {
                     door(mut v, l, "server", "Manage the server", "Libraries, people and links", .Go(.Server(.Activity)))
                 }
+                if has_clerk(a) {
+                    door(mut v, l, "link", if u.clerk_linked { "Disconnect Clerk" } else { "Connect Clerk" }, "Web sign-in", .Clerk)
+                }
                 door(mut v, l, "history", "History", "What you watched, and when", .Go(.History))
             }
             section(
                 mut v, l, "Playback quality",
-                "Original plays your files untouched whenever this screen can. Choose less on a slow connection.",
+                "Original keeps full quality when possible. Choose a resolution to limit data use on slower connections.",
             ) { mut v =>
                 v.row(stage.Style { gap: l.apart(), wrap: true }) { mut v =>
                     for q in [0i64, 2160, 1080, 720, 480] { choice(mut v, l, quality_name(q), a.saved.quality == q, .Quality(q)) }
@@ -247,14 +259,14 @@ pub fn you(mut v: stage.Ui<Msg>, a: App, l: Look) {
                 }
             }
             if l.form != .Tv {
-                section(mut v, l, "Sign in a TV", "Open Vein on the TV and type the code it shows.") { mut v =>
+                section(mut v, l, "Sign in a device", "Enter the code shown on your other device.") { mut v =>
                     v.row(stage.Style { gap: 10.0, align: .End }) { mut v =>
                         v.stack(stage.Style { w: .Px(180.0) }) { mut v => entry(mut v, l, "", .Code, a.forms.code, "Code", .Address) }
                         button(mut v, l, .Quiet, "", "Sign it in", .Submit)
                     }
                     if a.forms.code != "" { trouble(mut v, l, a.forms.error) }
                 }
-                section(mut v, l, "Password", "Changing it signs out your other devices and removes your agents.") { mut v =>
+                section(mut v, l, "Password", if u.clerk_linked { "Changing it disconnects Clerk, signs out other devices and removes your agents." } else { "Changing it signs out your other devices and removes your agents." }) { mut v =>
                     v.col(stage.Style { gap: 14.0, max_w: 420.0 }) { mut v =>
                         entry(mut v, l, "Current password", .Password, a.forms.password, "", .Secret)
                         entry(mut v, l, "New password", .NewPassword, a.forms.new_password, "At least 8 characters", .Secret)

@@ -40,7 +40,7 @@ fn put(v: Obj, s: Spot, scrolls: bool) needs { Ui } {
 /// Runs a block as an animation of `ms`.
 fn ease(ms: u32, move b: objc.OnceBlock<fn() -> ()>) needs { Ui, objc.BlockRuntime } {
     // What moves can still be pressed, and a new movement starts from where the last one had got to.
-    Ui.animate(Ui.view_cls(), ms.to_f64() / 1_000.0, 0.0, 6, b, .None)
+    Ui.animate(Ui.view_cls(), if Ui.reduced_motion() { 0.0 } else { ms.to_f64() / 1_000.0 }, 0.0, 6, b, .None)
     objc.once_block_release(move b)
 }
 
@@ -201,6 +201,7 @@ fn shade(v: Obj, s: stage.Style, w: f64, h: f64, r: f64) needs { Ui } {
 
 /// Plays one value of a layer from `from` to `to`, and leaves the layer as it was.
 fn play(l: Obj, what: str, from: Obj, to: Obj, seconds: f64, key: str) needs { Ui } {
+    if Ui.reduced_motion() { return }
     let a = Ui.animation(Ui.animation_cls(), ns(what))
     Ui.set_from(a, from)
     Ui.set_to(a, to)
@@ -230,7 +231,7 @@ fn arrive(v: Obj, s: stage.Style, h: f64) needs { Ui } {
 /// Takes a view away the way it came.
 fn depart(v: Obj, how: stage.Enter, h: f64) needs { Ui, objc.Runtime, objc.BlockRuntime } {
     Ui.set_touchable(v, false)
-    if how is .None {
+    if how is .None || Ui.reduced_motion() {
         Ui.remove(v)
         return
     }
@@ -274,7 +275,7 @@ fn trace(v: Obj, name: str, size: f64, c: stage.Color) needs { Ui } {
         Ui.set_join(shape, ns("round"))
     }
     Ui.set_layers(l, .Some(array([shape])))
-    if name == "spinner" { spin(l) }
+    if name == "spinner" && !Ui.reduced_motion() { spin(l) }
 }
 
 /// Turns for as long as the view is there.
@@ -608,7 +609,7 @@ fn State.draw(mut s: State) needs { Ui, objc.Runtime, objc.ClassRuntime, objc.Bl
     if gone || s.ways.len() != s.screen.nodes.len() { s.settle() }
     if s.center != "" {
         if s.screen.center(s.center) is .Some(to) {
-            if s.views.lookup(to.0) is .Some(v) { Ui.scroll_to(v, objc.CgPoint.new(0.0, to.1.to_f64()), true) }
+            if s.views.lookup(to.0) is .Some(v) { Ui.scroll_to(v, objc.CgPoint.new(0.0, to.1.to_f64()), !Ui.reduced_motion()) }
         }
         s.center = ""
     }

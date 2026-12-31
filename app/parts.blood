@@ -309,7 +309,7 @@ priv fn under(c: vein.api.Card) -> str {
 
 /// A 16:9 picture with its progress. Music has its cover, as tall as the pictures around it.
 pub fn frame(mut v: stage.Ui<Msg>, a: App, l: Look, c: vein.api.Card, width: f32, plays: bool) {
-    if is_music(c.kind) {
+    if is_music(c.kind) || c.kind == "book" {
         v.row(stage.Style { w: .Px(width), justify: .Center }) { mut v => cover(mut v, a, l, c, width / 1.7778) }
         return
     }

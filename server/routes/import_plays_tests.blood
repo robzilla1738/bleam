@@ -1,0 +1,30 @@
+namespace vein.server.routes
+
+test "only the owner can import plays and existing positions always win" {
+    provide { std.sys.Host, sql.sqlite.Memory } {
+        stock()?
+        let ada = owned()
+        let bo = joined(ada)
+        let _ = sql"INSERT INTO files(item, library, path, size, modified, probe) VALUES
+            (10, 1, '/films/A', 0, 0, ''), (11, 1, '/films/B', 0, 0, ''), (12, 2, '/late/C', 0, 0, '')".exec()?
+        let batch = """
+            {"library":1,"plays":[
+                {"path":"/films/A","times":1,"position":20000,"at":123},
+                {"path":"/films/B","times":2,"position":0,"at":456},
+                {"path":"/late/C","times":1,"position":0,"at":789}]}
+            """
+        let post = "POST /api/import-plays"
+        assert ask(post, bo, batch).status == 403
+        let first = ask(post, ada, batch)
+        assert first.status == 200 && first.text.contains("\"imported\":2") && first.text.contains("\"unmatched\":1")
+        let again = ask(post, ada, batch)
+        assert again.text.contains("\"existing\":2")
+        let changed = """
+            {"library":1,"plays":[{"path":"/films/A","times":2,"position":0,"at":999}]}
+            """
+        assert ask(post, ada, changed).text.contains("\"existing\":1")
+        assert sql"SELECT count(*) FROM plays WHERE item = 10 AND watched = 0 AND position = 20000 AND updated_at = 123".scalar_opt<i64>()? == .Some(1)
+        assert sql"SELECT count(*) FROM plays WHERE item = 11 AND watched = 1 AND times = 2".scalar_opt<i64>()? == .Some(1)
+        assert sql"SELECT count(*) FROM viewings".scalar_opt<i64>()? == .Some(0)
+    }
+}
